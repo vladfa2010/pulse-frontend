@@ -172,4 +172,4 @@ npm run build      # production build
 
 | Тест | Прогон | Покрытие |
 |---|---|---|
-| src/pages/__tests__/notesdelete.tz238.test.tsx | vitest (jsdom) | удаление из вкладки курса (deleteHighlight с id, исчезновение из DOM), фильтр курсов ReviewPage после удаления, откат оптимистичного состояния при ошибке API + error-тост |
+| src/pages/__tests__/notesdelete.tz238.test.tsx | vitest (jsdom) | ТЗ-240 undo-удаление (fake timers): dying+DELETE отложен 5 сек, «Отменить» (DELETE не ушёл и после 10 с, hl-restored), вытеснение тоста (flush A при удалении B), unmount → fetch keepalive, ошибка DELETE → карточка без dying + error-тост, ReviewPage фильтр курсов, HighlightLayer поповер «Удалить»→«Отменить» → mark в DOM; реальный ToastProvider |
