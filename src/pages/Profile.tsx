@@ -12,7 +12,9 @@ import {
   Landmark, Database, Inbox, GraduationCap, Terminal, Star,
 } from 'lucide-react'
 import { isPremiumUser, isInGrace, isExpiredPaidPlan } from '@/lib/subscription'
-import { fetchMyCourses, fetchHighlights } from '@/lib/educationApi' // ТЗ-237: fetchHighlights
+import { fetchMyCourses, fetchHighlights, deleteHighlight } from '@/lib/educationApi' // ТЗ-237/238
+import { useToast } from '@/hooks/useToast' // ТЗ-238
+import { logAnalyticsEvent } from '@/lib/analytics' // ТЗ-238
 import type { Highlight } from '@/lib/educationApi'
 import { StickyNote } from 'lucide-react' // ТЗ-237
 import type { MyCourse } from '@/lib/educationApi'
@@ -167,6 +169,7 @@ function Toggle({
 /* ─── Main Component ─── */
 export default function Profile() {
   const { user, isLoggedIn, logout, portfolio, removeTag } = useAuth()
+  const { toast, toastError } = useToast() // ТЗ-238: строго наверху компонента (правила хуков)
   const { tab } = useParams<{ tab?: string }>()
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<TabType>(() => {
@@ -239,6 +242,23 @@ export default function Profile() {
     } catch { setMyNotes([]) }
     return () => { cancelled = true }
   }, [activeTab, isLoggedIn])
+
+  // ТЗ-238: удаление заметки из ЛК — оптимистично, откат обоих стейтов
+  const handleDeleteNote = async (id: string) => {
+    const backup = myNotes
+    const backupTotal = myNotesTotal
+    setMyNotes(prev => (prev || []).filter(n => n.id !== id))
+    setMyNotesTotal(t => Math.max(0, t - 1))
+    try {
+      await deleteHighlight(id)
+      toast('Выделение удалено')
+      logAnalyticsEvent('hl_deleted', { surface: 'profile' })
+    } catch {
+      setMyNotes(backup)
+      setMyNotesTotal(backupTotal)
+      toastError('Не удалось удалить')
+    }
+  }
 
   // Load Telegram status + auto-refresh while on notifications tab
   const loadTgStatus = useCallback(async () => {
@@ -869,19 +889,31 @@ export default function Profile() {
                   </div>
                   <div className="flex flex-col">
                     {myNotes.map((n, i) => (
-                      <Link
+                      <div
                         key={n.id}
-                        to={`/education/lesson/${n.lesson_id}?hl=${n.id}`}
-                        className="py-2.5 transition-colors hover:brightness-125"
+                        className="py-2.5 flex items-center gap-2 transition-colors hover:brightness-125"
                         style={i > 0 ? { borderTop: '1px solid #222222' } : undefined}
                       >
-                        <span className="block text-[13px] leading-[1.45] text-[#D1D5DB]">
-                          {n.exact_text.length > 120 ? `${n.exact_text.slice(0, 120)}…` : n.exact_text}
-                        </span>
-                        <span className="block text-[11px] text-[#9CA3AF] mt-1">
-                          {n.course_title} · {n.lesson_title}
-                        </span>
-                      </Link>
+                        <Link
+                          to={`/education/lesson/${n.lesson_id}?hl=${n.id}`}
+                          className="flex-1 min-w-0"
+                        >
+                          <span className="block text-[13px] leading-[1.45] text-[#D1D5DB]">
+                            {n.exact_text.length > 120 ? `${n.exact_text.slice(0, 120)}…` : n.exact_text}
+                          </span>
+                          <span className="block text-[11px] text-[#9CA3AF] mt-1">
+                            {n.course_title} · {n.lesson_title}
+                          </span>
+                        </Link>
+                        <button
+                          type="button"
+                          className="hl-note-del"
+                          aria-label="Удалить заметку"
+                          onClick={() => void handleDeleteNote(n.id)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </GlassCard>

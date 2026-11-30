@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { Helmet } from 'react-helmet-async'
 import { motion } from 'framer-motion'
 import { createPortal } from 'react-dom'
-import {
+import { Trash2,
   ArrowLeft,
   BookOpen,
   CalendarDays,
@@ -27,7 +27,8 @@ import { useToast } from '@/hooks/useToast'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { api, getToken } from '@/lib/api'
 import { resolveMediaUrl } from '@/lib/media'
-import { enrollCourse, fetchCourseEvents, fetchHighlights, fetchMyCourses, fetchPublicCourse, materialDownloadPath, unenrollCourse } from '@/lib/educationApi' // ТЗ-237: fetchHighlights
+import { deleteHighlight, enrollCourse, fetchCourseEvents, fetchHighlights, fetchMyCourses, fetchPublicCourse, materialDownloadPath, unenrollCourse } from '@/lib/educationApi' // ТЗ-237/238
+import { logAnalyticsEvent } from '@/lib/analytics' // ТЗ-238
 import type { CalendarMatchEvent, Highlight, MyCourse, PublicCourseCard, PublicCourseMaterial } from '@/lib/educationApi'
 import { daysUntil, eventKindColor, moscowDateString } from '@/lib/educationMatch'
 import { absoluteUrl, canonicalCourse,
@@ -127,6 +128,21 @@ export default function CoursePage() {
   const [notPublished, setNotPublished] = useState<{ title: string | null } | null>(null)
   // ТЗ-237: заметки курса (вкладка «Заметки», гейт — card.my_enrollment)
   const [courseNotes, setCourseNotes] = useState<Highlight[]>([])
+  // ТЗ-238: удаление заметки из вкладки «Заметки» — оптимистично с откатом;
+  // паттерн поповера урока (один тап → DELETE → тост), без подтверждения
+  const handleDeleteNote = async (id: string) => {
+    const backup = courseNotes
+    setCourseNotes(prev => prev.filter(n => n.id !== id))
+    try {
+      await deleteHighlight(id)
+      toast('Выделение удалено')
+      logAnalyticsEvent('hl_deleted', { surface: 'course_tab' })
+    } catch {
+      setCourseNotes(backup)
+      toastError('Не удалось удалить')
+    }
+  }
+
   // Приёмка F6: переход по #notes (тост «Сохранено в Заметки» → «Открыть»)
   useEffect(() => {
     if (window.location.hash !== '#notes' || !card) return
@@ -944,19 +960,29 @@ export default function CoursePage() {
                     </div>
                     <div className="flex flex-col gap-2">
                       {g.items.map(n => (
-                        <Link
+                        <div
                           key={n.id}
-                          to={`/education/lesson/${n.lesson_id}?hl=${n.id}`}
                           className="hl-note-item transition-colors hover:border-[#2e2e2e]"
                         >
                           <span className="bar" />
-                          <span className="flex-1 min-w-0">
+                          <Link
+                            to={`/education/lesson/${n.lesson_id}?hl=${n.id}`}
+                            className="hl-note-link"
+                          >
                             <span className="q">{n.exact_text}</span>
                             {n.note && (
                               <span className="n">📝 <span>{n.note}</span></span>
                             )}
-                          </span>
-                        </Link>
+                          </Link>
+                          <button
+                            type="button"
+                            className="hl-note-del"
+                            aria-label="Удалить заметку"
+                            onClick={() => void handleDeleteNote(n.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       ))}
                     </div>
                   </div>

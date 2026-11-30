@@ -2011,3 +2011,11 @@ mark.edu-hl.edu-hl-flash{animation:edu-hl-flash 1.5s ease}
 .hl-sheet .opt .sb{font:400 12px Inter; color:#9CA3AF}
 .hl-sheet .fb{font:400 12px Inter; color:#9CA3AF; margin-top:10px; text-align:center}
 .hl-sheet .fb a{color:#00D4FF; border-bottom:1px dashed rgba(0,212,255,.4); cursor:pointer; text-decoration:none}
+
+/* ТЗ-238: удаление заметок из списков. Селектор кнопки — STANDALONE
+   (e2e-ревью: в ЛК обёртка без .hl-note-item — вложенный не сработал бы) */
+.hl-note-item .hl-note-link{flex:1; min-width:0; text-decoration:none; color:inherit; display:block}
+.hl-note-del{flex:none; align-self:center; width:38px; height:38px;
+  display:grid; place-items:center; background:none; border:none; border-radius:9px;
+  color:#9CA3AF; cursor:pointer; transition:color .15s, background .15s}
+.hl-note-del:hover{color:#EF4444; background:rgba(239,68,68,.08)}

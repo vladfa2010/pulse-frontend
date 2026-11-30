@@ -13,14 +13,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Brain, Eye, GraduationCap } from 'lucide-react'
+import { Brain, Eye, GraduationCap, Trash2 } from 'lucide-react' // ТЗ-238: Trash2
 import {
   fetchReviewToday,
   markReviewSeen,
   fetchHighlights,
+  deleteHighlight,
   type ReviewCard,
   type Highlight,
 } from '@/lib/educationApi'
+import { useToast } from '@/hooks/useToast' // ТЗ-238
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { logAnalyticsEvent } from '@/lib/analytics'
@@ -95,6 +97,7 @@ function ReviewCardView({ card, onRemember }: { card: ReviewCard; onRemember: (i
 
 export default function ReviewPage() {
   const { isLoggedIn } = useAuth()
+  const { toast, toastError } = useToast() // ТЗ-238
   const { open: openAuthModal } = useAuthModal()
   const [params, setParams] = useSearchParams()
   const tab: Tab = params.get('tab') === 'all' ? 'all' : 'today'
@@ -133,6 +136,23 @@ export default function ReviewPage() {
   const handleRemember = useCallback((id: string) => {
     setCards(prev => (prev ? prev.filter(c => c.id !== id) : prev))
   }, [])
+
+  // ТЗ-238: удаление заметки из «Все заметки» — оптимистично с откатом.
+  // Кросс-таб (e2e-ревью): чистим и «Сегодня» — иначе «Помню» на удалённой
+  // карточке даст 404 и зависшую карточку до перезагрузки
+  const handleDeleteNote = async (id: string) => {
+    const backup = all
+    setAll(prev => (prev || []).filter(h => h.id !== id))
+    setCards(prev => prev?.filter(c => c.id !== id) ?? prev)
+    try {
+      await deleteHighlight(id)
+      toast('Выделение удалено')
+      logAnalyticsEvent('hl_deleted', { surface: 'review_all' })
+    } catch {
+      setAll(backup)
+      toastError('Не удалось удалить')
+    }
+  }
 
   const courses = useMemo(() => {
     const m = new Map<string, string>()
@@ -237,18 +257,28 @@ export default function ReviewPage() {
             )}
             <div className="flex flex-col gap-2">
               {filteredAll.map(h => (
-                <Link
+                <div
                   key={h.id}
-                  to={`/education/lesson/${h.lesson_id}?hl=${h.id}`}
                   className="hl-note-item transition-colors hover:border-[#2e2e2e]"
                 >
                   <span className="bar" />
-                  <span className="flex-1 min-w-0">
+                  <Link
+                    to={`/education/lesson/${h.lesson_id}?hl=${h.id}`}
+                    className="hl-note-link"
+                  >
                     <span className="q">{h.exact_text}</span>
                     {h.note && <span className="n">📝 <span>{h.note}</span></span>}
                     <span className="block text-[11px] text-[#9CA3AF] mt-1">{h.course_title} · {h.lesson_title}</span>
-                  </span>
-                </Link>
+                  </Link>
+                  <button
+                    type="button"
+                    className="hl-note-del"
+                    aria-label="Удалить заметку"
+                    onClick={() => void handleDeleteNote(h.id)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               ))}
             </div>
           </>
