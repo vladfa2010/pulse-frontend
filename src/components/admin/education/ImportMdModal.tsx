@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import GlassModal from '@/components/GlassModal'
 import { previewMdImport, runMdImport } from './api'
-import type { MdImportPreview } from './api'
+import type { MdImportImage, MdImportPreview } from './api'
 import { Btn, C, OpenPill } from './ui'
 import { KIND_LABEL } from './types'
 
@@ -10,6 +10,9 @@ import { KIND_LABEL } from './types'
 // (ключ md-import:<sha256>:<i> — повторная загрузка того же файла не дублирует).
 // Текст до первого `# ` = описание курса — при импорте заменит текущее
 // (плашка-предупреждение в превью, ТЗ-159 v3 п.2).
+// ТЗ-219: base64-картинки конвертируются в /media/…; если часть битая —
+// шаг выбора внутри модала: «Прервать» или «Импортировать без этих картинок»
+// (skip_broken=true; тот же экран показывается и по 409 от бэка).
 
 const lessonPlural = (n: number) => {
   const m = n % 10
@@ -36,6 +39,8 @@ export default function ImportMdModal({
   const [errors, setErrors] = useState<string[] | null>(null)
   const [checking, setChecking] = useState(false)
   const [importing, setImporting] = useState(false)
+  // ТЗ-219: битые картинки из превью или из 409-ответа (прямой вызов без skip_broken)
+  const [brokenImages, setBrokenImages] = useState<MdImportImage[]>([])
 
   // При закрытии сбрасываем состояние — следующее открытие начисто.
   useEffect(() => {
@@ -45,6 +50,7 @@ export default function ImportMdModal({
       setErrors(null)
       setChecking(false)
       setImporting(false)
+      setBrokenImages([])
       if (fileRef.current) fileRef.current.value = ''
     }
   }, [open])
@@ -53,10 +59,13 @@ export default function ImportMdModal({
     setFile(f)
     setPreview(null)
     setErrors(null)
+    setBrokenImages([])
     if (!f) return
     setChecking(true)
     try {
-      setPreview(await previewMdImport(courseId, f))
+      const p = await previewMdImport(courseId, f)
+      setPreview(p)
+      setBrokenImages((p.images || []).filter(img => img.status === 'broken'))
     } catch (err: any) {
       // 400 parse errors — массив details; прочее — message.
       const details: string[] | undefined = err?.data?.details
@@ -66,11 +75,11 @@ export default function ImportMdModal({
     }
   }
 
-  const handleImport = async () => {
+  const handleImport = async (skipBroken: boolean) => {
     if (!file || importing) return
     setImporting(true)
     try {
-      const res = await runMdImport(courseId, file)
+      const res = await runMdImport(courseId, file, skipBroken)
       if (res.created > 0) {
         toast(`Импортировано уроков: ${res.created}`, 'success')
       } else if (res.skipped_existing > 0) {
@@ -79,8 +88,14 @@ export default function ImportMdModal({
       onSaved()
       onClose()
     } catch (err: any) {
-      const details: string[] | undefined = err?.data?.details
-      setErrors(details && details.length ? details : [err?.message || 'Импорт не удался'])
+      // ТЗ-219: 409 — в файле битые картинки; тот же экран выбора, что по превью
+      const conflictImages: MdImportImage[] | undefined = err?.data?.images
+      if (err?.status === 409 && conflictImages?.length) {
+        setBrokenImages(conflictImages)
+      } else {
+        const details: string[] | undefined = err?.data?.details
+        setErrors(details && details.length ? details : [err?.message || 'Импорт не удался'])
+      }
     } finally {
       setImporting(false)
     }
@@ -206,13 +221,56 @@ export default function ImportMdModal({
         </>
       )}
 
+      {/* ТЗ-219 §6.2: шаг выбора при битых картинках — внутри модала, не отдельное окно */}
+      {brokenImages.length > 0 && !errors && (
+        <div
+          style={{
+            border: `1px solid ${C.warning}55`,
+            background: 'rgba(245,158,11,.08)',
+            borderRadius: 10,
+            padding: '10px 12px',
+            marginBottom: 12,
+          }}
+        >
+          <div style={{ fontSize: 12, fontWeight: 700, color: C.warning, marginBottom: 6 }}>
+            Не удалось обработать картинки ({brokenImages.length}):
+          </div>
+          {brokenImages.map((img, i) => (
+            <div key={i} style={{ fontSize: 12, color: C.warning, lineHeight: 1.5 }}>
+              · Урок «{img.lesson}», картинка {img.index}{img.alt ? ` («${img.alt}»)` : ''} — {img.reason || 'ошибка обработки'}
+            </div>
+          ))}
+          <div style={{ fontSize: 11, color: C.textMuted, marginTop: 6, lineHeight: 1.5 }}>
+            Прервите импорт и исправьте файл — или импортируйте без этих картинок (они будут вырезаны из текста уроков).
+          </div>
+        </div>
+      )}
+
       <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-        <Btn variant="accent" sm disabled={!preview || !!errors || checking || importing} onClick={handleImport}>
-          {importing ? 'Импортируем…' : `Создать ${preview ? `${preview.lessons.length} ${lessonPlural(preview.lessons.length)}` : 'уроков'}`}
-        </Btn>
-        <Btn sm disabled={importing} onClick={onClose}>
-          Отмена
-        </Btn>
+        {brokenImages.length === 0 ? (
+          <Btn variant="accent" sm disabled={!preview || !!errors || checking || importing} onClick={() => handleImport(false)}>
+            {importing ? 'Импортируем…' : `Создать ${preview ? `${preview.lessons.length} ${lessonPlural(preview.lessons.length)}` : 'уроков'}`}
+          </Btn>
+        ) : (
+          <>
+            <Btn sm disabled={importing} onClick={onClose}>
+              Прервать
+            </Btn>
+            <Btn
+              sm
+              disabled={importing}
+              onClick={() => handleImport(true)}
+              style={{ border: `1px solid ${C.warning}`, color: C.warning }}
+            >
+              {importing ? 'Импортируем…' : 'Импортировать без этих картинок'}
+            </Btn>
+          </>
+        )}
+        {brokenImages.length === 0 && (
+          <Btn sm disabled={importing} onClick={onClose}>
+            Отмена
+          </Btn>
+        )}
       </div>
     </GlassModal>
   )

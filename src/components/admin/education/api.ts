@@ -198,10 +198,22 @@ export interface MdImportLessonPreview {
   buttons_count: number
   test: { questions: number; pass_score: number; is_blocking: boolean } | null
 }
+// ТЗ-219: отчёт по base64-картинкам MD-импорта
+export interface MdImportImage {
+  lesson: string
+  lesson_idx: number
+  index: number
+  alt: string
+  status: 'ok' | 'duplicate' | 'broken'
+  reason?: string
+  media_url?: string
+  size_bytes?: number
+}
 export interface MdImportPreview {
   dry_run: true
   course_description: { will_update: true; chars: number; current_chars: number } | null
   lessons: MdImportLessonPreview[]
+  images: MdImportImage[]
   warnings: string[]
 }
 export interface MdImportResult {
@@ -210,6 +222,7 @@ export interface MdImportResult {
   tests_created: number
   description_updated: boolean
   lessons: { id: string; position: number; title: string; already_created: boolean }[]
+  images: MdImportImage[]
   warnings: string[]
 }
 export function previewMdImport(courseId: string, file: File): Promise<MdImportPreview> {
@@ -218,9 +231,11 @@ export function previewMdImport(courseId: string, file: File): Promise<MdImportP
   fd.append('dry_run', 'true')
   return adminApi.postForm(`${EDU}/courses/${courseId}/import-md`, fd)
 }
-export function runMdImport(courseId: string, file: File): Promise<MdImportResult> {
+// ТЗ-219: skipBroken — импорт с вырезанием битых картинок (после 409/превью)
+export function runMdImport(courseId: string, file: File, skipBroken = false): Promise<MdImportResult> {
   const fd = new FormData()
   fd.append('file', file)
+  if (skipBroken) fd.append('skip_broken', 'true')
   return adminApi.postForm(`${EDU}/courses/${courseId}/import-md`, fd)
 }
 

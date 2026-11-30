@@ -1,7 +1,7 @@
 {
   "name": "pulse-frontend",
   "private": true,
-  "version": "8.6.128",
+  "version": "8.6.129",
   "type": "module",
   "scripts": {
     "dev": "vite",
