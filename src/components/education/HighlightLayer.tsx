@@ -28,13 +28,13 @@ import { Highlighter, StickyNote, Copy, Trash2, LogIn, Share2 } from 'lucide-rea
 import {
   createHighlight,
   updateHighlightNote,
-  deleteHighlight,
   shareHighlight,
   createQuoteShare,
   type Highlight,
 } from '@/lib/educationApi'
 import QuoteShareSheet from './QuoteShare' // ТЗ-237 этап 2
 import { logAnalyticsEvent } from '@/lib/analytics'
+import { useUndoableDelete } from '@/hooks/useUndoableDelete' // ТЗ-240
 
 // ─── Painting ────────────────────────────────────────────────────────────────
 
@@ -176,6 +176,8 @@ interface Props {
   onCreated: (h: Highlight) => void
   onUpdated: (h: Highlight) => void
   onDeleted: (id: string) => void
+  /** ТЗ-240: undo удаления из поповера — вернуть mark в стейт хоста */
+  onRestored?: (h: Highlight) => void
   /** Тост «Скопировано»/«Сохранено» — паттерн хоста. */
   onToast: (msg: string) => void
   /** Первое сохранение за сессию фичи — для тоста «Сохранено в Заметки». */
@@ -186,9 +188,12 @@ interface Props {
 
 export default function HighlightLayer({
   container, lessonId, courseSlug, courseTitle, canHighlight, isLoggedIn,
-  highlights, onCreated, onUpdated, onDeleted, onToast, onFirstSaved, onLogin,
+  highlights, onCreated, onUpdated, onDeleted, onRestored, onToast, onFirstSaved, onLogin,
 }: Props) {
   const navigate = useNavigate()
+  // ТЗ-240: удаление из поповера — undo-паттерн (mark уходит оптимистично,
+  // DELETE отложен на 5 сек, «Отменить» возвращает mark через onRestored)
+  const { scheduleDelete } = useUndoableDelete()
   const variant: HlVariant = !isLoggedIn ? 'C' : canHighlight ? 'A' : 'B'
   const [toolbar, setToolbar] = useState<ToolbarState | null>(null)
   const [popover, setPopover] = useState<PopoverState | null>(null)
@@ -435,16 +440,17 @@ export default function HighlightLayer({
     }
   }, [noteEditor, onUpdated, onToast, doCreate, variant])
 
-  const handleDelete = useCallback(async (h: Highlight) => {
-    try {
-      await deleteHighlight(h.id)
-      onDeleted(h.id)
-      onToast('Выделение удалено')
-    } catch {
-      onToast('Не удалось удалить')
-    }
+  // ТЗ-240: undo-паттерн. Mark убирается из DOM сразу (оптимистично),
+  // DELETE уходит через 5 сек, если юзер не нажал «Отменить» в тосте.
+  // Поповер закрывается сразу, тост живёт на странице урока (глобальный ToastProvider).
+  const handleDelete = useCallback((h: Highlight) => {
+    onDeleted(h.id)
     setPopover(null)
-  }, [onDeleted, onToast])
+    scheduleDelete(h.id, {
+      surface: 'lesson_popover',
+      onRestored: () => onRestored?.(h),
+    })
+  }, [onDeleted, onRestored, scheduleDelete])
 
   // ─── Рендер (порталы в body, z-index 320/400 — над читалкой 200) ───
 

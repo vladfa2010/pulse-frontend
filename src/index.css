@@ -2019,3 +2019,12 @@ mark.edu-hl.edu-hl-flash{animation:edu-hl-flash 1.5s ease}
   display:grid; place-items:center; background:none; border:none; border-radius:9px;
   color:#9CA3AF; cursor:pointer; transition:color .15s, background .15s}
 .hl-note-del:hover{color:#EF4444; background:rgba(239,68,68,.08)}
+
+/* ТЗ-240: undo-удаление заметок. Карточка тает на месте всё 5-сек окно
+   (остаётся в DOM, DELETE отложен); по фактическому DELETE убирается из стейта */
+.dying{opacity:.32; transition:opacity .2s}
+/* transient-подсветка возвращённой карточки (~1 сек) — !important перекрывает
+   inline borderTop обёртки в ЛК */
+.hl-restored{border-color:rgba(0,212,255,.35) !important; transition:border-color .2s}
+/* полоса таймера undo-тоста: 100%→0 за duration (задаётся inline в Toast) */
+@keyframes hl-undo-bar{from{width:100%}to{width:0}}

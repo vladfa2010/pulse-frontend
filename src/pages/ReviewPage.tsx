@@ -18,11 +18,10 @@ import {
   fetchReviewToday,
   markReviewSeen,
   fetchHighlights,
-  deleteHighlight,
   type ReviewCard,
   type Highlight,
 } from '@/lib/educationApi'
-import { useToast } from '@/hooks/useToast' // ТЗ-238
+import { useUndoableDelete } from '@/hooks/useUndoableDelete' // ТЗ-240
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { logAnalyticsEvent } from '@/lib/analytics'
@@ -97,7 +96,8 @@ function ReviewCardView({ card, onRemember }: { card: ReviewCard; onRemember: (i
 
 export default function ReviewPage() {
   const { isLoggedIn } = useAuth()
-  const { toast, toastError } = useToast() // ТЗ-238
+  // ТЗ-240: undo-удаление заметок (карточка тает на месте, DELETE отложен)
+  const { scheduleDelete, deletingIds, restoredIds } = useUndoableDelete()
   const { open: openAuthModal } = useAuthModal()
   const [params, setParams] = useSearchParams()
   const tab: Tab = params.get('tab') === 'all' ? 'all' : 'today'
@@ -137,23 +137,18 @@ export default function ReviewPage() {
     setCards(prev => (prev ? prev.filter(c => c.id !== id) : prev))
   }, [])
 
-  // ТЗ-238: удаление заметки из «Все заметки» — оптимистично с откатом.
-  // Кросс-таб (e2e-ревью): чистим и «Сегодня» — иначе «Помню» на удалённой
+  // ТЗ-240: удаление заметки из «Все заметки» — undo-паттерн: карточка тает
+  // на месте (.dying), DELETE отложен на 5 сек. Кросс-таб (e2e-ревью ТЗ-238):
+  // по фактическому DELETE чистим и «Сегодня» — иначе «Помню» на удалённой
   // карточке даст 404 и зависшую карточку до перезагрузки
-  const handleDeleteNote = async (id: string) => {
-    const backup = all
-    const backupCards = cards // ревью ТЗ-238 (находка 1): откат восстанавливает и «Сегодня»
-    setAll(prev => (prev || []).filter(h => h.id !== id))
-    setCards(prev => prev?.filter(c => c.id !== id) ?? prev)
-    try {
-      await deleteHighlight(id)
-      toast('Выделение удалено')
-      logAnalyticsEvent('hl_deleted', { surface: 'review_all' })
-    } catch {
-      setAll(backup)
-      setCards(backupCards)
-      toastError('Не удалось удалить')
-    }
+  const handleDeleteNote = (id: string) => {
+    scheduleDelete(id, {
+      surface: 'review_all',
+      onDeleted: () => {
+        setAll(prev => (prev || []).filter(h => h.id !== id))
+        setCards(prev => prev?.filter(c => c.id !== id) ?? prev)
+      },
+    })
   }
 
   const courses = useMemo(() => {
@@ -261,12 +256,13 @@ export default function ReviewPage() {
               {filteredAll.map(h => (
                 <div
                   key={h.id}
-                  className="hl-note-item transition-colors hover:border-[#2e2e2e]"
+                  className={`hl-note-item transition-colors hover:border-[#2e2e2e]${deletingIds.has(h.id) ? ' dying' : ''}${restoredIds.has(h.id) ? ' hl-restored' : ''}`}
                 >
                   <span className="bar" />
                   <Link
                     to={`/education/lesson/${h.lesson_id}?hl=${h.id}`}
                     className="hl-note-link"
+                    onClick={(e) => { if (deletingIds.has(h.id)) e.preventDefault() }}
                   >
                     <span className="q">{h.exact_text}</span>
                     {h.note && <span className="n">📝 <span>{h.note}</span></span>}
@@ -276,7 +272,7 @@ export default function ReviewPage() {
                     type="button"
                     className="hl-note-del"
                     aria-label="Удалить заметку"
-                    onClick={() => void handleDeleteNote(h.id)}
+                    onClick={() => handleDeleteNote(h.id)}
                   >
                     <Trash2 size={15} />
                   </button>

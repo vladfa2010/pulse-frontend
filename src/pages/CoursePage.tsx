@@ -27,8 +27,8 @@ import { useToast } from '@/hooks/useToast'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { api, getToken } from '@/lib/api'
 import { resolveMediaUrl } from '@/lib/media'
-import { deleteHighlight, enrollCourse, fetchCourseEvents, fetchHighlights, fetchMyCourses, fetchPublicCourse, materialDownloadPath, unenrollCourse } from '@/lib/educationApi' // ТЗ-237/238
-import { logAnalyticsEvent } from '@/lib/analytics' // ТЗ-238
+import { enrollCourse, fetchCourseEvents, fetchHighlights, fetchMyCourses, fetchPublicCourse, materialDownloadPath, unenrollCourse } from '@/lib/educationApi' // ТЗ-237
+import { useUndoableDelete } from '@/hooks/useUndoableDelete' // ТЗ-240
 import type { CalendarMatchEvent, Highlight, MyCourse, PublicCourseCard, PublicCourseMaterial } from '@/lib/educationApi'
 import { daysUntil, eventKindColor, moscowDateString } from '@/lib/educationMatch'
 import { absoluteUrl, canonicalCourse,
@@ -128,19 +128,15 @@ export default function CoursePage() {
   const [notPublished, setNotPublished] = useState<{ title: string | null } | null>(null)
   // ТЗ-237: заметки курса (вкладка «Заметки», гейт — card.my_enrollment)
   const [courseNotes, setCourseNotes] = useState<Highlight[]>([])
-  // ТЗ-238: удаление заметки из вкладки «Заметки» — оптимистично с откатом;
-  // паттерн поповера урока (один тап → DELETE → тост), без подтверждения
-  const handleDeleteNote = async (id: string) => {
-    const backup = courseNotes
-    setCourseNotes(prev => prev.filter(n => n.id !== id))
-    try {
-      await deleteHighlight(id)
-      toast('Выделение удалено')
-      logAnalyticsEvent('hl_deleted', { surface: 'course_tab' })
-    } catch {
-      setCourseNotes(backup)
-      toastError('Не удалось удалить')
-    }
+  // ТЗ-240: удаление заметки из вкладки «Заметки» — undo-паттерн: карточка
+  // тает на месте (.dying), DELETE отложен на 5 сек, тост с «Отменить»;
+  // из списка убираем только после фактически успешного DELETE
+  const { scheduleDelete, deletingIds, restoredIds } = useUndoableDelete()
+  const handleDeleteNote = (id: string) => {
+    scheduleDelete(id, {
+      surface: 'course_tab',
+      onDeleted: () => setCourseNotes(prev => prev.filter(n => n.id !== id)),
+    })
   }
 
   // Приёмка F6: переход по #notes (тост «Сохранено в Заметки» → «Открыть»)
@@ -962,12 +958,13 @@ export default function CoursePage() {
                       {g.items.map(n => (
                         <div
                           key={n.id}
-                          className="hl-note-item transition-colors hover:border-[#2e2e2e]"
+                          className={`hl-note-item transition-colors hover:border-[#2e2e2e]${deletingIds.has(n.id) ? ' dying' : ''}${restoredIds.has(n.id) ? ' hl-restored' : ''}`}
                         >
                           <span className="bar" />
                           <Link
                             to={`/education/lesson/${n.lesson_id}?hl=${n.id}`}
                             className="hl-note-link"
+                            onClick={(e) => { if (deletingIds.has(n.id)) e.preventDefault() }}
                           >
                             <span className="q">{n.exact_text}</span>
                             {n.note && (
@@ -978,7 +975,7 @@ export default function CoursePage() {
                             type="button"
                             className="hl-note-del"
                             aria-label="Удалить заметку"
-                            onClick={() => void handleDeleteNote(n.id)}
+                            onClick={() => handleDeleteNote(n.id)}
                           >
                             <Trash2 size={15} />
                           </button>

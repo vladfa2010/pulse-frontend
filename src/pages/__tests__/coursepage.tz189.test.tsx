@@ -41,6 +41,11 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isLoggedIn: true }) }))
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn(), toastError: vi.fn() }) }))
+// ТЗ-240: useUndoableDelete требует ToastProvider — мок
+vi.mock('@/components/Toast', () => ({
+  useToast: () => ({ push: vi.fn().mockReturnValue('t'), pushError: vi.fn(), remove: vi.fn() }),
+  ToastProvider: ({ children }: { children: unknown }) => children,
+}))
 vi.mock('@/contexts/AuthModalContext', () => ({ useAuthModal: () => ({ open: vi.fn() }) }))
 vi.mock('@/components/education/SuggestMaterialModal', () => ({ default: () => null }))
 vi.mock('@/components/education/CourseKnowledgeGraph', () => ({ default: () => null }))

@@ -17,5 +17,5 @@ export function useToast() {
     [ctx]
   )
 
-  return { toast, toastError, push: ctx.push, pushError: ctx.pushError }
+  return { toast, toastError, push: ctx.push, pushError: ctx.pushError, remove: ctx.remove }
 }

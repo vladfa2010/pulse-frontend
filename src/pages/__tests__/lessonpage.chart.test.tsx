@@ -95,6 +95,11 @@ vi.mock('@/lib/useLessonAudio', () => ({
 }))
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isLoggedIn: true }) }))
+// ТЗ-240: useUndoableDelete (внутри HighlightLayer) требует ToastProvider — мок
+vi.mock('@/components/Toast', () => ({
+  useToast: () => ({ push: vi.fn().mockReturnValue('t'), pushError: vi.fn(), remove: vi.fn() }),
+  ToastProvider: ({ children }: { children: unknown }) => children,
+}))
 vi.mock('@/contexts/AuthModalContext', () => ({ useAuthModal: () => ({ open: () => {} }) }))
 vi.mock('@/lib/analytics', () => ({ logAnalyticsEvent: () => {} }))
 

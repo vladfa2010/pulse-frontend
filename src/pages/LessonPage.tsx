@@ -1177,6 +1177,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             onCreated={(h) => { setHighlights(prev => [...prev, h]); dismissHlCoach() }}
             onUpdated={(h) => setHighlights(prev => prev.map(x => x.id === h.id ? h : x))}
             onDeleted={(id) => setHighlights(prev => prev.filter(x => x.id !== id))}
+            onRestored={(h) => setHighlights(prev => prev.some(x => x.id === h.id) ? prev : [...prev, h])}
             onToast={showToast}
             onFirstSaved={handleFirstSaved}
             onLogin={() => openAuthModal('login')}
@@ -1539,6 +1540,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             onCreated={(h) => { setHighlights(prev => [...prev, h]); dismissHlCoach() }}
             onUpdated={(h) => setHighlights(prev => prev.map(x => x.id === h.id ? h : x))}
             onDeleted={(id) => setHighlights(prev => prev.filter(x => x.id !== id))}
+            onRestored={(h) => setHighlights(prev => prev.some(x => x.id === h.id) ? prev : [...prev, h])}
             onToast={showToast}
             onFirstSaved={handleFirstSaved}
             onLogin={() => openAuthModal('login')}
