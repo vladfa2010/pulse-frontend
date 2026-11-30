@@ -103,7 +103,7 @@ describe('ImportMdModal (ТЗ-159 v3)', () => {
     pickFile(container)
     await waitFor(() => expect(getByText('Создать 2 урока')).toBeTruthy())
     fireEvent.click(getByText('Создать 2 урока'))
-    await waitFor(() => expect(runMdImport).toHaveBeenCalledWith('c-1', mdFile))
+    await waitFor(() => expect(runMdImport).toHaveBeenCalledWith('c-1', mdFile, false))
     expect(toast).toHaveBeenCalledWith('Импортировано уроков: 2', 'success')
     expect(onSaved).toHaveBeenCalled()
     expect(onClose).toHaveBeenCalled()
@@ -123,5 +123,36 @@ describe('ImportMdModal (ТЗ-159 v3)', () => {
     fireEvent.click(getByText('Создать 2 урока'))
     await waitFor(() => expect(runMdImport).toHaveBeenCalled())
     expect(toast).toHaveBeenCalledWith('Все 2 урока уже были созданы ранее (файл загружался)', 'info')
+  })
+
+  // ТЗ-219 §6.2: битые картинки в превью → блок + «Прервать»/«Импортировать без этих»
+  it('битые картинки: блок с причинами, две кнопки, импорт уходит с skip_broken=true', async () => {
+    previewMdImport.mockResolvedValue({
+      ...preview,
+      images: [
+        { lesson: 'Свечи и объём', lesson_idx: 1, index: 1, alt: 'order book', status: 'ok', media_url: '/media/content/a.png', size_bytes: 100 },
+        { lesson: 'Свечи и объём', lesson_idx: 1, index: 2, alt: 'rack', status: 'broken', reason: 'base64 не декодируется' },
+      ],
+    })
+    const onClose = vi.fn()
+    const toast = vi.fn()
+    const { container, getByText, queryByText } = render(
+      <ImportMdModal courseId="c-1" open onClose={onClose} onSaved={() => {}} toast={toast} />,
+    )
+    pickFile(container)
+    await waitFor(() => expect(getByText(/Не удалось обработать картинки \(1\)/)).toBeTruthy())
+    expect(getByText(/картинка 2 \(«rack»\) — base64 не декодируется/)).toBeTruthy()
+    // обычной кнопки «Создать N уроков» нет — вместо неё выбор
+    expect(queryByText('Создать 2 урока')).toBeNull()
+    expect(getByText('Прервать')).toBeTruthy()
+
+    runMdImport.mockResolvedValue({
+      created: 2, skipped_existing: 0, tests_created: 1, description_updated: true,
+      lessons: [], images: [], warnings: ['Урок "Свечи и объём": картинка 2 вырезана (base64 не декодируется)'],
+    })
+    fireEvent.click(getByText('Импортировать без этих картинок'))
+    await waitFor(() => expect(runMdImport).toHaveBeenCalledWith('c-1', mdFile, true))
+    // ревью ТЗ-219 (минор 11): админ узнаёт, что картинки вырезаны
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('Вырезано битых картинок: 1', 'info'))
   })
 })

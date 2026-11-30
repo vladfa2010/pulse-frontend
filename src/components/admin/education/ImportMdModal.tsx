@@ -85,6 +85,9 @@ export default function ImportMdModal({
       } else if (res.skipped_existing > 0) {
         toast(`Все ${res.skipped_existing} ${lessonPlural(res.skipped_existing)} уже были созданы ранее (файл загружался)`, 'info')
       }
+      // ТЗ-219 (ревью, минор 11): админ должен узнать, что битые картинки вырезаны
+      const cut = (res.warnings || []).filter(w => w.includes('вырезана')).length
+      if (skipBroken && cut > 0) toast(`Вырезано битых картинок: ${cut}`, 'info')
       onSaved()
       onClose()
     } catch (err: any) {
