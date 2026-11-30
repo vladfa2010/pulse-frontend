@@ -167,3 +167,9 @@ npm run build      # production build
 | Тест | Прогон | Покрытие |
 |---|---|---|
 | src/components/education/__tests__/highlightlayer.tz237.test.ts | vitest (jsdom) | paintHighlights: 2-3 хайлайта в одной текстовой ноде (блокер F1 приёмки), диапазон через inline-тег, orphan молча, идемпотентность повторного paint |
+
+## ТЗ-238 (удаление заметок из списков)
+
+| Тест | Прогон | Покрытие |
+|---|---|---|
+| src/pages/__tests__/notesdelete.tz238.test.tsx | vitest (jsdom) | удаление из вкладки курса (deleteHighlight с id, исчезновение из DOM), фильтр курсов ReviewPage после удаления, откат оптимистичного состояния при ошибке API + error-тост |
