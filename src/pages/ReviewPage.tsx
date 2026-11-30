@@ -142,6 +142,7 @@ export default function ReviewPage() {
   // карточке даст 404 и зависшую карточку до перезагрузки
   const handleDeleteNote = async (id: string) => {
     const backup = all
+    const backupCards = cards // ревью ТЗ-238 (находка 1): откат восстанавливает и «Сегодня»
     setAll(prev => (prev || []).filter(h => h.id !== id))
     setCards(prev => prev?.filter(c => c.id !== id) ?? prev)
     try {
@@ -150,6 +151,7 @@ export default function ReviewPage() {
       logAnalyticsEvent('hl_deleted', { surface: 'review_all' })
     } catch {
       setAll(backup)
+      setCards(backupCards)
       toastError('Не удалось удалить')
     }
   }
