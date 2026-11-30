@@ -193,6 +193,30 @@ describe('ТЗ-240: undo-удаление заметок', () => {
     expect(screen.queryByText('Цитата B')).toBeNull()
   })
 
+  it('Повторный тап по корзине той же dying-карточки игнорируется — DELETE один (ревью Б1)', async () => {
+    fetchHighlightsMock.mockResolvedValue({
+      items: [note('n1', 'l1', 'Цитата'), note('n2', 'l2', 'Вторая')],
+      total: 2,
+    })
+    deleteHighlightMock.mockResolvedValue(undefined)
+    renderCourse()
+    await waitFor(() => expect(screen.getByText('Цитата')).toBeTruthy())
+
+    vi.useFakeTimers()
+    fireEvent.click(screen.getAllByLabelText('Удалить заметку')[0])
+    await advance(1000)
+    // повторный тап по той же корзине в окне undo
+    fireEvent.click(screen.getAllByLabelText('Удалить заметку')[0])
+    expect(deleteHighlightMock).not.toHaveBeenCalled() // flush на самого себя не сработал
+    expect(screen.getAllByText('Выделение удалено').length).toBe(1)
+
+    await advance(5000)
+    expect(deleteHighlightMock).toHaveBeenCalledTimes(1) // один DELETE, без 404-ложного тоста
+    expect(deleteHighlightMock).toHaveBeenCalledWith('n1')
+    expect(screen.queryByText('Цитата')).toBeNull()
+    expect(screen.queryByText('Не удалось удалить')).toBeNull()
+  })
+
   it('Unmount с pending таймером → DELETE уходит прямым fetch с keepalive:true', async () => {
     const fetchSpy = vi.fn().mockResolvedValue({ ok: true })
     vi.stubGlobal('fetch', fetchSpy)

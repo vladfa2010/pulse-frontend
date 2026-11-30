@@ -47,7 +47,9 @@ export function useUndoableDelete() {
   const [restoredIds, setRestoredIds] = useState<Set<string>>(new Set())
   const pendingRef = useRef<Pending | null>(null)
   const mountedRef = useRef(true)
-  const restoreTimerRef = useRef<number | null>(null)
+  // ревью ТЗ-240 (минор 1): таймеры подсветки per-id — общий таймер залипал
+  // cyan-border первой карточки при двух undo подряд в пределах 1 сек
+  const restoreTimersRef = useRef<Map<string, number>>(new Map())
 
   useEffect(() => {
     mountedRef.current = true
@@ -61,11 +63,13 @@ export function useUndoableDelete() {
   const markRestored = useCallback((id: string) => {
     setDeletingIds(prev => { const s = new Set(prev); s.delete(id); return s })
     setRestoredIds(prev => new Set(prev).add(id))
-    if (restoreTimerRef.current) window.clearTimeout(restoreTimerRef.current)
-    restoreTimerRef.current = window.setTimeout(() => {
+    const prevTimer = restoreTimersRef.current.get(id)
+    if (prevTimer) window.clearTimeout(prevTimer)
+    restoreTimersRef.current.set(id, window.setTimeout(() => {
+      restoreTimersRef.current.delete(id)
       if (!mountedRef.current) return
       setRestoredIds(prev => { const s = new Set(prev); s.delete(id); return s })
-    }, 1000)
+    }, 1000))
   }, [])
 
   const fireDelete = useCallback((p: Pending) => {
@@ -98,16 +102,19 @@ export function useUndoableDelete() {
     if (!p) return
     pendingRef.current = null
     window.clearTimeout(p.timer)
+    remove(p.toastId) // ревью ТЗ-240 (минор 2): мёртвая «Отменить» не висит после возврата на вкладку
     try {
       const headers: Record<string, string> = {}
       const token = getToken()
       if (token) headers.Authorization = `Bearer ${token}`
       void fetch(`${API_BASE}/education/highlights/${p.id}`, { method: 'DELETE', headers, keepalive: true })
         .then(() => {
+          // ревью ТЗ-240 (минор 3): событие логируем до guard'а — при
+          // SPA-unmount аналитика жива (при выгрузке страницы — best effort)
+          logAnalyticsEvent('hl_deleted', { surface: p.surface })
           if (!mountedRef.current) return
           setDeletingIds(prev => { const s = new Set(prev); s.delete(p.id); return s })
           p.onDeleted?.()
-          logAnalyticsEvent('hl_deleted', { surface: p.surface })
         })
         .catch(() => {
           if (!mountedRef.current) return
@@ -115,7 +122,7 @@ export function useUndoableDelete() {
           p.onRestored?.()
         })
     } catch { /* страница выгружается — безопасная деградация: заметка просто останется */ }
-  }, [markRestored])
+  }, [markRestored, remove])
 
   useEffect(() => {
     const onVisibility = () => { if (document.visibilityState === 'hidden') flushKeepalive() }
@@ -124,12 +131,17 @@ export function useUndoableDelete() {
     return () => {
       window.removeEventListener('beforeunload', flushKeepalive)
       document.removeEventListener('visibilitychange', onVisibility)
-      if (restoreTimerRef.current) window.clearTimeout(restoreTimerRef.current)
+      restoreTimersRef.current.forEach(t => window.clearTimeout(t))
+      restoreTimersRef.current.clear()
       flushKeepalive() // unmount с pending таймером
     }
   }, [flushKeepalive])
 
   const scheduleDelete = useCallback((id: string, opts: UndoableDeleteOptions) => {
+    // ревью ТЗ-240 (блокер Б1): повторный тап по корзине той же dying-карточки
+    // игнорируем — иначе flush + новый таймер на тот же id давали двойной
+    // DELETE и ложный тост «Не удалось удалить» после успешного удаления
+    if (pendingRef.current?.id === id) return
     flushPending() // очередь — один тост: прежний DELETE уходит немедленно
     markDeleting(id)
 
