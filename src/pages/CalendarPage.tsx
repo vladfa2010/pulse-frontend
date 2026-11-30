@@ -40,7 +40,7 @@ export default function CalendarPage() {
           у блока внутри 1200-бокса есть собственный px-6 — карточка 1152px;
           обёртка без px-6 давала виджету 1200 → края расходились на 24px с каждой
           стороны (первый фикс сравнивал боксы, а не края контента). */}
-      <div className="max-w-[1200px] mx-auto w-full px-6">
+      <div className="max-w-[1200px] mx-auto w-full px-6 mb-10">
         <MarketRhythm />
 
       </div>
