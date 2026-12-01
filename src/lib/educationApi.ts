@@ -45,6 +45,8 @@ export interface PublicCourseLesson {
   unlock_after_days: number
   locked_by_drip: boolean
   unlock_in_days: number | null
+  /** ТЗ-242: пройден ли урок (true только для записанных пользователей). */
+  completed?: boolean
 }
 
 export interface PublicCourseCard {

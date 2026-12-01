@@ -870,7 +870,7 @@ export default function CoursePage() {
         </div>
       </div>
 
-      {/* Программа */}
+      {/* Программа (ТЗ-242: пройденные ✓ + текущий «сейчас») */}
       <section id="program" className="max-w-[1000px] mx-auto px-6 md:px-12 mb-12">
         <SectionTitle>Программа курса</SectionTitle>
         {card.program.length === 0 ? (
@@ -878,57 +878,117 @@ export default function CoursePage() {
         ) : (
           <div className="space-y-2">
             {card.program.map(l => {
-              // Доступный урок (запись/превью, не drip-замок) — ссылка на страницу
-              // урока; закрытый — просто строка с замком/плашкой drip.
-              const open = (enrolled || l.is_free_preview) && !l.locked_by_drip
-              const row = (
+              // Состояния строки по приоритету (ТЗ-242):
+              // 1. drip-замок; 2. пройден; 3. текущий (targetLessonId); 4. гость/не записан.
+              const isDripLocked = l.locked_by_drip
+              const isCompleted = !isDripLocked && !!l.completed
+              const isCurrent = !isDripLocked && !isCompleted && l.id === targetLessonId
+              const open = (enrolled || l.is_free_preview) && !isDripLocked
+
+              const kindLabel =
+                l.kind === 'video' ? 'видео' : l.kind === 'video_text' ? 'видео + текст' : 'текст'
+              const subLabel = [kindLabel, l.duration_min != null ? `${l.duration_min} мин` : null]
+                .filter(Boolean)
+                .join(' · ')
+
+              const rowInner = (
                 <>
-                  <span className="text-[12px] text-[#6B7280] w-6 flex-none">{l.position}.</span>
-                  <span className="flex-1 min-w-0 text-sm text-white leading-snug line-clamp-2">{l.title}</span>
-                  {l.locked_by_drip ? (
-                    <span className="flex items-center gap-1.5 text-[11px] text-[#FBBF24] flex-none">
+                  {/* Номер или ✓ */}
+                  {isCompleted ? (
+                    <span
+                      className="w-7 h-7 rounded-full grid place-items-center flex-none text-[14px]"
+                      style={{ background: 'rgba(52,211,153,.12)', color: '#34D399' }}
+                    >
+                      ✓
+                    </span>
+                  ) : (
+                    <span
+                      className="w-7 h-7 rounded-full grid place-items-center flex-none text-[12px] font-semibold"
+                      style={{ background: 'rgba(255,255,255,.04)', color: '#9CA3AF' }}
+                    >
+                      {l.position}
+                    </span>
+                  )}
+
+                  {/* Название + подстрока kind/duration */}
+                  <div className="flex-1 min-w-0">
+                    <div
+                      className="text-sm leading-snug line-clamp-2"
+                      style={{ color: isCompleted ? '#9CA3AF' : '#FFFFFF' }}
+                    >
+                      {l.title}
+                    </div>
+                    {subLabel && (
+                      <div className="text-[11px] text-[#6B7280] mt-0.5 hidden sm:block">{subLabel}</div>
+                    )}
+                  </div>
+
+                  {/* Правый статус */}
+                  {isDripLocked ? (
+                    <span className="inline-flex items-center gap-[5px] text-[11px] text-[#FBBF24] flex-none">
                       <Lock size={12} />
                       откроется через {l.unlock_in_days ?? '?'} дн.
                     </span>
-                  ) : (
-                    <>
-                      {l.kind !== 'text' && (
-                        <span className="text-[11px] text-[#6B7280] flex-none">
-                          {l.kind === 'video' ? 'видео' : 'видео + текст'}
-                        </span>
-                      )}
-                      {l.duration_min != null && (
-                        <span className="text-[11px] text-[#6B7280] flex-none">{l.duration_min} мин</span>
-                      )}
-                      {!enrolled && !l.is_free_preview && <Lock size={13} className="text-[#4B5563] flex-none" />}
-                      {l.is_free_preview && (
-                        <span
-                          className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full flex-none"
-                          style={{ color: '#34D399', border: '1px solid rgba(52,211,153,.3)' }}
-                        >
-                          превью
-                        </span>
-                      )}
-                    </>
-                  )}
+                  ) : isCompleted ? (
+                    <span className="text-[11px] flex-none" style={{ color: '#34D399' }}>
+                      пройден
+                    </span>
+                  ) : isCurrent ? (
+                    <span
+                      className="text-[10px] font-bold uppercase tracking-wide px-[9px] py-[3px] rounded-full flex-none"
+                      style={{ background: '#00D4FF', color: '#001018' }}
+                    >
+                      сейчас
+                    </span>
+                  ) : !enrolled && !l.is_free_preview ? (
+                    <Lock size={13} className="text-[#4B5563] flex-none" />
+                  ) : l.is_free_preview ? (
+                    <span
+                      className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full flex-none"
+                      style={{ color: '#34D399', border: '1px solid rgba(52,211,153,.3)' }}
+                    >
+                      превью
+                    </span>
+                  ) : null}
                 </>
               )
+
+              const currentStyle = isCurrent
+                ? { background: 'rgba(0,212,255,.05)', border: '1px solid rgba(0,212,255,.4)' }
+                : { background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.05)' }
+
+              const rowClasses = open
+                ? 'flex items-center gap-[14px] px-4 py-[13px] rounded-xl transition-colors hover:bg-[rgba(255,255,255,.04)] relative cursor-pointer'
+                : 'flex items-center gap-[14px] px-4 py-[13px] rounded-xl relative cursor-default'
+
               return open ? (
                 <Link
                   key={l.id}
                   to={`/education/lesson/${l.id}`}
-                  className="flex items-center gap-4 px-4 py-3 rounded-xl transition-colors hover:bg-[rgba(255,255,255,.04)]"
-                  style={{ background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.05)' }}
+                  className={rowClasses}
+                  style={currentStyle}
                 >
-                  {row}
+                  {isCurrent && (
+                    <span
+                      className="absolute rounded-full"
+                      style={{ left: '-1px', top: '10px', bottom: '10px', width: '3px', background: '#00D4FF' }}
+                    />
+                  )}
+                  {rowInner}
                 </Link>
               ) : (
                 <div
                   key={l.id}
-                  className="flex items-center gap-4 px-4 py-3 rounded-xl"
-                  style={{ background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.05)' }}
+                  className={rowClasses}
+                  style={currentStyle}
                 >
-                  {row}
+                  {isCurrent && (
+                    <span
+                      className="absolute rounded-full"
+                      style={{ left: '-1px', top: '10px', bottom: '10px', width: '3px', background: '#00D4FF' }}
+                    />
+                  )}
+                  {rowInner}
                 </div>
               )
             })}
