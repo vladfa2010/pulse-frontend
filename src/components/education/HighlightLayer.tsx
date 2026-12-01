@@ -353,10 +353,31 @@ export default function HighlightLayer({
 
   const handleShareFromToolbar = useCallback(async () => {
     if (!toolbar || busyRef.current) return
+    logAnalyticsEvent('hl_create_click', { variant, action: 'share' })
     const sel = { ...toolbar }
     setToolbar(null)
     busyRef.current = true
     try {
+      // Если выделение внутри существующего хайлайта — шерим его, не создаём дубль.
+      const selection = typeof window !== 'undefined' ? window.getSelection() : null
+      const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+      const anchorEl = range?.commonAncestorContainer
+        ? (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+            ? (range.commonAncestorContainer as Element)
+            : range.commonAncestorContainer.parentElement)
+        : null
+      const existingMark = anchorEl?.closest('mark.edu-hl') as HTMLElement | null
+      const existingId = existingMark?.dataset.hlId
+      if (existingId) {
+        const existing = highlights.find(h => h.id === existingId)
+        if (existing) {
+          const r = await shareHighlight(existing.id)
+          window.getSelection()?.removeAllRanges()
+          setShareTarget({ quote: existing.exact_text, shareUrl: r.share_url, note: existing.note })
+          onFirstSaved?.()
+          return
+        }
+      }
       let url: string
       if (variant === 'A') {
         // из нового выделения: POST /highlights (токен в ответе) — хайлайт сохраняется
@@ -384,15 +405,19 @@ export default function HighlightLayer({
     } finally {
       busyRef.current = false
     }
-  }, [toolbar, variant, lessonId, onCreated, onFirstSaved, onToast])
+  }, [toolbar, variant, lessonId, highlights, onCreated, onFirstSaved, onToast])
 
   const handleShareExisting = useCallback(async (h: Highlight) => {
+    if (busyRef.current) return
+    busyRef.current = true
     setPopover(null)
     try {
       const r = await shareHighlight(h.id)
       setShareTarget({ quote: h.exact_text, shareUrl: r.share_url, note: h.note })
     } catch {
       onToast('Не удалось подготовить шеринг')
+    } finally {
+      busyRef.current = false
     }
   }, [onToast])
 

@@ -19,12 +19,47 @@ import { logAnalyticsEvent } from '@/lib/analytics'
 
 // ─── Карточка-цитата 1080×1350 (§2.7 + ТЗ-241 заметка) ───────────────────────
 
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number): string[] {
+  const words = text.split(/\s+/)
+  const lines: string[] = []
+  let cur = ''
+  const pushCur = () => { if (cur) { lines.push(cur); cur = '' } }
+  for (const w of words) {
+    // Одно слово длиннее maxW — разбиваем посимвольно, чтобы не вылезать за карточку.
+    if (ctx.measureText(w).width > maxW) {
+      pushCur()
+      let piece = ''
+      for (const ch of w) {
+        const next = piece + ch
+        if (ctx.measureText(next).width > maxW && piece) {
+          lines.push(piece)
+          piece = ch
+        } else {
+          piece = next
+        }
+      }
+      if (piece) lines.push(piece)
+      continue
+    }
+    const t = cur ? `${cur} ${w}` : w
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w }
+    else cur = t
+  }
+  pushCur()
+  const show = lines.slice(0, maxLines)
+  if (lines.length > maxLines) {
+    show[maxLines - 1] = `${show[maxLines - 1].slice(0, -1)}…`
+  }
+  return show
+}
+
 export async function makeQuoteCardBlob(quote: string, courseTitle: string, note?: string | null): Promise<Blob | null> {
   try {
     // шрифт обязан быть загружен ДО fillText, иначе fallback-шрифт (техлид-ревью)
     await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))])
-    await document.fonts.load('500 34px Inter').catch(() => undefined)
+    await document.fonts.load('500 40px Inter').catch(() => undefined)
     await document.fonts.load('700 40px Inter').catch(() => undefined)
+    await document.fonts.load('700 30px Inter').catch(() => undefined)
     await document.fonts.load('700 24px Inter').catch(() => undefined)
     await document.fonts.load('400 30px Inter').catch(() => undefined)
 
@@ -63,18 +98,8 @@ export async function makeQuoteCardBlob(quote: string, courseTitle: string, note
     ctx.font = '500 40px Inter, system-ui, sans-serif'
     const lineH = 60
     const maxW = W - PAD * 2
-    const words = text.split(/\s+/)
-    const lines: string[] = []
-    let cur = ''
-    for (const w of words) {
-      const t = cur ? `${cur} ${w}` : w
-      if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w }
-      else cur = t
-    }
-    if (cur) lines.push(cur)
     const maxLines = note ? 8 : 12
-    const show = lines.slice(0, maxLines)
-    if (lines.length > maxLines) show[maxLines - 1] = `${show[maxLines - 1].slice(0, -1)}…`
+    const show = wrapText(ctx, text, maxW, maxLines)
     let y = PAD + 130
     for (const line of show) { ctx.fillText(line, PAD, y); y += lineH }
 
@@ -93,18 +118,7 @@ export async function makeQuoteCardBlob(quote: string, courseTitle: string, note
       ctx.fillStyle = '#D1D5DB'
       ctx.font = '400 30px Inter, system-ui, sans-serif'
       const noteLineH = 44
-      const noteWords = note.split(/\s+/)
-      const noteLines: string[] = []
-      let noteCur = ''
-      for (const w of noteWords) {
-        const t = noteCur ? `${noteCur} ${w}` : w
-        if (ctx.measureText(t).width > maxW && noteCur) { noteLines.push(noteCur); noteCur = w }
-        else noteCur = t
-      }
-      if (noteCur) noteLines.push(noteCur)
-      const maxNoteLines = 4
-      const noteShow = noteLines.slice(0, maxNoteLines)
-      if (noteLines.length > maxNoteLines) noteShow[maxNoteLines - 1] = `${noteShow[maxNoteLines - 1].slice(0, -1)}…`
+      const noteShow = wrapText(ctx, note, maxW, 4)
       for (const line of noteShow) { ctx.fillText(line, PAD, y); y += noteLineH }
     }
 
@@ -150,8 +164,9 @@ export async function shareViaNavigator(blob: Blob | null, text: string, url: st
         await nav.share({ files: [file], text, url })
         return 'files'
       } catch (e: any) {
-        // приёмка F7: отмена юзером (AbortError) — НЕ шеринг, метрику не логируем
-        return e?.name === 'AbortError' ? null : 'files'
+        // приёмка F7: отмена юзером (AbortError) — НЕ шеринг, метрику не логируем.
+        // Любая другая ошибка — тоже не считается успешным шерингом.
+        return e?.name === 'AbortError' ? null : null
       }
     }
   }
@@ -159,7 +174,7 @@ export async function shareViaNavigator(blob: Blob | null, text: string, url: st
     await nav.share({ url, title: 'Цитата из курса · PULSE', text })
     return 'link_only'
   } catch (e: any) {
-    return e?.name === 'AbortError' ? null : 'link_only'
+    return e?.name === 'AbortError' ? null : null
   }
 }
 
