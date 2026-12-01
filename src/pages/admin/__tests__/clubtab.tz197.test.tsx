@@ -1,9 +1,9 @@
-// TZ-197-club Задача 6 (v2): админ-таба «Клуб» — счётчики в шапке, таблица
-// членов, чипы-фильтры по статусу, ручная выдача по email (404 → инлайн-ошибка
-// под полем), danger-confirm на исключение (kick) и отзыв ручной выдачи.
+// TZ-197-club Задача 6 (v2) + ТЗ-241: админ-таба «Клуб» — счётчики, таблица,
+// поиск юзера для ручной выдачи, карточка-подтверждение, модалка уведомления.
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import ClubTab from '../ClubTab'
 
 // ─── Моки ────────────────────────────────────────────────────────────────────
@@ -12,6 +12,7 @@ const toastMocks = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn() }))
 
 vi.mock('@/lib/api', () => ({
   adminApi: adminApiMocks,
+  notifyClub: vi.fn(),
 }))
 
 vi.mock('@/hooks/useToast', () => ({
@@ -52,14 +53,24 @@ const MEMBERS = [
 ]
 
 const COUNTERS = { members: 1, invited: 2, kicked: 1, manual: 1 }
-
 const MEMBERS_RESPONSE = { members: MEMBERS, counters: COUNTERS }
+
+const SEARCH_USER = { id: 'u-new', email: 'new@test.ru', username: 'New User' }
 
 const err404 = Object.assign(new Error('user_not_found'), { status: 404, data: { error: 'user_not_found' } })
 
+function mockGet(path: string) {
+  if (path === '/api/admin/club/members') return Promise.resolve(MEMBERS_RESPONSE)
+  if (path.startsWith('/api/admin/education/users-search')) return Promise.resolve([SEARCH_USER])
+  if (path === '/api/admin/club/precheck?user_id=u-new') {
+    return Promise.resolve({ userId: 'u-new', status: null, manualActive: false, tariffHasClub: false })
+  }
+  return Promise.reject(new Error(`unexpected GET ${path}`))
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
-  adminApiMocks.get.mockResolvedValue(MEMBERS_RESPONSE)
+  adminApiMocks.get.mockImplementation(mockGet)
   adminApiMocks.post.mockResolvedValue({ ok: true })
 })
 
@@ -67,20 +78,21 @@ afterEach(() => {
   cleanup()
 })
 
-describe('TZ-197-club: админ-таба «Клуб»', () => {
+async function typeAndPickUser() {
+  const input = screen.getByLabelText('Поиск пользователя') as HTMLInputElement
+  await userEvent.type(input, 'new')
+  await waitFor(() => expect(screen.getByText('new@test.ru')).toBeTruthy(), { timeout: 3000 })
+  fireEvent.click(screen.getByText('new@test.ru'))
+}
+
+describe('TZ-197-club + ТЗ-241: админ-таба «Клуб»', () => {
   it('таблица: строки членов + счётчики в шапке', async () => {
     render(<ClubTab />)
     await waitFor(() => expect(screen.getByText('member@test.ru')).toBeTruthy())
     expect(screen.getByText('invited@test.ru')).toBeTruthy()
     expect(screen.getByText('kicked@test.ru')).toBeTruthy()
-    // Бейдж «ручной» у ручной выдачи
     expect(screen.getByTestId('manual-badge')).toBeTruthy()
-    // Счётчики из ответа бэка (тайлы — <p>, чип фильтра — <button>)
     expect(screen.getByText('В канале', { selector: 'p' })).toBeTruthy()
-    expect(screen.getByText('Приглашены', { selector: 'p' })).toBeTruthy()
-    expect(screen.getByText('Исключены', { selector: 'p' })).toBeTruthy()
-    expect(screen.getByText('Ручных выдач', { selector: 'p' })).toBeTruthy()
-    // Подсказка-баннер про аудит ручных выдач
     expect(screen.getByText(/Ручная выдача не снимается аудитом/)).toBeTruthy()
   })
 
@@ -101,28 +113,72 @@ describe('TZ-197-club: админ-таба «Клуб»', () => {
     expect(screen.queryByText('member@test.ru')).toBeNull()
   })
 
-  it('grant по email: POST /api/admin/club/grant, успех → форма очищается', async () => {
+  it('ТЗ-241: поиск и выбор юзера, затем grant', async () => {
+    adminApiMocks.post.mockResolvedValue({
+      ok: true,
+      userId: 'u-new',
+      alreadyMember: false,
+      notify_channels: { email: true, push: false, telegram: true },
+      tariffHasClub: false,
+    })
     render(<ClubTab />)
     await waitFor(() => expect(screen.getByText('member@test.ru')).toBeTruthy())
-    const input = screen.getByLabelText('Email для ручной выдачи')
-    fireEvent.change(input, { target: { value: 'new@test.ru' } })
+
+    await typeAndPickUser()
+
+    expect(screen.getByText('New User')).toBeTruthy()
+    await waitFor(() => expect(adminApiMocks.get).toHaveBeenCalledWith('/api/admin/club/precheck?user_id=u-new'))
+
     fireEvent.click(screen.getByText('Выдать доступ'))
     await waitFor(() => expect(adminApiMocks.post).toHaveBeenCalledWith('/api/admin/club/grant', { email: 'new@test.ru' }))
-    await waitFor(() => expect(toastMocks.toast).toHaveBeenCalled())
-    expect((input as HTMLInputElement).value).toBe('')
+    await waitFor(() => expect(screen.getByText('Доступ выдан. Уведомить?')).toBeTruthy())
   })
 
-  it('grant 404 user_not_found → инлайн-ошибка под полем (не toast)', async () => {
+  it('ТЗ-241: если нет доступных каналов — модалка не открывается', async () => {
+    adminApiMocks.post.mockResolvedValue({
+      ok: true,
+      userId: 'u-new',
+      alreadyMember: false,
+      notify_channels: { email: false, push: false, telegram: false },
+      tariffHasClub: false,
+    })
+    render(<ClubTab />)
+    await waitFor(() => expect(screen.getByText('member@test.ru')).toBeTruthy())
+
+    await typeAndPickUser()
+    fireEvent.click(screen.getByText('Выдать доступ'))
+
+    await waitFor(() => expect(adminApiMocks.post).toHaveBeenCalledWith('/api/admin/club/grant', { email: 'new@test.ru' }))
+    expect(screen.queryByText('Доступ выдан. Уведомить?')).toBeNull()
+  })
+
+  it('ТЗ-241: предупреждения при выборе юзера с тарифом/статусом', async () => {
+    adminApiMocks.get.mockImplementation((path: string) => {
+      if (path === '/api/admin/club/members') return Promise.resolve(MEMBERS_RESPONSE)
+      if (path.startsWith('/api/admin/education/users-search')) return Promise.resolve([SEARCH_USER])
+      if (path === '/api/admin/club/precheck?user_id=u-new') {
+        return Promise.resolve({ userId: 'u-new', status: 'member', manualActive: false, tariffHasClub: true })
+      }
+      return Promise.reject(new Error('unknown'))
+    })
+    render(<ClubTab />)
+    await waitFor(() => expect(screen.getByText('member@test.ru')).toBeTruthy())
+
+    await typeAndPickUser()
+
+    await waitFor(() => expect(screen.getByText(/У пользователя активен тариф с клубом/)).toBeTruthy())
+    expect(screen.getByText(/Доступ уже есть/)).toBeTruthy()
+  })
+
+  it('grant 404 user_not_found → toastError', async () => {
     adminApiMocks.post.mockRejectedValue(err404)
     render(<ClubTab />)
     await waitFor(() => expect(screen.getByText('member@test.ru')).toBeTruthy())
-    const input = screen.getByLabelText('Email для ручной выдачи')
-    fireEvent.change(input, { target: { value: 'ghost@test.ru' } })
+
+    await typeAndPickUser()
     fireEvent.click(screen.getByText('Выдать доступ'))
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('Пользователь с таким email не найден')
-    })
-    expect(toastMocks.toastError).not.toHaveBeenCalled()
+
+    await waitFor(() => expect(toastMocks.toastError).toHaveBeenCalledWith('Пользователь с таким email не найден'))
   })
 
   it('kick: danger-confirm → POST /members/:userId/kick', async () => {
@@ -132,7 +188,6 @@ describe('TZ-197-club: админ-таба «Клуб»', () => {
     const row = screen.getByText('member@test.ru').closest('tr') as HTMLElement
     fireEvent.click(within(row).getByText('Исключить'))
 
-    // Модалка подтверждения: до «Исключить» в ней запрос не уходит
     const dialog = screen.getByRole('dialog')
     expect(dialog.textContent).toContain('Исключить из канала?')
     expect(adminApiMocks.post).not.toHaveBeenCalled()

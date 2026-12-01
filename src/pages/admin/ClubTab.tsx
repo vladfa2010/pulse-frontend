@@ -1,13 +1,15 @@
-// TZ-197-club Задача 6 (v2): таба «Клуб» в админке — контроль доступа в закрытый
-// Telegram-канал. Шапка со счётчиками (в канале/приглашены/исключены/ручные),
-// форма ручной выдачи по email (404 → инлайн-ошибка), таблица членов с
-// чипами-фильтрами по статусу, баннер-подсказка про ручные выдачи,
-// danger-confirm на исключение и отзыв ручной выдачи (регламент: confirm на
-// деструктив). Паттерн соседних таб — McpTab.tsx / CalendarTab.tsx.
-import { useEffect, useState, useCallback } from 'react'
+// TZ-197-club Задача 6 (v2) + ТЗ-241: таба «Клуб» в админке — контроль доступа
+// в закрытый Telegram-канал. Шапка со счётчиками, форма ручной выдачи через
+// поиск юзера (карточка-подтверждение + предупреждения), модалка уведомления
+// после гранта, таблица членов с чипами-фильтрами, danger-confirm на кик/отзыв.
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { adminApi } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
-import { RefreshCw, UserPlus, UserX, ShieldAlert, Star, Loader2 } from 'lucide-react'
+import { RefreshCw, UserPlus, UserX, ShieldAlert, Star, Loader2, AlertTriangle } from 'lucide-react'
+import { searchUsers } from '@/components/admin/education/api'
+import NotifyClubModal from '@/components/admin/club/NotifyClubModal'
+import type { UserSearchItem } from '@/components/admin/education/types'
+import type { ClubNotifyChannels } from '@/lib/api'
 
 interface ClubMember {
   user_id: string
@@ -77,10 +79,24 @@ export default function ClubTab() {
   const [loading, setLoading] = useState(true)
   const [chip, setChip] = useState<ChipFilter>('all')
 
-  // Ручная выдача по email
-  const [grantEmail, setGrantEmail] = useState('')
+  // ТЗ-241: поиск юзера для ручной выдачи
+  const [query, setQuery] = useState('')
+  const [options, setOptions] = useState<UserSearchItem[]>([])
+  const [dropOpen, setDropOpen] = useState(false)
+  const [pickedUser, setPickedUser] = useState<UserSearchItem | null>(null)
+  const [precheck, setPrecheck] = useState<{
+    status: string | null
+    manualActive: boolean
+    tariffHasClub: boolean
+  } | null>(null)
   const [granting, setGranting] = useState(false)
-  const [grantError, setGrantError] = useState<string | null>(null)
+  const searchRef = useRef<HTMLDivElement>(null)
+
+  // ТЗ-241: модалка уведомления после гранта
+  const [notify, setNotify] = useState<{
+    user: UserSearchItem
+    channels: ClubNotifyChannels
+  } | null>(null)
 
   // Danger-confirm: kick | revoke-manual
   const [confirmAction, setConfirmAction] = useState<{ type: 'kick' | 'revoke'; member: ClubMember } | null>(null)
@@ -102,7 +118,53 @@ export default function ClubTab() {
 
   useEffect(() => { load() }, [load])
 
-  // Счётчики из ответа бэка; если бэк их не прислал — считаем из строк
+  // Закрытие дропдауна по клику вне
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) setDropOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [])
+
+  // Debounce поиска (паттерн StudentsPanel)
+  useEffect(() => {
+    const q = query.trim()
+    setPrecheck(null)
+    if (q.length < 2) {
+      setOptions([])
+      setDropOpen(false)
+      return
+    }
+    const t = setTimeout(async () => {
+      try {
+        const list = await searchUsers(q)
+        setOptions(list)
+        setDropOpen(true)
+      } catch {
+        setOptions([])
+        setDropOpen(false)
+      }
+    }, 300)
+    return () => clearTimeout(t)
+  }, [query])
+
+  // ТЗ-241: precheck при выборе пользователя
+  useEffect(() => {
+    if (!pickedUser) {
+      setPrecheck(null)
+      return
+    }
+    let alive = true
+    adminApi.get(`/api/admin/club/precheck?user_id=${encodeURIComponent(pickedUser.id)}`)
+      .then(data => {
+        if (alive) setPrecheck(data)
+      })
+      .catch(() => { if (alive) setPrecheck(null) })
+    return () => { alive = false }
+  }, [pickedUser])
+
+  // ── Счётчики/фильтры ──
   const derived: ClubCounters = counters || {
     members: members.filter(m => m.status === 'member').length,
     invited: members.filter(m => m.status === 'invited').length,
@@ -126,19 +188,21 @@ export default function ClubTab() {
   // ── Ручная выдача ──
   const handleGrant = async (e: React.FormEvent) => {
     e.preventDefault()
-    const email = grantEmail.trim()
-    if (!email || granting) return
+    if (!pickedUser || granting) return
     setGranting(true)
-    setGrantError(null)
     try {
-      const data = await adminApi.post('/api/admin/club/grant', { email })
-      toast(data?.alreadyMember ? `${email} уже имеет доступ` : `Доступ выдан: ${email}`)
-      setGrantEmail('')
+      const data = await adminApi.post('/api/admin/club/grant', { email: pickedUser.email })
+      toast(data?.alreadyMember ? `${pickedUser.email} уже имеет доступ` : `Доступ выдан: ${pickedUser.email}`)
+      if (data?.notify_channels && Object.values(data.notify_channels).some(Boolean)) {
+        setNotify({ user: pickedUser, channels: data.notify_channels })
+      }
+      setPickedUser(null)
+      setQuery('')
+      setPrecheck(null)
       await load()
     } catch (err: any) {
       if (err?.status === 404 || err?.data?.error === 'user_not_found') {
-        // Инлайн-ошибка под полем (по ТЗ §6 — не toast)
-        setGrantError('Пользователь с таким email не найден')
+        toastError('Пользователь с таким email не найден')
       } else {
         toastError(err?.message || 'Не удалось выдать доступ')
       }
@@ -167,6 +231,14 @@ export default function ClubTab() {
     } finally {
       setActing(false)
     }
+  }
+
+  const warnings: string[] = []
+  if (precheck?.tariffHasClub) {
+    warnings.push('У пользователя активен тариф с клубом — ручная выдача не нужна, автоинвайт сработает сам. Ручной доступ переживает аудит даже после конца подписки.')
+  }
+  if (precheck?.status === 'member' || precheck?.status === 'invited') {
+    warnings.push(`Доступ уже есть (${precheck.status === 'member' ? 'в канале' : 'приглашён'}). Повторная выдача обновит статус.`)
   }
 
   return (
@@ -204,38 +276,79 @@ export default function ClubTab() {
         </p>
       </div>
 
-      {/* ─── Форма ручной выдачи ──────────────────────────────────── */}
+      {/* ─── Форма ручной выдачи (ТЗ-241: поиск + карточка) ──────── */}
       <form
         onSubmit={handleGrant}
-        className="rounded-xl border p-4 mb-6 flex flex-wrap items-start gap-3"
+        className="rounded-xl border p-4 mb-6"
         style={{ backgroundColor: '#0a0a0a', borderColor: '#222222' }}
       >
-        <div className="flex-1 min-w-[240px]">
-          <label className="block text-xs mb-1.5" style={{ color: '#6B7280' }}>
-            Ручная выдача доступа (без тарифа)
-          </label>
-          <input
-            type="email"
-            value={grantEmail}
-            onChange={e => { setGrantEmail(e.target.value); setGrantError(null) }}
-            placeholder="email пользователя..."
-            aria-label="Email для ручной выдачи"
-            className="w-full px-3 py-2.5 rounded-lg text-sm border transition-all focus:outline-none focus:border-[#444444]"
-            style={{ backgroundColor: '#111111', borderColor: grantError ? '#EF4444' : '#222222', color: '#FFFFFF' }}
-          />
-          {grantError && (
-            <p className="text-xs mt-1.5" style={{ color: '#EF4444' }} role="alert">{grantError}</p>
-          )}
+        <div className="flex flex-wrap items-start gap-3">
+          <div ref={searchRef} className="flex-1 min-w-[260px] relative">
+            <label className="block text-xs mb-1.5" style={{ color: '#6B7280' }}>
+              Ручная выдача доступа (без тарифа)
+            </label>
+            <input
+              type="text"
+              value={pickedUser ? (pickedUser.username ? `${pickedUser.username} · ${pickedUser.email}` : pickedUser.email) : query}
+              onChange={e => { setQuery(e.target.value); setPickedUser(null); setPrecheck(null) }}
+              placeholder="начните вводить email или имя…"
+              aria-label="Поиск пользователя"
+              className="w-full px-3 py-2.5 rounded-lg text-sm border transition-all focus:outline-none focus:border-[#444444]"
+              style={{ backgroundColor: '#111111', borderColor: '#222222', color: '#FFFFFF' }}
+            />
+            {dropOpen && options.length > 0 && (
+              <div
+                className="absolute left-0 right-0 top-full mt-1 rounded-lg border overflow-hidden z-10"
+                style={{ backgroundColor: '#111111', borderColor: '#222222' }}
+              >
+                {options.map(u => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    className="w-full text-left px-3 py-2 hover:bg-[#1a1a1a] transition-colors"
+                    style={{ color: '#FFFFFF' }}
+                    onClick={() => { setPickedUser(u); setQuery(''); setDropOpen(false) }}
+                  >
+                    <div className="text-sm">{u.username || '—'}</div>
+                    <div className="text-xs" style={{ color: '#6B7280' }}>{u.email}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={granting || !pickedUser}
+            className="flex items-center gap-2 px-4 py-2.5 mt-0 sm:mt-[22px] rounded-lg text-sm font-medium border transition-all hover:border-[#A78BFA66] disabled:opacity-50"
+            style={{ backgroundColor: '#111111', borderColor: '#A78BFA44', color: '#A78BFA' }}
+          >
+            {granting ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
+            Выдать доступ
+          </button>
         </div>
-        <button
-          type="submit"
-          disabled={granting || !grantEmail.trim()}
-          className="flex items-center gap-2 px-4 py-2.5 mt-0 sm:mt-[22px] rounded-lg text-sm font-medium border transition-all hover:border-[#A78BFA66] disabled:opacity-50"
-          style={{ backgroundColor: '#111111', borderColor: '#A78BFA44', color: '#A78BFA' }}
-        >
-          {granting ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
-          Выдать доступ
-        </button>
+
+        {/* Предупреждения и карточка выбранного юзера */}
+        {pickedUser && (
+          <div className="mt-4 rounded-lg border p-3" style={{ backgroundColor: '#111111', borderColor: '#222222' }}>
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: '#A78BFA22' }}>
+                <UserPlus size={16} style={{ color: '#A78BFA' }} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium" style={{ color: '#FFFFFF' }}>
+                  {pickedUser.username || 'Пользователь'}
+                </div>
+                <div className="text-xs truncate" style={{ color: '#6B7280' }}>{pickedUser.email}</div>
+                {warnings.map((w, i) => (
+                  <div key={i} className="flex items-start gap-2 mt-2 text-xs" style={{ color: '#FBBF24' }}>
+                    <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+                    <span>{w}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </form>
 
       {/* ─── Фильтры-чипы + обновление ────────────────────────────── */}
@@ -422,6 +535,17 @@ export default function ClubTab() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ─── Модалка уведомления после гранта (ТЗ-241) ───────────── */}
+      {notify && (
+        <NotifyClubModal
+          open
+          user={notify.user}
+          channels={notify.channels}
+          onClose={() => setNotify(null)}
+          toast={toast}
+        />
       )}
     </div>
   )

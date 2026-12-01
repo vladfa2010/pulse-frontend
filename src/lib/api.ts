@@ -220,6 +220,16 @@ async function adminRequest(method: string, path: string, body?: any): Promise<a
   }
 }
 
+export interface ClubNotifyChannels {
+  email: boolean
+  push: boolean
+  telegram: boolean
+}
+
+export function notifyClub(userId: string, channels: Array<keyof ClubNotifyChannels>): Promise<{ ok: boolean; result: { sent: Partial<ClubNotifyChannels>; skipped: Partial<Record<keyof ClubNotifyChannels, string>>; failed: Partial<Record<keyof ClubNotifyChannels, string>> } }> {
+  return adminApi.post('/api/admin/club/notify', { userId, channels })
+}
+
 export const adminApi = {
   get: (path: string) => adminRequest('GET', path),
   post: (path: string, body: any) => adminRequest('POST', path, body),
