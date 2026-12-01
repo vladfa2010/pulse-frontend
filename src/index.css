@@ -2012,6 +2012,19 @@ mark.edu-hl.edu-hl-flash{animation:edu-hl-flash 1.5s ease}
 .hl-sheet .fb{font:400 12px Inter; color:#9CA3AF; margin-top:10px; text-align:center}
 .hl-sheet .fb a{color:#00D4FF; border-bottom:1px dashed rgba(0,212,255,.4); cursor:pointer; text-decoration:none}
 
+/* ТЗ-241: превью цитаты + заметки и тогл */
+.hl-sheet-preview{background:#ffffff05; border:1px solid rgba(255,255,255,.06); border-radius:12px; padding:12px 14px; margin:0 4px 10px; max-height:220px; overflow:auto}
+.hl-sheet-quote{font:400 13px/1.5 Inter; color:#FFFFFF}
+.hl-sheet-note{margin-top:9px; padding-top:9px; border-top:1px dashed #33383F}
+.hl-sheet-note-label{font:700 10px Inter; text-transform:uppercase; letter-spacing:.08em; color:#6B7280; margin-bottom:3px}
+.hl-sheet-note-text{font:400 12.5px/1.45 Inter; color:#D1D5DB; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden}
+.hl-sheet-toggle{display:flex; align-items:center; gap:10px; padding:6px 4px 12px; cursor:pointer; user-select:none}
+.hl-sheet-toggle-track{width:36px; height:21px; border-radius:99px; background:rgba(255,255,255,.12); position:relative; transition:background .15s ease; flex:none}
+.hl-sheet-toggle-track.on{background:rgba(0,212,255,.35)}
+.hl-sheet-toggle-knob{position:absolute; top:2px; left:2px; width:17px; height:17px; border-radius:50%; background:#9CA3AF; transition:transform .15s ease, background .15s ease}
+.hl-sheet-toggle-track.on .hl-sheet-toggle-knob{transform:translateX(15px); background:#00D4FF}
+.hl-sheet-toggle-label{font:400 12.5px Inter; color:#FFFFFF}
+
 /* ТЗ-238: удаление заметок из списков. Селектор кнопки — STANDALONE
    (e2e-ревью: в ЛК обёртка без .hl-note-item — вложенный не сработал бы) */
 .hl-note-item .hl-note-link{flex:1; min-width:0; text-decoration:none; color:inherit; display:block}

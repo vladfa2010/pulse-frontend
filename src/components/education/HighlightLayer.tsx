@@ -199,7 +199,7 @@ export default function HighlightLayer({
   const [popover, setPopover] = useState<PopoverState | null>(null)
   const [noteEditor, setNoteEditor] = useState<NoteEditorState | null>(null)
   const [upsell, setUpsell] = useState(false)
-  const [shareTarget, setShareTarget] = useState<{ quote: string; shareUrl: string } | null>(null)
+  const [shareTarget, setShareTarget] = useState<{ quote: string; shareUrl: string; note?: string | null } | null>(null)
   const busyRef = useRef(false)
   const toolbarShownRef = useRef(false)
 
@@ -377,7 +377,7 @@ export default function HighlightLayer({
         url = r.share_url
       }
       window.getSelection()?.removeAllRanges()
-      setShareTarget({ quote: sel.exact, shareUrl: url })
+      setShareTarget({ quote: sel.exact, shareUrl: url, note: null })
     } catch (err: any) {
       if (err?.status === 403 && err?.data?.error === 'not_enrolled') setUpsell(true)
       else onToast('Не удалось подготовить шеринг')
@@ -390,7 +390,7 @@ export default function HighlightLayer({
     setPopover(null)
     try {
       const r = await shareHighlight(h.id)
-      setShareTarget({ quote: h.exact_text, shareUrl: r.share_url })
+      setShareTarget({ quote: h.exact_text, shareUrl: r.share_url, note: h.note })
     } catch {
       onToast('Не удалось подготовить шеринг')
     }
@@ -536,6 +536,7 @@ export default function HighlightLayer({
       {shareTarget && (
         <QuoteShareSheet
           quote={shareTarget.quote}
+          note={shareTarget.note}
           courseTitle={courseTitle}
           shareUrl={shareTarget.shareUrl}
           onClose={() => setShareTarget(null)}

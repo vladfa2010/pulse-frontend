@@ -1,14 +1,14 @@
 /**
  * =============================================================================
- * PULSE — Шеринг цитаты из урока: карточка-изображение + шит (ТЗ-237, этап 2)
+ * PULSE — Шеринг цитаты из урока: карточка-изображение + шит (ТЗ-237, этап 2; ТЗ-241)
  * =============================================================================
  *
  * Решение владельца 2026-11-27: одно действие — «ссылка равна карточке».
  * Мобильный путь: canvas-карточка 1080×1350 (эфемерный blob, нигде не
  * хранится) → navigator.share({files, text, url}) — в Telegram/WhatsApp уходят
  * PNG и ссылка одним сообщением (ссылка даёт OG-превью /q/:token).
- * Фолбэки: (а) нет canShare({files}) → share только ссылки; (б) нет
- * navigator.share (десктоп) → в шите «копировать ссылку · скачать PNG».
+ * Фолбэки: (а) нет canShare({files}) → share только ссылки; (б) десктоп
+ * (pointer:fine) → в шите «копировать ссылку · скачать PNG».
  * Карточка — §2.7 (1:1), document.fonts.ready перед отрисовкой (техлид).
  */
 
@@ -17,14 +17,16 @@ import { createPortal } from 'react-dom'
 import { Share2 } from 'lucide-react'
 import { logAnalyticsEvent } from '@/lib/analytics'
 
-// ─── Карточка-цитата 1080×1350 (§2.7) ────────────────────────────────────────
+// ─── Карточка-цитата 1080×1350 (§2.7 + ТЗ-241 заметка) ───────────────────────
 
-export async function makeQuoteCardBlob(quote: string, courseTitle: string): Promise<Blob | null> {
+export async function makeQuoteCardBlob(quote: string, courseTitle: string, note?: string | null): Promise<Blob | null> {
   try {
     // шрифт обязан быть загружен ДО fillText, иначе fallback-шрифт (техлид-ревью)
     await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))])
     await document.fonts.load('500 34px Inter').catch(() => undefined)
     await document.fonts.load('700 40px Inter').catch(() => undefined)
+    await document.fonts.load('700 24px Inter').catch(() => undefined)
+    await document.fonts.load('400 30px Inter').catch(() => undefined)
 
     const W = 1080, H = 1350, PAD = 90
     const cv = document.createElement('canvas')
@@ -70,11 +72,41 @@ export async function makeQuoteCardBlob(quote: string, courseTitle: string): Pro
       else cur = t
     }
     if (cur) lines.push(cur)
-    const maxLines = 12
+    const maxLines = note ? 8 : 12
     const show = lines.slice(0, maxLines)
     if (lines.length > maxLines) show[maxLines - 1] = `${show[maxLines - 1].slice(0, -1)}…`
     let y = PAD + 130
     for (const line of show) { ctx.fillText(line, PAD, y); y += lineH }
+
+    // блок заметки (ТЗ-241)
+    if (note) {
+      y += 24
+      ctx.strokeStyle = '#222222'
+      ctx.lineWidth = 2
+      ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(W - PAD, y); ctx.stroke()
+      y += 34
+      ctx.font = '700 24px Inter, system-ui, sans-serif'
+      ctx.fillStyle = '#9CA3AF'
+      ctx.textBaseline = 'top'
+      ctx.fillText('МОЯ ЗАМЕТКА', PAD, y)
+      y += 44
+      ctx.fillStyle = '#D1D5DB'
+      ctx.font = '400 30px Inter, system-ui, sans-serif'
+      const noteLineH = 44
+      const noteWords = note.split(/\s+/)
+      const noteLines: string[] = []
+      let noteCur = ''
+      for (const w of noteWords) {
+        const t = noteCur ? `${noteCur} ${w}` : w
+        if (ctx.measureText(t).width > maxW && noteCur) { noteLines.push(noteCur); noteCur = w }
+        else noteCur = t
+      }
+      if (noteCur) noteLines.push(noteCur)
+      const maxNoteLines = 4
+      const noteShow = noteLines.slice(0, maxNoteLines)
+      if (noteLines.length > maxNoteLines) noteShow[maxNoteLines - 1] = `${noteShow[maxNoteLines - 1].slice(0, -1)}…`
+      for (const line of noteShow) { ctx.fillText(line, PAD, y); y += noteLineH }
+    }
 
     // футер: border-top #222222; курс — 700 uppercase ls.06em #00D4FF; бренд #9CA3AF
     const fy = H - 170
@@ -99,11 +131,18 @@ export async function makeQuoteCardBlob(quote: string, courseTitle: string): Pro
 
 export type SharePath = 'files' | 'link_only' | 'copy_link' | 'download_png'
 
+export function buildShareText(quote: string, note: string | null, withNote: boolean, url: string): string {
+  const q = quote.length > 120 ? `${quote.slice(0, 120)}…` : quote
+  const parts = [q]
+  if (withNote && note) parts.push(note.length > 300 ? `${note.slice(0, 300)}…` : note)
+  parts.push(url)
+  return parts.join('\n\n')
+}
+
 /** Мобильный основной путь. Возвращает выбранную ветку или null (нет navigator.share). */
-export async function shareViaNavigator(blob: Blob | null, quote: string, url: string): Promise<SharePath | null> {
+export async function shareViaNavigator(blob: Blob | null, text: string, url: string): Promise<SharePath | null> {
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean }
   if (typeof nav.share !== 'function') return null
-  const text = quote.length > 120 ? `${quote.slice(0, 120)}…` : quote
   if (blob) {
     const file = new File([blob], 'quote.png', { type: 'image/png' })
     if (nav.canShare?.({ files: [file] })) {
@@ -124,36 +163,49 @@ export async function shareViaNavigator(blob: Blob | null, quote: string, url: s
   }
 }
 
-// ─── Шит «Поделиться» (§2.6) ─────────────────────────────────────────────────
+// ─── Шит «Поделиться» (§2.6 + ТЗ-241) ─────────────────────────────────────────
 
 interface SheetProps {
   quote: string
+  note?: string | null
   courseTitle: string
   shareUrl: string
   onClose: () => void
   onToast: (msg: string) => void
 }
 
-export default function QuoteShareSheet({ quote, courseTitle, shareUrl, onClose, onToast }: SheetProps) {
+export default function QuoteShareSheet({ quote, note, courseTitle, shareUrl, onClose, onToast }: SheetProps) {
   const [busy, setBusy] = useState(false)
+  const [withNote, setWithNote] = useState(true)
   const blobRef = useRef<Blob | null>(null)
-  const hasNativeShare = typeof (navigator as any).share === 'function'
+  const isDesktop = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && !window.matchMedia('(pointer: coarse)').matches
+  const hasNativeShare = !isDesktop && typeof (navigator as any).share === 'function'
+  const hasNote = Boolean(note)
 
   // карточка генерится один раз на открытие шита (эфемерно, §8 п.3)
   useEffect(() => {
     let alive = true
-    void makeQuoteCardBlob(quote, courseTitle).then(b => { if (alive) blobRef.current = b })
+    void makeQuoteCardBlob(quote, courseTitle, hasNote && withNote ? note : null).then(b => { if (alive) blobRef.current = b })
     return () => { alive = false }
-  }, [quote, courseTitle])
+  }, [quote, courseTitle, note, hasNote, withNote])
+
+  // инвалидируем кэш карточки при переключении тогла
+  useEffect(() => {
+    blobRef.current = null
+  }, [withNote])
 
   const doShare = useCallback(async () => {
     if (busy) return
     setBusy(true)
     try {
-      if (!blobRef.current) blobRef.current = await makeQuoteCardBlob(quote, courseTitle)
-      const path = await shareViaNavigator(blobRef.current, quote, shareUrl)
+      const effectiveNote = hasNote && withNote ? note : null
+      if (!blobRef.current) blobRef.current = await makeQuoteCardBlob(quote, courseTitle, effectiveNote)
+      const text = buildShareText(quote, note ?? null, withNote, shareUrl)
+      const path = await shareViaNavigator(blobRef.current, text, shareUrl)
       if (path) {
-        logAnalyticsEvent('hl_shared', { path })
+        logAnalyticsEvent('hl_shared', { path, with_note: hasNote && withNote ? 1 : 0 })
         onClose()
       } else if (typeof (navigator as any).share !== 'function') {
         onToast('Шеринг недоступен — скопируйте ссылку')
@@ -162,26 +214,34 @@ export default function QuoteShareSheet({ quote, courseTitle, shareUrl, onClose,
     } finally {
       setBusy(false)
     }
-  }, [busy, quote, courseTitle, shareUrl, onClose, onToast])
+  }, [busy, quote, note, courseTitle, shareUrl, withNote, hasNote, onClose, onToast])
 
   const copyLink = useCallback(() => {
     navigator.clipboard?.writeText(shareUrl).then(
-      () => { logAnalyticsEvent('hl_shared', { path: 'copy_link' }); onToast('Скопировано'); onClose() },
+      () => { logAnalyticsEvent('hl_shared', { path: 'copy_link', with_note: hasNote && withNote ? 1 : 0 }); onToast('Скопировано'); onClose() },
       () => onToast('Не удалось скопировать'),
     )
-  }, [shareUrl, onToast, onClose])
+  }, [shareUrl, onToast, onClose, hasNote, withNote])
 
   const downloadPng = useCallback(async () => {
-    if (!blobRef.current) blobRef.current = await makeQuoteCardBlob(quote, courseTitle)
+    const effectiveNote = hasNote && withNote ? note : null
+    if (!blobRef.current) blobRef.current = await makeQuoteCardBlob(quote, courseTitle, effectiveNote)
     if (!blobRef.current) { onToast('Не удалось создать картинку'); return }
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blobRef.current)
     a.download = 'quote.png'
     a.click()
     window.setTimeout(() => URL.revokeObjectURL(a.href), 5000)
-    logAnalyticsEvent('hl_shared', { path: 'download_png' })
+    logAnalyticsEvent('hl_shared', { path: 'download_png', with_note: hasNote && withNote ? 1 : 0 })
     onClose()
-  }, [quote, courseTitle, onToast, onClose])
+  }, [quote, note, courseTitle, onToast, onClose, hasNote, withNote])
+
+  const shareSub = hasNote && withNote
+    ? 'Цитата + заметка + ссылка — одним сообщением'
+    : 'Карточка-цитата и ссылка одним сообщением'
+  const fallbackSub = hasNote && withNote
+    ? 'копировать ссылку · скачать PNG (карточка — с заметкой)'
+    : 'копировать ссылку · скачать PNG'
 
   return createPortal(
     <>
@@ -189,12 +249,31 @@ export default function QuoteShareSheet({ quote, courseTitle, shareUrl, onClose,
       <div className="hl-sheet">
         <div className="grab" />
         <div className="ttl">Поделиться цитатой</div>
+        {hasNote && (
+          <div className="hl-sheet-preview">
+            <div className="hl-sheet-quote">{quote}</div>
+            {withNote && (
+              <div className="hl-sheet-note">
+                <div className="hl-sheet-note-label">Моя заметка</div>
+                <div className="hl-sheet-note-text">{note}</div>
+              </div>
+            )}
+          </div>
+        )}
+        {hasNote && (
+          <label className="hl-sheet-toggle" onClick={() => setWithNote(v => !v)}>
+            <span className={`hl-sheet-toggle-track ${withNote ? 'on' : ''}`}>
+              <span className="hl-sheet-toggle-knob" />
+            </span>
+            <span className="hl-sheet-toggle-label">Включить мою заметку</span>
+          </label>
+        )}
         {hasNativeShare && (
           <button type="button" className="opt" onClick={() => void doShare()} disabled={busy}>
             <span className="ic"><Share2 size={18} /></span>
             <span>
               <span className="nm">{busy ? 'Готовим карточку…' : 'Поделиться'}</span>
-              <div className="sb">Карточка-цитата и ссылка одним сообщением</div>
+              <div className="sb">{shareSub}</div>
             </span>
           </button>
         )}
@@ -203,6 +282,7 @@ export default function QuoteShareSheet({ quote, courseTitle, shareUrl, onClose,
             <a onClick={copyLink}>копировать ссылку</a>
             {' · '}
             <a onClick={() => void downloadPng()}>скачать PNG</a>
+            <div className="sb" style={{ marginTop: 6 }}>{fallbackSub}</div>
           </div>
         )}
       </div>
