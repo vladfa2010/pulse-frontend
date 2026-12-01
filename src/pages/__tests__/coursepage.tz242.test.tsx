@@ -39,7 +39,8 @@ vi.mock('@/lib/api', () => ({
   getToken: vi.fn(),
 }))
 
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isLoggedIn: true }) }))
+let isLoggedInMock = true
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isLoggedIn: isLoggedInMock }) }))
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn(), toastError: vi.fn() }) }))
 vi.mock('@/components/Toast', () => ({
   useToast: () => ({ push: vi.fn().mockReturnValue('t'), pushError: vi.fn(), remove: vi.fn() }),
@@ -102,6 +103,7 @@ const renderPage = (route: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  isLoggedInMock = true
   cleanup()
 })
 
@@ -165,7 +167,7 @@ describe('CoursePage ТЗ-242: программа курса', () => {
     expect(screen.queryByText('пройден')).toBeNull()
   })
 
-  it('гость не видит ✓, «сейчас» и «пройден»', async () => {
+  it('гость (авторизованный, но не записан) не видит ✓, «сейчас» и «пройден»', async () => {
     fetchPublicCourseMock.mockResolvedValue({
       ...baseCard([lesson('l1', 1)]),
       my_enrollment: null,
@@ -174,6 +176,74 @@ describe('CoursePage ТЗ-242: программа курса', () => {
     fetchMyCoursesMock.mockResolvedValue({ courses: [] })
     renderPage('/education/course')
     await waitFor(() => expect(screen.getByText('Записаться')).toBeTruthy(), { timeout: 3000 })
+    const program = screen.getByText('Программа курса').closest('section')!
+    expect(within(program).queryByText('✓')).toBeNull()
+    expect(within(program).queryByText('сейчас')).toBeNull()
+    expect(within(program).queryByText('пройден')).toBeNull()
+    expect(within(program).getByText(/^1$/)).toBeTruthy()
+  })
+
+  it('настоящий аноним (isLoggedIn=false) не видит ✓, «сейчас» и «пройден»', async () => {
+    isLoggedInMock = false
+    fetchPublicCourseMock.mockResolvedValue({
+      ...baseCard([lesson('l1', 1)]),
+      my_enrollment: null,
+      progress: null,
+    })
+    fetchMyCoursesMock.mockResolvedValue({ courses: [] })
+    renderPage('/education/course')
+    await waitFor(() => expect(screen.getByText('Записаться')).toBeTruthy(), { timeout: 3000 })
+    const program = screen.getByText('Программа курса').closest('section')!
+    expect(within(program).queryByText('✓')).toBeNull()
+    expect(within(program).queryByText('сейчас')).toBeNull()
+    expect(within(program).queryByText('пройден')).toBeNull()
+    expect(within(program).getByText(/^1$/)).toBeTruthy()
+  })
+
+  it('fallback на next_lesson_id, когда resume_lesson_id === null', async () => {
+    fetchPublicCourseMock.mockResolvedValue({
+      ...baseCard([
+        lesson('l1', 1, { completed: true }),
+        lesson('l2', 2),
+        lesson('l3', 3),
+      ]),
+      progress: { completed_lessons: 1, total_lessons: 3, percent: 33 },
+    })
+    fetchMyCoursesMock.mockResolvedValue({ courses: [{ id: 'c1', resume_lesson_id: null, next_lesson_id: 'l3' }] })
+    renderPage('/education/course')
+    await waitFor(() => expect(screen.getByText('сейчас')).toBeTruthy(), { timeout: 3000 })
+    expect(screen.getByText('Продолжить')).toBeTruthy()
+    const l3Link = screen.getAllByText('Урок 3')[0]?.closest('a') as HTMLAnchorElement | null
+    expect(l3Link).toBeTruthy()
+    expect(l3Link?.getAttribute('href')).toBe('/education/lesson/l3')
+  })
+
+  it('targetLessonId, совпадающий с пройденным уроком, не подсвечивается', async () => {
+    fetchPublicCourseMock.mockResolvedValue({
+      ...baseCard([
+        lesson('l1', 1, { completed: true }),
+        lesson('l2', 2),
+      ]),
+      progress: { completed_lessons: 1, total_lessons: 2, percent: 50 },
+    })
+    // Бэк отдал l1 как completed, но /my почему-то указывает на него — подсветки быть не должно.
+    fetchMyCoursesMock.mockResolvedValue({ courses: [{ id: 'c1', resume_lesson_id: 'l1', next_lesson_id: 'l2' }] })
+    renderPage('/education/course')
+    await waitFor(() => expect(screen.getByText('Продолжить')).toBeTruthy(), { timeout: 3000 })
+    expect(screen.queryByText('сейчас')).toBeNull()
+    expect(screen.getByText('пройден')).toBeTruthy()
+  })
+
+  it('админ без записи (admin_preview) не видит ✓, «сейчас» и «пройден»', async () => {
+    fetchPublicCourseMock.mockResolvedValue({
+      ...baseCard([lesson('l1', 1)]),
+      my_enrollment: null,
+      progress: null,
+      admin_preview: true,
+    })
+    fetchMyCoursesMock.mockResolvedValue({ courses: [] })
+    renderPage('/education/course?preview_token=abc123')
+    await waitFor(() => expect(screen.getByText(/Вы смотрите как админ/)).toBeTruthy(), { timeout: 3000 })
     const program = screen.getByText('Программа курса').closest('section')!
     expect(within(program).queryByText('✓')).toBeNull()
     expect(within(program).queryByText('сейчас')).toBeNull()

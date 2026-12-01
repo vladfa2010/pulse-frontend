@@ -919,7 +919,7 @@ export default function CoursePage() {
                       {l.title}
                     </div>
                     {subLabel && (
-                      <div className="text-[11px] text-[#6B7280] mt-0.5 hidden sm:block">{subLabel}</div>
+                      <div className="text-[11px] text-[#6B7280] mt-0.5 hidden min-[760px]:block">{subLabel}</div>
                     )}
                   </div>
 
