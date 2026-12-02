@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { toEmbedUrl, videoHostName } from '@/lib/videoEmbed'
+import { computeReadingMinutes } from '@/lib/readingTime'
 import TestEditor from './TestEditor'
 import type { TestEditorHandle } from './TestEditor'
 import MaterialsEditor from './MaterialsEditor'
@@ -106,6 +107,7 @@ export default function LessonForm({
   const [embedUrl, setEmbedUrl] = useState(lesson?.video_embed_url || '')
   const [text, setText] = useState(lesson?.text_content || '')
   const [duration, setDuration] = useState(lesson?.duration_min != null ? String(lesson.duration_min) : '')
+  const [durationManual, setDurationManual] = useState(lesson?.duration_manual ?? (lesson?.duration_min != null))
   const [free, setFree] = useState(lesson?.is_free_preview ?? false)
   const [unlockDays, setUnlockDays] = useState(String(lesson?.unlock_after_days ?? 0))
   const [showTest, setShowTest] = useState(!!lesson?.test)
@@ -147,6 +149,7 @@ export default function LessonForm({
     embedUrl: lesson?.video_embed_url || '',
     text: lesson?.text_content || '',
     duration: lesson?.duration_min != null ? String(lesson.duration_min) : '',
+    durationManual: lesson?.duration_manual ?? (lesson?.duration_min != null),
     free: lesson?.is_free_preview ?? false,
     unlockDays: String(lesson?.unlock_after_days ?? 0),
     buttons: lesson?.buttons || [] as LessonButton[],
@@ -158,6 +161,7 @@ export default function LessonForm({
     embedUrl !== fieldsBaseline.embedUrl ||
     text !== fieldsBaseline.text ||
     duration !== fieldsBaseline.duration ||
+    durationManual !== fieldsBaseline.durationManual ||
     free !== fieldsBaseline.free ||
     unlockDays !== fieldsBaseline.unlockDays ||
     JSON.stringify(buttons) !== JSON.stringify(fieldsBaseline.buttons) ||
@@ -190,6 +194,9 @@ export default function LessonForm({
 
   const drip = course.subscription_unlock_mode === 'drip'
 
+  // ТЗ-243: авто-длительность по тексту урока (180 слов/мин).
+  const autoMin = useMemo(() => computeReadingMinutes(text), [text])
+
   const patchButton = (i: number, patch: Partial<LessonButton>) =>
     setButtons(prev => prev.map((b, idx) => (idx === i ? { ...b, ...patch } : b)))
 
@@ -219,6 +226,7 @@ export default function LessonForm({
       text_content: text,
       video_embed_url: embedUrl.trim() || null,
       duration_min: duration === '' ? null : Math.max(0, parseInt(duration, 10) || 0),
+      duration_manual: durationManual ? 1 : 0,
       is_free_preview: free,
       unlock_after_days: Math.max(0, parseInt(unlockDays, 10) || 0),
       buttons: buttons.map(b => ({ ...b, label: b.label.trim(), url: b.url.trim() })),
@@ -391,19 +399,48 @@ export default function LessonForm({
           {/* ТЗ-197: type="text" + inputMode вместо type="number" — WebKit/iOS
               не поддерживает Selection API у number-инпутов: каретка прыгала
               «перед цифрой», а Safari перезаписывал ввод нулём. Фильтрация
-              нецифровых символов — в onChange; парсинг при сохранении прежний. */}
+              нецифровых символов — в onChange; парсинг при сохранении прежний.
+              ТЗ-243: пустое поле = авто-длительность по тексту; любой ввод = ручной режим. */}
           <input
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
             value={duration}
-            onChange={e => setDuration(e.target.value.replace(/[^\d]/g, ''))}
-            placeholder="14"
+            onChange={e => {
+              setDuration(e.target.value.replace(/[^\d]/g, ''))
+              setDurationManual(true)
+            }}
+            placeholder={String(autoMin)}
             className={inputCls}
             style={inputStyle}
             onFocus={inputFocus}
             onBlur={inputBlur}
           />
+          <div style={{ fontSize: 11, color: C.textMuted, marginTop: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
+            {durationManual ? (
+              <>
+                <span>авто: {autoMin} мин</span>
+                <button
+                  type="button"
+                  onClick={() => { setDuration(''); setDurationManual(false) }}
+                  style={{ fontSize: 11, color: C.accent, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                >
+                  вернуть авто
+                </button>
+              </>
+            ) : (
+              <>
+                <span>по тексту: {autoMin} мин</span>
+                <button
+                  type="button"
+                  onClick={() => { setDuration(String(autoMin)); setDurationManual(true) }}
+                  style={{ fontSize: 11, color: C.accent, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                >
+                  применить
+                </button>
+              </>
+            )}
+          </div>
         </Field>
         <Field
           label={

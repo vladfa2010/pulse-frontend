@@ -73,6 +73,7 @@ export interface Lesson {
   video_embed_url: string | null
   video_file_url: string | null
   duration_min: number | null
+  duration_manual: boolean
   is_free_preview: boolean
   unlock_after_days: number
   test?: LessonTest | null

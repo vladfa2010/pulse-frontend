@@ -195,6 +195,7 @@ export interface MdImportLessonPreview {
   kind: 'text' | 'video' | 'video_text'
   is_free_preview: boolean
   duration_min: number | null
+  duration_manual: boolean
   buttons_count: number
   test: { questions: number; pass_score: number; is_blocking: boolean } | null
 }

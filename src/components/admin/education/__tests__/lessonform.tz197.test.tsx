@@ -50,7 +50,8 @@ const setup = (unlockMode = 'all') => {
     toast: vi.fn(),
   }
   const utils = render(<LessonForm course={makeCourse(unlockMode)} lesson={lesson} {...props} />)
-  const durationInput = screen.getByPlaceholderText('14') as HTMLInputElement
+  // ТЗ-243: placeholder теперь авто-длительность по тексту («Конспект» → 1 мин).
+  const durationInput = screen.getByPlaceholderText('1') as HTMLInputElement
   // Дрип-поле без placeholder — второй инпут с inputmode среди числовых полей.
   const numericInputs = Array.from(document.querySelectorAll('input[inputmode]'))
   const unlockInput = numericInputs.find(i => i !== durationInput) as HTMLInputElement
