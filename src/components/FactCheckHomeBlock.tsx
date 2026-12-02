@@ -70,8 +70,9 @@ export default function FactCheckHomeBlock() {
           key={item.id}
           item={item}
           onClick={() => {
-            // Детальная модалка живёт на странице фактчекинга — открываем через deeplink
-            navigate(`/factcheck?r=${encodeURIComponent(item.id)}`)
+            // Детальная модалка живёт на странице фактчекинга — открываем через deeplink.
+            // ТЗ-245: передаём готовый item через state, чтобы модалка не ждала GET.
+            navigate(`/factcheck?r=${encodeURIComponent(item.id)}`, { state: { factCheckItem: item } })
           }}
         />
       ))}

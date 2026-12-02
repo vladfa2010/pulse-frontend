@@ -41,12 +41,14 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
   const [extractedText, setExtractedText] = useState<string | null>(null)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleteLoading, setDeleteLoading] = useState(false)
+  const [notFound, setNotFound] = useState(false)
   const overlayRef = useRef<HTMLDivElement>(null)
 
   // При смене карточки сбрасываем и подгружаем полную запись
   useEffect(() => {
     setDetail(item)
     setExtractedText(item?.extracted_text ?? null)
+    setNotFound(false)
     if (!item) return
 
     let cancelled = false
@@ -54,14 +56,21 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
       .get(`/fact-check/${encodeURIComponent(item.id)}`)
       .then((data) => {
         if (cancelled || !data) return
+        // ТЗ-245: перенимаем kind с сервера — заглушка карточки могла быть request
         setDetail((prev) =>
-          prev ? { ...prev, ...data, result: data.result || prev.result } : prev
+          prev ? { ...prev, ...data, kind: data.kind ?? prev.kind, result: data.result || prev.result } : prev
         )
         if (typeof data.extracted_text === 'string' && data.extracted_text) {
           setExtractedText(data.extracted_text)
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        if (cancelled) return
+        // ТЗ-245: 404 — показываем «не найдено», а не заглушку «ещё выполняется»
+        if (err?.status === 404) {
+          setNotFound(true)
+          return
+        }
         // 403 у чужих частных / сетевые ошибки — показываем то, что есть в карточке
       })
     return () => {
@@ -78,7 +87,39 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
     return () => document.removeEventListener('keydown', onKey)
   }, [item, onClose])
 
-  if (!item || !detail) return null
+  if (!item) return null
+
+  // ТЗ-245: GET вернул 404 — проверка/новость не найдены
+  if (notFound) {
+    return (
+      <div
+        ref={overlayRef}
+        onClick={e => {
+          if (e.target === overlayRef.current) onClose()
+        }}
+        className="fixed inset-0 z-[100] flex items-center justify-center px-4"
+        style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}
+      >
+        <div
+          className="w-full max-w-[420px] rounded-[20px] p-6 relative text-center"
+          style={{ background: '#0E0E0E', border: '1px solid #222' }}
+        >
+          <p className="text-sm mb-4" style={{ color: '#9CA3AF' }}>
+            Проверка не найдена или ссылка устарела
+          </p>
+          <button
+            onClick={onClose}
+            className="px-4 py-2 rounded-full text-sm font-semibold"
+            style={{ background: '#00D4FF', color: '#060606' }}
+          >
+            Закрыть
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (!detail) return null
 
   const result: FactCheckResultV4 | null = detail.result || item.result || null
   const label = result?.assessment?.credibility_label

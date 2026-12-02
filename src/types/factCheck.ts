@@ -77,7 +77,7 @@ export interface FactCheckFeedItem {
 // Нормализованная карточка для каруселей и модалки
 export interface FactCheckListItem {
   id: string
-  kind: 'request' | 'news'
+  kind?: 'request' | 'news'
   input_type?: FactCheckInputType
   title: string
   snippet?: string

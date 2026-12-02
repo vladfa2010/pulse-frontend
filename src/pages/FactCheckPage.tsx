@@ -19,7 +19,7 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ShieldCheck, Paperclip, Lock, Send, X, FileText, Image as ImageIcon,
@@ -124,12 +124,15 @@ export default function FactCheckPage() {
   // ─── Модалка детали + deeplink ?r=<id> ────────────────────────────────────
   const [detailItem, setDetailItem] = useState<FactCheckListItem | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
 
   useEffect(() => {
     const r = searchParams.get('r')
     if (!r) return
-    setDetailItem({
-      id: r, kind: 'request', title: 'Загрузка…', status: 'queued',
+    // ТЗ-245: если пришли с карусели, item уже в state — открываем мгновенно.
+    const fromState = (location.state as any)?.factCheckItem as FactCheckListItem | undefined
+    setDetailItem(fromState || {
+      id: r, title: 'Загрузка…', status: 'queued',
       created_at: new Date().toISOString(),
     })
     // Чистим deeplink, чтобы модалка не открывалась повторно при F5-логике роутера
@@ -138,7 +141,7 @@ export default function FactCheckPage() {
       next.delete('r')
       return next
     }, { replace: true })
-  }, [searchParams, setSearchParams])
+  }, [searchParams, setSearchParams, location.state])
 
   // Автоскрытие дружелюбного тоста под формой
   useEffect(() => {
