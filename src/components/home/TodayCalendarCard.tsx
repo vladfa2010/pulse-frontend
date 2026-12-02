@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, CalendarDays, CheckCircle2, AlertCircle } from 'lucide-react'
+import { ArrowRight, CalendarDays, CheckCircle2 } from 'lucide-react'
 import { getCalendar } from '@/lib/calendarApi'
 import { matchPortfolio } from '@/lib/calendarMatch'
 import type { PortfolioTag } from '@/hooks/useAuth'
@@ -22,6 +22,10 @@ const RU_MONTHS_SHORT = [
   'янв', 'фев', 'мар', 'апр', 'мая', 'июн',
   'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
 ]
+const RU_MONTHS_LONG = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+]
 const RU_WEEKDAYS_LONG = [
   'воскресенье', 'понедельник', 'вторник', 'среда',
   'четверг', 'пятница', 'суббота',
@@ -36,8 +40,16 @@ function formatTodayTitle(serverDate: string): string {
   const d = parseLocalDate(serverDate)
   const weekday = RU_WEEKDAYS_LONG[d.getDay()]
   const day = d.getDate()
-  const month = RU_MONTHS_SHORT[d.getMonth()]
+  const month = RU_MONTHS_LONG[d.getMonth()]
   return `Сегодня · ${weekday}, ${day} ${month}`
+}
+
+function pluralEvents(n: number): string {
+  const mod10 = n % 10
+  const mod100 = n % 100
+  if (mod10 === 1 && mod100 !== 11) return 'событие'
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'события'
+  return 'событий'
 }
 
 function formatNextEventDate(date: string): string {
@@ -124,20 +136,12 @@ export default function TodayCalendarCard({ portfolio }: TodayCalendarCardProps)
 
   const handleOpenCalendar = () => navigate('/calendar')
 
-  if (isError) {
-    return (
-      <section className="px-6 py-8 max-w-[1200px] mx-auto">
-        <div className="rounded-2xl p-6 bg-white/[0.03] border border-white/[0.06] flex items-center gap-3 text-text-muted">
-          <AlertCircle size={18} />
-          <span className="text-sm">Не удалось загрузить календарь</span>
-        </div>
-      </section>
-    )
-  }
+  // ТЗ-246: при ошибке/503 блок скрываем, как MarketPulseMini.
+  if (isError) return null
 
   if (isLoading || !data) {
     return (
-      <section className="px-6 py-8 max-w-[1200px] mx-auto">
+      <section id="investor-calendar" className="px-6 py-8 max-w-[1200px] mx-auto scroll-mt-[88px]">
         <div className="rounded-2xl p-6 bg-white/[0.03] border border-white/[0.06]">
           <div className="h-6 w-48 rounded bg-white/5 animate-pulse mb-4" />
           <div className="space-y-3">
@@ -151,9 +155,12 @@ export default function TodayCalendarCard({ portfolio }: TodayCalendarCardProps)
   }
 
   const todayCount = isGuest ? todayGroups.length : matchedToday.length
+  const nextMatchedCompany = nextEvent
+    ? nextEvent.group.companies.find((c) => nextEvent.matchedTickers.has(c.ticker))
+    : null
 
   return (
-    <section className="px-6 py-8 max-w-[1200px] mx-auto">
+    <section id="investor-calendar" className="px-6 py-8 max-w-[1200px] mx-auto scroll-mt-[88px]">
       <div className="rounded-2xl p-6 bg-white/[0.03] border border-white/[0.06]">
         {/* Заголовок */}
         <div className="flex items-center gap-2 mb-4">
@@ -162,7 +169,7 @@ export default function TodayCalendarCard({ portfolio }: TodayCalendarCardProps)
             {isGuest
               ? 'Сегодня на рынке'
               : todayCount > 0
-                ? `${formatTodayTitle(data.server_date)} — ${todayCount} ${todayCount === 1 ? 'событие' : todayCount < 5 ? 'события' : 'событий'} по вашим бумагам`
+                ? `${formatTodayTitle(data.server_date)} — ${todayCount} ${pluralEvents(todayCount)} по вашим бумагам`
                 : formatTodayTitle(data.server_date)}
           </h3>
         </div>
@@ -177,7 +184,7 @@ export default function TodayCalendarCard({ portfolio }: TodayCalendarCardProps)
             {nextEvent && (
               <div className="text-xs text-text-muted">
                 Ближайшее: {formatNextEventDate(nextEvent.date)} · {nextEvent.group.title}
-                {nextEvent.group.companies.length > 0 && ` — ${nextEvent.group.companies[0].ticker || nextEvent.group.companies[0].name}`}
+                {nextMatchedCompany && ` — ${nextMatchedCompany.ticker || nextMatchedCompany.name}`}
               </div>
             )}
           </div>
