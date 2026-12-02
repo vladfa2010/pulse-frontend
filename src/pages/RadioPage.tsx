@@ -590,11 +590,11 @@ export default function RadioPage() {
   // ─── Сервис радио выключен админом (kill-switch, ТЗ-46) — ДО веток логина/тегов ───
   if (!serverConfig.radio_service_enabled) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#060606] px-6 text-zinc-100">
+      <div className="flex min-h-dvh items-center justify-center bg-[#060606] px-6 text-white">
         <div className="max-w-md text-center">
-          <div className="text-sm font-semibold tracking-widest text-cyan-400">РАДИО</div>
+          <div className="text-sm font-semibold tracking-[0.07em] text-[#00D4FF]">РАДИО</div>
           <h1 className="mt-2 text-2xl font-bold">Радио временно отключено</h1>
-          <p className="mt-3 text-zinc-400">
+          <p className="mt-3 text-[#9CA3AF]">
             Мы выключаем эфир на технические работы. Вернёмся в ближайшее время.
           </p>
         </div>
@@ -610,31 +610,31 @@ export default function RadioPage() {
   // ─── Пустой профиль: без тегов эфир молчит ───
   if (tagsLoaded && userTags.length === 0) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#060606] px-6 text-zinc-100">
+      <div className="flex min-h-dvh items-center justify-center bg-[#060606] px-6 text-white">
         <div className="max-w-md text-center">
-          <div className="text-sm font-semibold tracking-widest text-cyan-400">РАДИО</div>
+          <div className="text-sm font-semibold tracking-[0.07em] text-[#00D4FF]">РАДИО</div>
           <h1 className="mt-2 text-2xl font-bold">Радио молчит</h1>
-          <p className="mt-3 text-zinc-400">
+          <p className="mt-3 text-[#9CA3AF]">
             Потому что не знает ваших интересов. Задайте темы в портфеле — и эфир начнёт
             собирать новости по ним.
           </p>
           <div className="mt-6 flex flex-col items-center gap-3">
             <Link
               to="/portfolio"
-              className="rounded-full border border-cyan-400/40 bg-cyan-500/20 px-6 py-2 text-cyan-200 hover:bg-cyan-500/30"
+              className="rounded-full border border-[#00D4FF]/40 bg-[#00D4FF]/20 px-6 py-2 text-[#A5F3FC] hover:bg-[#00D4FF]/30"
             >
               Задать интересы
             </Link>
             <button
               onClick={handleGlobalSummary}
               disabled={summaryLoading}
-              className="text-sm text-zinc-400 underline underline-offset-4 hover:text-zinc-200 disabled:opacity-50"
+              className="text-sm text-[#9CA3AF] underline underline-offset-4 hover:text-white disabled:opacity-50"
             >
               {summaryLoading ? 'Гружу…' : 'А пока послушать общее саммари рынка'}
             </button>
           </div>
           {globalSummary && (
-            <p className="mt-6 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 text-left text-sm text-zinc-300">
+            <p className="mt-6 rounded-xl border border-[#222222] bg-[#0E0E0E]/40 p-4 text-left text-sm text-white">
               {globalSummary}
             </p>
           )}
@@ -650,7 +650,7 @@ export default function RadioPage() {
   // уезжала на 3–4 экрана вниз).
   return (
     // ТЗ-50/51: pb при видимом плеере — fixed-бар иначе перекрывал бы низ страницы
-    <div className={`flex h-[calc(100dvh-4rem)] overflow-hidden flex-col bg-[#060606] text-zinc-100 ${showPlayer ? 'pb-14' : ''}`}>
+    <div className={`flex h-[calc(100dvh-4rem)] overflow-hidden flex-col bg-[#060606] text-white ${showPlayer ? 'pb-14' : ''}`}>
       <Header
         onAir={speech.isSpeaking}
         live={live}
@@ -684,7 +684,7 @@ export default function RadioPage() {
         {/* ТЗ-64: watchlist только для авторизованных (тикеры из тегов портфеля);
             гостю панель скрыта, чтобы не показывать пустой блок */}
         {((config.blocks.watchlist && isLoggedIn) || config.blocks.calendar) && (
-          <div className="hidden w-[240px] shrink-0 flex-col min-h-0 overflow-y-auto border-r border-zinc-800 bg-zinc-900/60 lg:flex">
+          <div className="hidden w-[240px] shrink-0 flex-col min-h-0 overflow-y-auto border-r border-[#222222] bg-[#0E0E0E]/60 lg:flex">
             {config.blocks.watchlist && isLoggedIn && <Watchlist state={watchlist} />}
             {config.blocks.calendar && <CalendarPanel events={calendarEvents} />}
           </div>
@@ -714,7 +714,7 @@ export default function RadioPage() {
           {/* ТЗ-53: внутри колонки ленты — под блюр-оверлеем ТЗ-50, иначе
               в ландшафте текст наезжал на подпись оверлея */}
           {feed.length === 0 && (
-            <p className="px-4 py-10 text-center text-sm text-zinc-500">
+            <p className="px-4 py-10 text-center text-sm text-[#6B7280]">
               Непрочитанных по вашим темам нет — эфир всё озвучил. Загляните позже.
             </p>
           )}

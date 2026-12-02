@@ -1,5 +1,5 @@
 /**
- * PULSE — Радио: календарь дня (ТЗ-44, задача 3).
+ * PULSE — Радио: календарь дня (ТЗ-44, задача 3; ТЗ-55 v2 — стиль).
  * Порт CalendarPanel.tsx; данные — RadioCalendarEvent из calendarAdapter
  * (ТЗ-43): time «HH:MM» | null, title, kind. Статус «прошло/скоро» — по
  * сравнению time с текущим, обновляется раз в минуту.
@@ -30,12 +30,12 @@ export function CalendarPanel({ events }: { events: RadioCalendarEvent[] }) {
   const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col border-t border-zinc-800">
-      <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2">
-        <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-zinc-500">
+    <div className="flex min-h-0 flex-1 flex-col border-t border-[#222222]">
+      <div className="flex items-center justify-between border-b border-[#222222] px-3 py-2">
+        <span className="text-[9px] font-semibold uppercase tracking-[0.07em] text-[#6B7280]">
           Календарь · сегодня
         </span>
-        <span className="text-[9px] tabular-nums text-zinc-500">{events.length}</span>
+        <span className="text-[9px] tabular-nums text-[#6B7280]">{events.length}</span>
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto">
         {events.map((e, idx) => {
@@ -43,7 +43,7 @@ export function CalendarPanel({ events }: { events: RadioCalendarEvent[] }) {
           return (
             <li
               key={`${e.time ?? 'x'}-${idx}`}
-              className={`border-b border-zinc-800 px-3 py-2 transition-colors ${
+              className={`border-b border-[#222222] px-3 py-2 transition-colors ${
                 st === 'past' ? 'opacity-40' : st === 'soon' ? 'bg-yellow-400/5' : ''
               }`}
             >
@@ -52,19 +52,19 @@ export function CalendarPanel({ events }: { events: RadioCalendarEvent[] }) {
                   className="text-[10px] tabular-nums font-bold"
                   style={{
                     color:
-                      st === 'soon' ? '#facc15' : st === 'past' ? '#71717a' : '#e4e4e7',
+                      st === 'soon' ? '#facc15' : st === 'past' ? '#6B7280' : '#FFFFFF',
                   }}
                 >
                   {e.time ?? '—'}
                 </span>
-                <span className="ml-auto text-[8px] uppercase tracking-[0.12em] text-zinc-500">
+                <span className="ml-auto text-[9px] uppercase tracking-[0.07em] text-[#6B7280]">
                   {e.kind}
                 </span>
                 {st === 'soon' && (
                   <span className="radio-live-dot h-1 w-1 rounded-full bg-yellow-400" title="Скоро" />
                 )}
               </div>
-              <div className="mt-0.5 text-[11px] leading-snug text-zinc-200">{e.title}</div>
+              <div className="mt-0.5 text-[11px] leading-snug text-white">{e.title}</div>
             </li>
           )
         })}

@@ -1,14 +1,15 @@
 /**
- * PULSE — Радио: блюр-оверлей колонки ленты до первого запуска эфира (ТЗ-50).
+ * PULSE — Радио: блюр-оверлей колонки ленты до первого запуска эфира (ТЗ-50;
+ * ТЗ-55 v2 — стиль).
  *
  * Снимается ТОЛЬКО кнопкой play (флаг radio-started-v1, см. RadioPage).
  * Когда нечего читать — блюр остаётся, кнопка собирает эфир из последних
  * новостей (подпись меняется).
  *
- * Адаптация от ТЗ: цвета подписи — прод-токены (text-cyan-400/text-zinc-500);
- * в проде нет CSS-переменных --live/--dim из донора. Поверхность кнопки —
- * Liquid Glass из «итоговой HTML-структуры» ТЗ-50 v2 (не градиент из черновика
- * задачи 3: v2 перешёл на стеклянный диск).
+ * Адаптация от ТЗ: цвета подписи — прод-токены (акцент #00D4FF / muted
+ * #6B7280); в проде нет CSS-переменных --live/--dim из донора. Поверхность
+ * кнопки — Liquid Glass из «итоговой HTML-структуры» ТЗ-50 v2 (не градиент
+ * из черновика задачи 3: v2 перешёл на стеклянный диск).
  */
 import { BorderGlowButton } from './BorderGlowButton'
 
@@ -36,10 +37,10 @@ export function FeedBlurOverlay({ unread, onPlay }: Props) {
         <span className="radio-play-tri">▶</span>
       </BorderGlowButton>
       <div className="px-4 text-center">
-        <div className="text-[13px] font-bold tracking-[0.3em] text-cyan-400">
+        <div className="text-[13px] font-bold tracking-[0.07em] text-[#00D4FF]">
           {hasUnread ? `ЭФИР · ${unread} НЕПРОЧИТАННЫХ` : 'ЭФИР · ЛЕНТА'}
         </div>
-        <div className="mt-1.5 text-[9px] uppercase tracking-[0.2em] text-zinc-500">
+        <div className="mt-1.5 text-[9px] uppercase tracking-[0.07em] text-[#6B7280]">
           {hasUnread
             ? 'приветствие + главное по вашим темам'
             : 'соберу эфир из последних новостей'}

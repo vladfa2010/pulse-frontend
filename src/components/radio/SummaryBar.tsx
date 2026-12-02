@@ -1,10 +1,15 @@
 /**
- * PULSE — Радио: панель саммари (ТЗ-44, задача 3; ТЗ-55 — два источника).
+ * PULSE — Радио: панель саммари (ТЗ-44, задача 3; ТЗ-55 — два источника;
+ * ТЗ-55 v2 — единый корпоративный стиль: #00D4FF, нейтральные токены, pill).
  *
  * ТЗ-55: «саммари рынка» (жёлтая) — read-only кэш крона, 0 LLM, доступна с
- * первого крона (~3 мин после boot VDS); «свежий обзор» (циан) — LLM-обзор,
- * формируется при накоплении порога свежих. Эфир (ТЗ-53 шаг 2) использует
- * только кэш крона. Кнопки «моё саммари»/«что сегодня»/«котировки» — как раньше.
+ * первого крона (~3 мин после boot VDS); «свежий обзор» (#00D4FF) —
+ * LLM-обзор, формируется при накоплении порога свежих. Эфир (ТЗ-53 шаг 2)
+ * использует только кэш крона. Кнопки «моё саммари»/«что сегодня»/«котировки»
+ * — как раньше.
+ *
+ * ТЗ-53 (мобильная адаптация) сохранена: на <sm панель свёрнута в чип
+ * «◉ саммари · N/threshold ▾», открывается тапом.
  */
 import { useState } from 'react'
 import type { MarketSummary } from '@/lib/radio/summary'
@@ -28,15 +33,15 @@ interface SummaryCardProps {
 function SummaryCard({ market, color, label, onRead, onCopy, onDismiss }: SummaryCardProps) {
   const ageMin = Math.round((Date.now() - market.createdAt) / 60_000)
   const isStale = ageMin > STALE_MIN
-  const border = color === 'yellow' ? 'border-yellow-400/40' : 'border-cyan-400/40'
-  const text = color === 'yellow' ? 'text-yellow-400' : 'text-cyan-400'
+  const border = color === 'yellow' ? 'border-yellow-400/40' : 'border-[#00D4FF]/40'
+  const text = color === 'yellow' ? 'text-yellow-400' : 'text-[#00D4FF]'
   return (
-    <div className={`border-t border-dashed ${border} bg-zinc-800/40 px-4 py-3`}>
+    <div className={`border-t border-dashed ${border} bg-[#161616]/40 px-4 py-3`}>
       <div className="flex flex-wrap items-center gap-2.5">
-        <span className={`border px-1.5 py-px text-[8px] font-bold tracking-[0.16em] ${text} ${border}`}>
+        <span className={`rounded-full border px-2 py-px text-[9px] font-semibold tracking-[0.07em] ${text} ${border}`}>
           {label}
         </span>
-        <span className="text-[9px] tabular-nums text-zinc-500">
+        <span className="text-[9px] tabular-nums text-[#6B7280]">
           {formatHM(market.createdAt)} · {market.freshCount} свежих
           {isStale && (
             <span className="ml-1 text-orange-400">· устарело на {ageMin - STALE_MIN} мин</span>
@@ -45,25 +50,25 @@ function SummaryCard({ market, color, label, onRead, onCopy, onDismiss }: Summar
         <div className="ml-auto flex gap-1.5">
           <button
             onClick={onRead}
-            className="border border-zinc-800 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-zinc-200 hover:border-cyan-400 hover:text-cyan-400"
+            className="rounded-full border border-[#222222] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-white hover:border-[#00D4FF] hover:text-[#00D4FF]"
           >
             ▶ читать
           </button>
           <button
             onClick={onCopy}
-            className="border border-zinc-800 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-zinc-200 hover:border-cyan-400 hover:text-cyan-400"
+            className="rounded-full border border-[#222222] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-white hover:border-[#00D4FF] hover:text-[#00D4FF]"
           >
             ⧉ копировать
           </button>
           <button
             onClick={onDismiss}
-            className="border border-zinc-800 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-zinc-500 hover:border-red-400 hover:text-red-400"
+            className="rounded-full border border-[#222222] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-[#6B7280] hover:border-red-400 hover:text-red-400"
           >
             ✕
           </button>
         </div>
       </div>
-      <p className="mt-2 max-w-4xl text-[12px] leading-relaxed text-zinc-200">{market.text}</p>
+      <p className="mt-2 max-w-4xl text-[12px] leading-relaxed text-white">{market.text}</p>
     </div>
   )
 }
@@ -118,19 +123,19 @@ export function SummaryBar({
   }
 
   return (
-    <div className="border-b border-zinc-800 bg-zinc-900/60">
+    <div className="border-b border-[#222222] bg-[#0E0E0E]/60">
       {/* ТЗ-53: мобильный чип — панель свёрнута, открывается тапом */}
       <button
         onClick={() => setMobileOpen((v) => !v)}
         className="flex w-full items-center justify-between px-4 py-2 sm:hidden"
       >
-        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-400">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.07em] text-[#9CA3AF]">
           ◉ саммари
-          <span className="ml-2 tabular-nums text-zinc-500">
+          <span className="ml-2 tabular-nums text-[#6B7280]">
             до свежего {freshCount}/{threshold}
           </span>
         </span>
-        <span className="text-zinc-500">{mobileOpen ? '▴' : '▾'}</span>
+        <span className="text-[#6B7280]">{mobileOpen ? '▴' : '▾'}</span>
       </button>
       <div
         className={`${
@@ -140,7 +145,7 @@ export function SummaryBar({
         {isLoggedIn && (
           <button
             onClick={onReadPersonal}
-            className="border border-cyan-400/50 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] text-cyan-400 transition-colors hover:bg-cyan-400/10"
+            className="rounded-full border border-[#00D4FF]/50 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-[#00D4FF] transition-colors hover:bg-[#00D4FF]/10"
             title="Прочитать, что важного вы пропустили"
           >
             ◉ моё саммари
@@ -151,10 +156,10 @@ export function SummaryBar({
         <button
           onClick={onReadMarketCached}
           disabled={!cachedReady}
-          className={`border px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] transition-colors ${
+          className={`rounded-full border px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] transition-colors ${
             cachedReady
               ? 'border-yellow-400 text-yellow-400 hover:bg-yellow-400/10'
-              : 'border-zinc-800 text-zinc-500 opacity-50'
+              : 'border-[#222222] text-[#6B7280] opacity-50'
           }`}
           title={
             cachedReady
@@ -174,10 +179,10 @@ export function SummaryBar({
         <button
           onClick={onReadMarketFresh}
           disabled={!freshReady}
-          className={`border px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] transition-colors ${
+          className={`rounded-full border px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] transition-colors ${
             freshReady
-              ? 'border-cyan-400 text-cyan-400 hover:bg-cyan-400/10'
-              : 'border-zinc-800 text-zinc-500 opacity-50'
+              ? 'border-[#00D4FF] text-[#00D4FF] hover:bg-[#00D4FF]/10'
+              : 'border-[#222222] text-[#6B7280] opacity-50'
           }`}
           title={
             freshReady
@@ -190,7 +195,7 @@ export function SummaryBar({
 
         <button
           onClick={onReadCalendar}
-          className="border border-zinc-800 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] text-zinc-200 transition-colors hover:border-cyan-400 hover:text-cyan-400"
+          className="rounded-full border border-[#222222] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-white transition-colors hover:border-[#00D4FF] hover:text-[#00D4FF]"
           title="Зачитать, что сегодня в календаре"
         >
           ◉ что сегодня
@@ -198,7 +203,7 @@ export function SummaryBar({
 
         <button
           onClick={onReadQuotes}
-          className="border border-zinc-800 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] text-zinc-200 transition-colors hover:border-cyan-400 hover:text-cyan-400"
+          className="rounded-full border border-[#222222] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-white transition-colors hover:border-[#00D4FF] hover:text-[#00D4FF]"
           title="Зачитать котировки наблюдения"
         >
           ◉ котировки
@@ -206,33 +211,33 @@ export function SummaryBar({
 
         {/* прогресс накопления свежих (для свежего обзора) */}
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:min-w-[180px]">
-          <span className="whitespace-nowrap text-[9px] uppercase tracking-[0.14em] text-zinc-500">
+          <span className="whitespace-nowrap text-[9px] uppercase tracking-[0.07em] text-[#6B7280]">
             до свежего {freshCount}/{threshold}
           </span>
-          <div className="h-[3px] flex-1 bg-zinc-800">
+          <div className="h-[3px] flex-1 bg-[#222222]">
             <div
               className="h-full transition-all duration-700"
               style={{
                 width: `${pct}%`,
-                background: freshReady ? '#22d3ee' : '#52525b',
+                background: freshReady ? '#00D4FF' : '#6B7280',
               }}
             />
           </div>
           {freshReady && (
-            <span className="radio-live-dot inline-block h-1.5 w-1.5 rounded-full bg-cyan-400" />
+            <span className="radio-live-dot inline-block h-1.5 w-1.5 rounded-full bg-[#00D4FF]" />
           )}
         </div>
 
-        <div className="flex items-center gap-1 text-[9px] uppercase tracking-[0.12em] text-zinc-500">
+        <div className="flex items-center gap-1 text-[9px] uppercase tracking-[0.07em] text-[#6B7280]">
           порог:
           {[25, 50, 100].map((v) => (
             <button
               key={v}
               onClick={() => setThreshold(v)}
-              className={`border px-1.5 py-0.5 tabular-nums transition-colors ${
+              className={`rounded-full border px-1.5 py-0.5 tabular-nums transition-colors ${
                 threshold === v
-                  ? 'border-cyan-400 text-cyan-400'
-                  : 'border-zinc-800 hover:text-zinc-200'
+                  ? 'border-[#00D4FF] text-[#00D4FF]'
+                  : 'border-[#222222] hover:text-white'
               }`}
             >
               {v}
@@ -244,7 +249,7 @@ export function SummaryBar({
           {cachedReady && (
             <button
               onClick={() => setOpenCached(!openCached)}
-              className="text-[9px] uppercase tracking-[0.14em] text-yellow-400 underline decoration-dotted underline-offset-2"
+              className="text-[9px] uppercase tracking-[0.07em] text-yellow-400 underline decoration-dotted underline-offset-2"
             >
               {openCached ? 'скрыть кэш' : 'показать кэш'}
             </button>
@@ -252,7 +257,7 @@ export function SummaryBar({
           {freshReady && (
             <button
               onClick={() => setOpenFresh(!openFresh)}
-              className="text-[9px] uppercase tracking-[0.14em] text-cyan-400 underline decoration-dotted underline-offset-2"
+              className="text-[9px] uppercase tracking-[0.07em] text-[#00D4FF] underline decoration-dotted underline-offset-2"
             >
               {openFresh ? 'скрыть свежее' : 'показать свежее'}
             </button>
