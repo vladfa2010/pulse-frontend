@@ -137,6 +137,7 @@ describe('ТЗ-243: payload сохранения', () => {
     const { durationInput, onSaved } = setupEdit(makeLesson({ duration_min: 12, duration_manual: true }))
     fireEvent.change(durationInput, { target: { value: '' } })
     expect(durationInput.value).toBe('')
+    expect(screen.getByText('по тексту: 1 мин')).toBeTruthy()
     save()
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     expect(updateLessonMock).toHaveBeenCalledWith('l1',

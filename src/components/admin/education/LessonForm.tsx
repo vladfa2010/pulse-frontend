@@ -407,8 +407,9 @@ export default function LessonForm({
             pattern="[0-9]*"
             value={duration}
             onChange={e => {
-              setDuration(e.target.value.replace(/[^\d]/g, ''))
-              setDurationManual(true)
+              const next = e.target.value.replace(/[^\d]/g, '')
+              setDuration(next)
+              setDurationManual(next !== '')
             }}
             placeholder={String(autoMin)}
             className={inputCls}
