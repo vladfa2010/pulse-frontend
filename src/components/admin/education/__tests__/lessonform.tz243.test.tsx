@@ -48,7 +48,7 @@ const course = {
   id: 1, title: 'Курс', subscription_unlock_mode: 'all', lessons: [],
 } as unknown as CourseCard
 
-const setup = (lesson: Lesson) => {
+const setupEdit = (lesson: Lesson) => {
   const props = {
     onSaved: vi.fn(),
     onClose: vi.fn(),
@@ -58,7 +58,20 @@ const setup = (lesson: Lesson) => {
     toast: vi.fn(),
   }
   const utils = render(<LessonForm course={course} lesson={lesson} {...props} />)
-  // placeholder = авто-длительность по тексту.
+  const durationInput = screen.getByPlaceholderText('1') as HTMLInputElement
+  return { ...props, ...utils, durationInput }
+}
+
+const setupCreate = () => {
+  const props = {
+    onSaved: vi.fn(),
+    onClose: vi.fn(),
+    onTestSaved: vi.fn(),
+    onTestDeleted: vi.fn(),
+    onLessonPatched: vi.fn(),
+    toast: vi.fn(),
+  }
+  const utils = render(<LessonForm course={course} lesson={null} {...props} />)
   const durationInput = screen.getByPlaceholderText('1') as HTMLInputElement
   return { ...props, ...utils, durationInput }
 }
@@ -77,36 +90,41 @@ afterEach(() => {
 
 describe('ТЗ-243: авто-длительность и подсказки', () => {
   it('при авто-режиме показывает «по тексту: X мин» и кнопку «применить»', () => {
-    setup(makeLesson())
+    setupEdit(makeLesson())
     expect(screen.getByText('по тексту: 1 мин')).toBeTruthy()
     expect(screen.getByText('применить')).toBeTruthy()
   })
 
-  it('кнопка «применить» ставит ручное значение, равное авто', () => {
-    const { durationInput } = setup(makeLesson())
+  it('«применить» ставит авто-значение и остаётся в авто-режиме', () => {
+    const { durationInput } = setupEdit(makeLesson())
     fireEvent.click(screen.getByText('применить'))
     expect(durationInput.value).toBe('1')
+    expect(screen.getByText('по тексту: 1 мин')).toBeTruthy()
+  })
+
+  it('«применить» скрывается, когда поле уже равно авто', () => {
+    setupEdit(makeLesson({ duration_min: 1, duration_manual: false }))
+    expect(screen.queryByText('применить')).toBeNull()
+  })
+
+  it('ручной ввод переключает в ручной режим и показывает «вернуть авто»', () => {
+    const { durationInput } = setupEdit(makeLesson())
+    fireEvent.change(durationInput, { target: { value: '12' } })
+    expect(durationInput.value).toBe('12')
     expect(screen.getByText('авто: 1 мин')).toBeTruthy()
     expect(screen.getByText('вернуть авто')).toBeTruthy()
   })
 
-  it('ручной ввод переключает в ручной режим и показывает «вернуть авто»', () => {
-    const { durationInput } = setup(makeLesson())
-    fireEvent.change(durationInput, { target: { value: '12' } })
-    expect(durationInput.value).toBe('12')
-    expect(screen.getByText('вернуть авто')).toBeTruthy()
-  })
-
-  it('кнопка «вернуть авто» очищает поле и возвращает авто-режим', () => {
-    const { durationInput } = setup(makeLesson({ duration_min: 12, duration_manual: true }))
+  it('кнопка «вернуть авто» ставит авто-значение и возвращает авто-режим', () => {
+    const { durationInput } = setupEdit(makeLesson({ duration_min: 12, duration_manual: true }))
     expect(durationInput.value).toBe('12')
     fireEvent.click(screen.getByText('вернуть авто'))
-    expect(durationInput.value).toBe('')
-    expect(screen.getByText('применить')).toBeTruthy()
+    expect(durationInput.value).toBe('1')
+    expect(screen.getByText('по тексту: 1 мин')).toBeTruthy()
   })
 
   it('при редактировании с ручным значением показывает его и «вернуть авто»', () => {
-    const { durationInput } = setup(makeLesson({ duration_min: 12, duration_manual: true }))
+    const { durationInput } = setupEdit(makeLesson({ duration_min: 12, duration_manual: true }))
     expect(durationInput.value).toBe('12')
     expect(screen.getByText('авто: 1 мин')).toBeTruthy()
     expect(screen.getByText('вернуть авто')).toBeTruthy()
@@ -116,8 +134,8 @@ describe('ТЗ-243: авто-длительность и подсказки', ()
 describe('ТЗ-243: payload сохранения', () => {
   it('пустое поле → duration_min: null, duration_manual: 0', async () => {
     updateLessonMock.mockResolvedValue({ id: 'l1', title: 'Урок 1' })
-    const { durationInput, onSaved } = setup(makeLesson({ duration_min: 12, duration_manual: true }))
-    fireEvent.click(screen.getByText('вернуть авто'))
+    const { durationInput, onSaved } = setupEdit(makeLesson({ duration_min: 12, duration_manual: true }))
+    fireEvent.change(durationInput, { target: { value: '' } })
     expect(durationInput.value).toBe('')
     save()
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
@@ -127,7 +145,7 @@ describe('ТЗ-243: payload сохранения', () => {
 
   it('ручной ввод → duration_min: число, duration_manual: 1', async () => {
     updateLessonMock.mockResolvedValue({ id: 'l1', title: 'Урок 1' })
-    const { durationInput, onSaved } = setup(makeLesson())
+    const { durationInput, onSaved } = setupEdit(makeLesson())
     fireEvent.change(durationInput, { target: { value: '25' } })
     save()
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
@@ -137,7 +155,7 @@ describe('ТЗ-243: payload сохранения', () => {
 
   it('ручной 0 → duration_min: 0, duration_manual: 1', async () => {
     updateLessonMock.mockResolvedValue({ id: 'l1', title: 'Урок 1' })
-    const { durationInput, onSaved } = setup(makeLesson())
+    const { durationInput, onSaved } = setupEdit(makeLesson())
     fireEvent.change(durationInput, { target: { value: '0' } })
     save()
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
@@ -147,9 +165,9 @@ describe('ТЗ-243: payload сохранения', () => {
 
   it('при создании тоже шлёт duration_manual', async () => {
     createLessonMock.mockResolvedValue({ id: 'l2', position: 2, already_created: false })
-    const { durationInput, onSaved } = setup(makeLesson())
+    const { durationInput, onSaved } = setupCreate()
     fireEvent.change(durationInput, { target: { value: '30' } })
-    save()
+    fireEvent.click(screen.getByText('Добавить урок'))
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     expect(createLessonMock).toHaveBeenCalledWith(1,
       expect.objectContaining({ duration_min: 30, duration_manual: 1 }))

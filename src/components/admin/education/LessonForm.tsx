@@ -226,7 +226,7 @@ export default function LessonForm({
       text_content: text,
       video_embed_url: embedUrl.trim() || null,
       duration_min: duration === '' ? null : Math.max(0, parseInt(duration, 10) || 0),
-      duration_manual: durationManual ? 1 : 0,
+      duration_manual: duration === '' ? 0 : (durationManual ? 1 : 0),
       is_free_preview: free,
       unlock_after_days: Math.max(0, parseInt(unlockDays, 10) || 0),
       buttons: buttons.map(b => ({ ...b, label: b.label.trim(), url: b.url.trim() })),
@@ -422,7 +422,7 @@ export default function LessonForm({
                 <span>авто: {autoMin} мин</span>
                 <button
                   type="button"
-                  onClick={() => { setDuration(''); setDurationManual(false) }}
+                  onClick={() => { setDuration(String(autoMin)); setDurationManual(false) }}
                   style={{ fontSize: 11, color: C.accent, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
                 >
                   вернуть авто
@@ -431,13 +431,15 @@ export default function LessonForm({
             ) : (
               <>
                 <span>по тексту: {autoMin} мин</span>
-                <button
-                  type="button"
-                  onClick={() => { setDuration(String(autoMin)); setDurationManual(true) }}
-                  style={{ fontSize: 11, color: C.accent, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
-                >
-                  применить
-                </button>
+                {(duration === '' || parseInt(duration, 10) !== autoMin) && (
+                  <button
+                    type="button"
+                    onClick={() => setDuration(String(autoMin))}
+                    style={{ fontSize: 11, color: C.accent, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                  >
+                    применить
+                  </button>
+                )}
               </>
             )}
           </div>
