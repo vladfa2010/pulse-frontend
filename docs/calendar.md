@@ -1,6 +1,6 @@
 # Календарь инвестора
 
-> Блок «Календарь инвестора» на главной странице и админская вкладка для его управления. Данные загружаются админом через `/admin` → вкладка **Календарь**. Блок располагается в самом низу `Home.tsx` после всех остальных блоков.
+> Блок «Календарь инвестора» на странице `/calendar` и админская вкладка для его управления. На главной вместо `CalendarBlock` используется компактный `TodayCalendarCard` (ТЗ-246) — только события текущего дня. Данные загружаются админом через `/admin` → вкладка **Календарь**.
 
 ---
 
@@ -22,23 +22,25 @@
 
 Файл: `src/pages/Home.tsx`.
 
-Блок монтируется последним:
+С ТЗ-246 на главной вместо `CalendarBlock` монтируется компактный
+`TodayCalendarCard` (только события текущего дня, без стрипа дней и фильтров):
 
 ```tsx
-{/* ==================== INVESTOR CALENDAR ==================== */}
-<CalendarBlock portfolio={portfolio} />
+{/* ==================== TODAY CALENDAR ==================== */}
+<LazyRender>
+  <TodayCalendarCard portfolio={portfolio} />
+</LazyRender>
 ```
 
 Также добавлен в комментарий-оглавление в шапке файла:
 
 ```
-12. CalendarBlock — календарь инвестора
+13. TodayCalendarCard — мини-виджет «Сегодня»
 ```
 
-Копия блока также монтируется на страницу `/calendar` (`src/pages/CalendarPage.tsx`,
-ТЗ-212 v2, обёртка `LazyRender`) — поведение идентично главной: один и тот же
-`queryKey` ['calendar'] React Query (переход между страницами без дубля запроса)
-и общий localStorage-ключ фильтра `pulse_calendar_filter`.
+Полный календарь (`CalendarBlock`) остаётся на странице `/calendar`
+(`src/pages/CalendarPage.tsx`, ТЗ-212 v2, обёртка `LazyRender`) — один и тот же
+`queryKey` ['calendar'] React Query с главной (переход без дубля запроса).
 
 См. `docs/home.md` → раздел **Структура**.
 
@@ -541,7 +543,7 @@ Tombstone-записи возвращаются через `GET /api/admin/calen
 | `src/lib/copy.ts` | Тексты календаря. |
 | `src/types/calendar.ts` | TypeScript-типы. |
 | `src/hooks/useSseNews.ts` | SSE-инвалидция кэша. |
-| `src/pages/Home.tsx` | Размещение блока на главной. |
+| `src/pages/Home.tsx` | Размещение `TodayCalendarCard` на главной (ТЗ-246). |
 | `src/pages/admin/CalendarTab.tsx` | Вкладка админки: снапшот + тумблер LLM + таблица событий. |
 | `src/components/admin/CalendarEventsTable.tsx` | Таблица событий с фильтрами и пагинацией. |
 | `src/components/admin/CalendarTombstonesSection.tsx` | «Удалённые события»: список tombstones + восстановление (ТЗ-232). |

@@ -61,7 +61,7 @@ import PopularTagsSlider from '@/components/PopularTagsSlider'
 import HomeCoursesSection from '@/components/education/HomeCoursesSection' // ТЗ-226: курсы на главной
 import HomeTileReveal from '@/components/HomeTileReveal'
 import HomeScrollStack from '@/components/home/HomeScrollStack'
-import CalendarBlock from '@/components/CalendarBlock'
+import TodayCalendarCard from '@/components/home/TodayCalendarCard'
 import HeroAnimation from '@/components/HeroAnimation'
 import FreezeTagsBanner from '@/components/FreezeTagsBanner'
 import MarketPulseMini from '@/components/heatmap/MarketPulseMini'
@@ -1046,10 +1046,10 @@ export default function Home() {
         <MarketPulseMini />
       </LazyRender>
 
-      {/* ==================== INVESTOR CALENDAR ==================== */}
-      {/* ТЗ-48: ленивый маунт — запрос /calendar уходит только при приближении блока к вьюпорту */}
+      {/* ==================== TODAY CALENDAR ==================== */}
+      {/* ТЗ-246: мини-виджет «Сегодня» вместо CalendarBlock. Ленивый маунт — запрос /calendar уходит только при приближении блока к вьюпорту */}
       <LazyRender>
-        <CalendarBlock portfolio={portfolio} isAdmin={user?.isAdmin ?? false} />
+        <TodayCalendarCard portfolio={portfolio} />
       </LazyRender>
 
       {/* ==================== SENTIMENT INDEX (гостям, сразу после календаря) ==================== */}
