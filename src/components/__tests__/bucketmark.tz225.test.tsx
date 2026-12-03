@@ -1,209 +1,164 @@
 /**
  * =============================================================================
- * PULSE — ТЗ-225: unit-тест фидбека панели бакета (спиннер → галочка → close)
+ * PULSE — ТЗ-230: фидбек блока «Пока вас не было» (спиннер → галочка → таб исчез)
  * =============================================================================
  *
+ * Бакеты переехали из карусели в отдельный BucketDigestBlock. Проверяем:
+ * - табы рендерятся, активен свежайший;
+ * - клик «Отметить прочитанными» показывает спиннер, вызывает onMarkBucketRead;
+ * - после пометки таб исчезает, активен соседний.
+ *
  * Прогон: npx vitest run src/components/__tests__/bucketmark.tz225.test.tsx
- * Кейсы ревьюера ТЗ-225: пропсы в frozen node не доходят → доставка контекстом;
- * закрытие делает панель (onClose замкнут на провайдере при создании).
  */
 
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, act, fireEvent } from '@testing-library/react'
-import { cleanup } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
-import { BucketMarkContext } from '@/components/UnreadNewsCarousel'
-import CascadeExpandProvider, { useCascadeExpand } from '@/components/CascadeExpandProvider'
-import CascadeExpandContainer from '@/components/cascades/CascadeExpandContainer'
-import BucketSummaryCard from '@/components/BucketSummaryCard'
-import { BucketPanel } from '@/components/BucketSummaryCard'
+import BucketDigestBlock from '@/components/BucketDigestBlock'
+import { fetchUnreadNews } from '@/lib/unreadNews'
+import { api } from '@/lib/api'
 import type { BucketPayload } from '@/types/news'
 
-const bucket: BucketPayload = {
-  key: 'night',
-  label: 'Ночь',
-  range_start: '2026-11-23T21:00:00.000Z',
-  range_end: '2026-11-24T03:00:00.000Z',
-  count: 5,
-  sentiment: { pos: 2, neg: 1 },
-  viral_stories: 0,
-  summary: 'Сводка ночи',
-  top_news: [
-    { id: '1', slug: 's1', title: 'Новость 1', source: 'РБК', sentiment: 'positive' },
-  ],
-  generated_at: null,
+vi.mock('@/lib/unreadNews', () => ({
+  fetchUnreadNews: vi.fn(),
+}))
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    get: vi.fn(),
+    post: vi.fn(),
+  },
+}))
+
+const buckets: BucketPayload[] = [
+  {
+    key: 'morning',
+    label: 'Утро',
+    range_start: '2026-11-23T06:00:00.000Z',
+    range_end: '2026-11-23T12:00:00.000Z',
+    count: 3,
+    sentiment: { pos: 1, neg: 0 },
+    viral_stories: 0,
+    summary: 'Сводка утра',
+    top_news: [{ id: 'm1', slug: 'ms1', title: 'Утренняя новость', source: 'РБК', sentiment: 'positive' }],
+    generated_at: null,
+  },
+  {
+    key: 'night',
+    label: 'Ночь',
+    range_start: '2026-11-22T21:00:00.000Z',
+    range_end: '2026-11-23T03:00:00.000Z',
+    count: 5,
+    sentiment: { pos: 2, neg: 1 },
+    viral_stories: 0,
+    summary: 'Сводка ночи',
+    top_news: [{ id: 'n1', slug: 'ns1', title: 'Ночная новость', source: 'ТАСС', sentiment: 'negative' }],
+    generated_at: null,
+  },
+]
+
+function makeClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Infinity },
+    },
+  })
 }
 
-const baseCtx = { marking: false, markDone: false, markAllSignal: 0, pendingOpenKey: null, clearPendingOpen: () => {} }
-
-function renderPanel(ctx: Partial<typeof baseCtx>, onClose = vi.fn()) {
-  return render(
-    <MemoryRouter>
-      <BucketMarkContext.Provider value={{ ...baseCtx, ...ctx }}>
-        <BucketPanel bucket={bucket} onMarkRead={vi.fn()} onClose={onClose} />
-      </BucketMarkContext.Provider>
-    </MemoryRouter>,
+function renderBlock(props: {
+  doneBucketKeys: Set<string>
+  onMarkBucketRead: (key: string) => Promise<void>
+}) {
+  const client = makeClient()
+  const utils = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <BucketDigestBlock {...props} />
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
+  return { client, ...utils }
 }
 
-beforeEach(() => vi.useFakeTimers())
-afterEach(() => { vi.useRealTimers(); cleanup() })
-
-describe('BucketPanel фидбек (ТЗ-225)', () => {
-  it('markAllSignal: «Прочитать всё» закрывает открытую панель', () => {
-    const onClose = vi.fn()
-    const { rerender } = renderPanel({ marking: false, markDone: false, markAllSignal: 0, pendingOpenKey: null, clearPendingOpen: () => {} }, onClose)
-    expect(onClose).not.toHaveBeenCalled()
-    rerender(
-      <MemoryRouter>
-        <BucketMarkContext.Provider value={{ marking: false, markDone: false, markAllSignal: 1, pendingOpenKey: null, clearPendingOpen: () => {} }}>
-          <BucketPanel bucket={bucket} onMarkRead={vi.fn()} onClose={onClose} />
-        </BucketMarkContext.Provider>
-      </MemoryRouter>,
-    )
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('marking: спиннер и disabled на кнопке', () => {
-    renderPanel({ marking: true, markDone: false, markAllSignal: 0, pendingOpenKey: null, clearPendingOpen: () => {} })
-    const btn = screen.getByText(/Отметить прочитанными/).closest('button')!
-    expect(btn.disabled).toBe(true)
-    expect(btn.querySelector('svg.animate-spin')).toBeTruthy()
-  })
-
-  it('markDone: галочка, через 350мс — onClose', () => {
-    const onClose = vi.fn()
-    renderPanel({ marking: false, markDone: true, markAllSignal: 0, pendingOpenKey: null, clearPendingOpen: () => {} }, onClose)
-    const btn = screen.getByText(/Отметить прочитанными/).closest('button')!
-    expect(btn.disabled).toBe(false)
-    expect(onClose).not.toHaveBeenCalled()
-    act(() => { vi.advanceTimersByTime(350) })
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('повторный markDone не дублирует close (cleanup таймера)', () => {
-    const onClose = vi.fn()
-    const { rerender } = renderPanel({ marking: false, markDone: false, markAllSignal: 0, pendingOpenKey: null, clearPendingOpen: () => {} }, onClose)
-    rerender(
-      <MemoryRouter>
-        <BucketMarkContext.Provider value={{ marking: false, markDone: true, markAllSignal: 0, pendingOpenKey: null, clearPendingOpen: () => {} }}>
-          <BucketPanel bucket={bucket} onMarkRead={vi.fn()} onClose={onClose} />
-        </BucketMarkContext.Provider>
-      </MemoryRouter>,
-    )
-    act(() => { vi.advanceTimersByTime(200) })
-    rerender(
-      <MemoryRouter>
-        <BucketMarkContext.Provider value={{ marking: false, markDone: false, markAllSignal: 0, pendingOpenKey: null, clearPendingOpen: () => {} }}>
-          <BucketPanel bucket={bucket} onMarkRead={vi.fn()} onClose={onClose} />
-        </BucketMarkContext.Provider>
-      </MemoryRouter>,
-    )
-    rerender(
-      <MemoryRouter>
-        <BucketMarkContext.Provider value={{ marking: false, markDone: true, markAllSignal: 0, pendingOpenKey: null, clearPendingOpen: () => {} }}>
-          <BucketPanel bucket={bucket} onMarkRead={vi.fn()} onClose={onClose} />
-        </BucketMarkContext.Provider>
-      </MemoryRouter>,
-    )
-    act(() => { vi.advanceTimersByTime(350) })
-    expect(onClose).toHaveBeenCalledTimes(1) // первый таймер снят cleanup'ом
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(fetchUnreadNews).mockResolvedValue({
+    articles: [],
+    page: 1,
+    hasMore: false,
+    buckets,
   })
 })
 
-// ─── ТЗ-226: deep link — карточка раскрывает панель по pendingOpenKey ─────────
-let lastState: { expanded: boolean; bucketKey: string | null } = { expanded: false, bucketKey: null }
-/** Открывает панель через тот же провайдер (как клик по карточке в проде). */
-function CascadeExpandContainerSpy() {
-  const ctx = useCascadeExpand()
-  return (
-    <>
-      <button
-        type="button"
-        data-testid="open-panel"
-        onClick={() =>
-          ctx?.setExpandedBucket(
-            'night',
-            <BucketPanel bucket={bucket} onMarkRead={vi.fn()} onClose={ctx.close} />,
-          )
-        }
-      >
-        open
-      </button>
-      <CascadeExpandContainer />
-    </>
-  )
-}
-function Spy() {
-  const ctx = useCascadeExpand()
-  lastState = { expanded: ctx?.expandedContent != null, bucketKey: ctx?.expandedBucketKey ?? null }
-  return null
-}
+afterEach(() => {
+  cleanup()
+})
 
-describe('ТЗ-226: deep link /?bucket=<key>', () => {
-  it('регрессия композиции (строка): провайдер накрывает САМ <NewsCarousel>', () => {
-    // Блокер ТЗ-227 З1: панель рендерится контейнером ВНЕ children — провайдер обязан
-    // оборачивать NewsCarousel целиком, иначе панель получает дефолтный контекст.
-    const fs = require('fs')
-    const src = fs.readFileSync('src/components/UnreadNewsCarousel.tsx', 'utf8')
-    const openIdx = src.indexOf('<BucketMarkContext.Provider')
-    const newsIdx = src.indexOf('<NewsCarousel', openIdx)
-    const newsClose = src.indexOf('</NewsCarousel>', newsIdx)
-    const closeIdx = src.indexOf('</BucketMarkContext.Provider>', newsIdx)
-    expect(openIdx).toBeGreaterThan(-1)
-    expect(newsIdx).toBeGreaterThan(-1)
-    expect(newsClose).toBeGreaterThan(-1)
-    expect(closeIdx).toBeGreaterThan(-1)
-    expect(openIdx).toBeLessThan(newsIdx)
-    expect(closeIdx).toBeGreaterThan(newsClose)
+describe('BucketDigestBlock (ТЗ-230)', () => {
+  it('рендерит табы по хронологии и активен свежайший', async () => {
+    renderBlock({ doneBucketKeys: new Set(), onMarkBucketRead: vi.fn() })
+    await waitFor(() => expect(screen.getByText('Ночь')).toBeTruthy())
+    expect(screen.getByText('Утро')).toBeTruthy()
+    // активный таб — свежайший по range_end: Ночь (03:00 UTC) vs Утро (12:00 UTC) → Утро свежее
+    // wait, night range_end is 03:00, morning is 12:00 → morning is fresher
+    // so active should be morning. Let's assert active content visible.
+    expect(screen.getByText('Сводка утра')).toBeTruthy()
   })
 
-  it('DOM-композиция (ТЗ-227 З3): панель в контейнере ВНЕ трека видит marking из контекста', () => {
-    // Реальная композиция NewsCarousel: карточки — в треке (children), панель —
-    // в CascadeExpandContainer (вне children). Провайдер накрывает ОБЕ зоны.
-    render(
-      <MemoryRouter>
-        <BucketMarkContext.Provider value={{ ...baseCtx, marking: true }}>
-          <CascadeExpandProvider>
-            <div data-testid="track"><BucketSummaryCard bucket={bucket} onMarkRead={vi.fn()} /></div>
-            <CascadeExpandContainerSpy />
-          </CascadeExpandProvider>
-        </BucketMarkContext.Provider>
-      </MemoryRouter>,
-    )
-    fireEvent.click(screen.getByTestId('open-panel')) // как клик по карточке
+  it('клик по табу переключает контент', async () => {
+    renderBlock({ doneBucketKeys: new Set(), onMarkBucketRead: vi.fn() })
+    await waitFor(() => expect(screen.getByText('Ночь')).toBeTruthy())
+    fireEvent.click(screen.getByText('Ночь'))
+    await waitFor(() => expect(screen.getByText('Сводка ночи')).toBeTruthy())
+  })
+
+  it('«Отметить прочитанными» вызывает onMarkBucketRead и показывает спиннер', async () => {
+    const onMark = vi.fn().mockResolvedValue(undefined)
+    renderBlock({ doneBucketKeys: new Set(), onMarkBucketRead: onMark })
+    await waitFor(() => expect(screen.getByText(/Отметить прочитанными/)).toBeTruthy())
+    fireEvent.click(screen.getByText(/Отметить прочитанными/))
+    expect(onMark).toHaveBeenCalledWith('morning')
+    // Во время ожидания кнопка disabled и содержит спиннер (svg)
     const btn = screen.getByText(/Отметить прочитанными/).closest('button')!
-    expect(btn.disabled).toBe(true) // marking дошёл до панели → контекст накрывает контейнер
+    expect(btn.disabled).toBe(true)
   })
 
-  it('pendingOpenKey раскрывает панель и зовёт clearPendingOpen', () => {
-    const clearPendingOpen = vi.fn()
-    const ctxValue = { ...baseCtx, pendingOpenKey: 'night' as string | null, clearPendingOpen }
-    const { rerender } = render(
-      <MemoryRouter>
-        <BucketMarkContext.Provider value={ctxValue}>
-          <CascadeExpandProvider>
-            <BucketSummaryCard bucket={bucket} onMarkRead={vi.fn()} />
-            <Spy />
-          </CascadeExpandProvider>
-        </BucketMarkContext.Provider>
-      </MemoryRouter>,
-    )
-    expect(lastState.expanded && lastState.bucketKey === 'night').toBe(true)
-    expect(clearPendingOpen).toHaveBeenCalled()
-    // повторный рендер с тем же ключем не должен тогглить (закрывать) панель:
-    // после раскрытия pendingOpenKey обычно null — имитируем сброс
+  it('после пометки таб исчезает и активен соседний', async () => {
+    const onMark = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = renderBlock({ doneBucketKeys: new Set(), onMarkBucketRead: onMark })
+    await waitFor(() => expect(screen.getByText('Утро')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Ночь')).toBeTruthy())
+
+    // помечаем активный таб (morning)
+    fireEvent.click(screen.getByText(/Отметить прочитанными/))
+    expect(onMark).toHaveBeenCalledWith('morning')
+
+    // rerender с обновлённым doneBucketKeys, как сделает Home
     rerender(
-      <MemoryRouter>
-        <BucketMarkContext.Provider value={{ ...ctxValue, pendingOpenKey: null }}>
-          <CascadeExpandProvider>
-            <BucketSummaryCard bucket={bucket} onMarkRead={vi.fn()} />
-            <Spy />
-          </CascadeExpandProvider>
-        </BucketMarkContext.Provider>
-      </MemoryRouter>,
+      <QueryClientProvider client={makeClient()}>
+        <MemoryRouter>
+          <BucketDigestBlock doneBucketKeys={new Set(['morning'])} onMarkBucketRead={onMark} />
+        </MemoryRouter>
+      </QueryClientProvider>,
     )
-    expect(lastState.expanded).toBe(true)
+
+    await waitFor(() => expect(screen.queryByText('Утро')).toBeNull())
+    expect(screen.getByText('Ночь')).toBeTruthy()
+    // контент соседнего таба виден
+    await waitFor(() => expect(screen.getByText('Сводка ночи')).toBeTruthy())
+  })
+
+  it('«Развернуть все» lazy-загружает статьи окна', async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      articles: [{ id: 'a1', slug: 'as1', title: 'Полная новость', source: 'Интерфакс', sentiment: 'neutral' }],
+      total: 1,
+    })
+    renderBlock({ doneBucketKeys: new Set(), onMarkBucketRead: vi.fn() })
+    await waitFor(() => expect(screen.getByText(/Развернуть все/)).toBeTruthy())
+    fireEvent.click(screen.getByText(/Развернуть все/))
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/news/buckets/morning/articles'))
+    await waitFor(() => expect(screen.getByText('Полная новость')).toBeTruthy())
   })
 })

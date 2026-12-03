@@ -14,6 +14,7 @@
  *   6. FeaturesCarousel — «Что Pulse делает вместо вас», карусель из 7 карточек (только гостям — ТЗ-57)
  *   7. DailySummary — AI-саммари по тегам пользователя
  *   8. UnreadNewsCarousel — "Это вы ещё не видели" (реальные непрочитанные)
+ *   8. BucketDigestBlock — "Пока вас не было": бакеты с табами под каруселью (ТЗ-230)
  *   9. AllNewsCarousel — вся лента по тегам
  *   9. GlobalSummary — AI-саммари всей ленты (авторизованным)
  *  10. GlobalNewsCarousel — общая лента без фильтра тегов (только авторизованным; с гостевой главной убрана)
@@ -51,6 +52,7 @@ import Tag from '@/components/Tag'
 import PulseLine from '@/components/PulseLine'
 import PremiumPromptModal from '@/components/PremiumPromptModal'
 import UnreadNewsCarousel from '@/components/UnreadNewsCarousel'
+import BucketDigestBlock from '@/components/BucketDigestBlock'
 import AllNewsCarousel from '@/components/AllNewsCarousel'
 import GlobalNewsCarousel from '@/components/GlobalNewsCarousel'
 import FactCheckHomeBlock from '@/components/FactCheckHomeBlock'
@@ -221,6 +223,35 @@ export default function Home() {
   const { open: openAuthModal } = useAuthModal()
   const { reset } = useUnreadCount()
   const queryClient = useQueryClient()
+
+  // ТЗ-230: состояние бакетов «Пока вас не было» поднято в Home — нужно и
+  // UnreadNewsCarousel («Прочитать всё»), и BucketDigestBlock (пометка таба).
+  const [doneBucketKeys, setDoneBucketKeys] = useState<Set<string>>(new Set())
+  const markBucketRead = useCallback(async (key: string) => {
+    setDoneBucketKeys((prev) => new Set(prev).add(key))
+    try {
+      await api.post(`/news/buckets/${key}/read`, {})
+      queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
+      queryClient.invalidateQueries({ queryKey: ['historyNews'] })
+      queryClient.invalidateQueries({ queryKey: ['unreadNewsCount'] })
+    } catch {
+      // откат optimistic-состояния при ошибке
+      setDoneBucketKeys((prev) => {
+        const next = new Set(prev)
+        next.delete(key)
+        return next
+      })
+      throw new Error('Не удалось отметить бакет прочитанным')
+    }
+  }, [queryClient])
+  const markAllBucketsRead = useCallback((keys: string[]) => {
+    // ТЗ-230: «Прочитать всё» помечает все бакеты, чтобы блок исчез
+    setDoneBucketKeys((prev) => {
+      const next = new Set(prev)
+      keys.forEach((k) => next.add(k))
+      return next
+    })
+  }, [])
 
   // ТЗ-134 (липкая CTA): сентинелы-обёртки вокруг первой кнопки регистрации
   // и «Индекса настроения» — границы жизни липкой плашки.
@@ -871,7 +902,10 @@ export default function Home() {
       {/* ТЗ-46: старт по hasToken, чтобы не ждать /user/tags; zero-tags гейт внутри.
           Осознанный tradeoff: при протухшем токене улетит пакет параллельных 401,
           первый вызовет clearAuth → hasToken=false → размонтирование. */}
-      {hasToken && <UnreadNewsCarousel />}
+      {hasToken && <UnreadNewsCarousel doneBucketKeys={doneBucketKeys} onMarkAllRead={markAllBucketsRead} />}
+
+      {/* ═══ ПОКА ВАС НЕ БЫЛО (бакеты под каруселью непрочитанных) ═══ */}
+      {hasToken && <BucketDigestBlock doneBucketKeys={doneBucketKeys} onMarkBucketRead={markBucketRead} />}
 
       {/* ═══ ВСЯ ЛЕНТА (все новости по тегам, хронологически) ═══ */}
       {hasToken && <AllNewsCarousel />}

@@ -14,6 +14,8 @@
  *   useCascadeChart стреляет сам (enabled: Boolean(clusterId), ничего не добавляем);
  * - при сворачивании панель удерживается (retainedClusterId) до конца transition,
  *   затем размонтируется через onContainerTransitionEnd.
+ *
+ * ТЗ-230: контентная панель бакетов выведена из эксплуатации.
  */
 
 import CascadeDetailPanel from '@/components/cascades/CascadeDetailPanel'
@@ -24,16 +26,12 @@ export default function CascadeExpandContainer() {
   // Откат/вне охвата: контейнер не монтируется (инвариант §4 ТЗ-101)
   if (!ctx || !ctx.expandEnabled) return null
 
-  // ТЗ-225: контентная панель закрывается с анимаццией — удерживаем ноду
-  // (retainedContent) до конца transition, как у кластерной ветки
-  const contentOpen = ctx.expandedContent != null
-  const contentNode = ctx.expandedContent ?? ctx.retainedContent
   const panelId = ctx.expandedClusterId ?? ctx.retainedClusterId
-  if (contentNode == null && !panelId) return null
+  if (!panelId) return null
 
   return (
     <div
-      className={contentOpen || ctx.expandedClusterId ? 'cascade-expand cascade-expand--open' : 'cascade-expand'}
+      className={ctx.expandedClusterId ? 'cascade-expand cascade-expand--open' : 'cascade-expand'}
       onTransitionEnd={(e) => {
         // grid-template-rows анимируется только на самом контейнере;
         // transition дочерних элементов (список, график) игнорируем
@@ -43,7 +41,7 @@ export default function CascadeExpandContainer() {
       }}
     >
       <div className="cascade-expand__inner">
-        {contentNode != null ? contentNode : <CascadeDetailPanel clusterId={panelId!} onClose={ctx.close} />}
+        <CascadeDetailPanel clusterId={panelId} onClose={ctx.close} />
       </div>
     </div>
   )

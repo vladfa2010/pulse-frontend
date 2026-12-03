@@ -1,8 +1,8 @@
 /**
- * PULSE — Карусель "Это вы ещё не видели" с анимацией новых карточек
+ * PULSE — Карусель "Это вы ещё не видели" с анимацией новых карточек (ТЗ-230)
  *
- * Новые карточки появляются с плавной анимацией (fade-in + slide),
- * остальные сдвигаются без резких движений.
+ * Только живые непрочитанные карточки. Бакеты "Пока вас не было" переехали
+ * в отдельный BucketDigestBlock под этой каруселью.
  */
 
 import { useCallback, useRef, useEffect, useState, useMemo } from 'react'
@@ -10,60 +10,27 @@ import { useLocation, useNavigate } from 'react-router'
 import { api } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import NewsCard from './NewsCard'
-import CascadeStackCard from './CascadeStackCard'
-import NewsCarousel from './NewsCarousel'
-import BucketSummaryCard from './BucketSummaryCard' // ТЗ-218/219
-import { createContext } from 'react' // ТЗ-225
-
-// ТЗ-225: фидбек «Отметить прочитанными» доставляется контекстом — панель бакета
-// замороженный ReactNode в состоянии CascadeExpandProvider, пропсы в неё при
-// перерендере НЕ доходят. Контекст пробивает frozen node (панель в поддереве).
-export const BucketMarkContext = createContext<{
-  marking: boolean
-  markDone: boolean
-  markAllSignal: number
-  // ТЗ-226: желаемый ключ раскрытия по deep link (провайдер разъезда ниже карусели —
-  // раскрывает карточка изнутри); null — не ждём
-  pendingOpenKey: string | null
-  clearPendingOpen: () => void
-}>({
-  marking: false,
-  markDone: false,
-  markAllSignal: 0,
-  pendingOpenKey: null,
-  clearPendingOpen: () => {},
-})
 import { CheckCircle2, CheckCheck, Loader2 } from 'lucide-react'
 import { useNewsStream } from '@/hooks/useNewsStream'
 import { useAmbientStyles } from '@/hooks/useAmbientStyles'
 import { dedupById } from '@/lib/dedup'
-import type { NewsArticle, BucketPayload } from '@/types/news'
-
-interface HistoryPage {
-  articles: NewsArticle[]
-  page: number
-  hasMore: boolean
-  /** ТЗ-218: бакеты «Пока вас не было» — только у первой страницы. */
-  buckets?: BucketPayload[]
-}
-
-// ТЗ-177: пагинация + бесконечная догрузка, как в AllNewsCarousel
-async function fetchUnreadNews({ pageParam = 1 }): Promise<HistoryPage> {
-  const data = await api.get(`/news?limit=20&page=${pageParam}`)
-  return {
-    articles: data.articles || [],
-    page: pageParam,
-    hasMore: !!data.hasMore,
-    buckets: pageParam === 1 ? (data.buckets || []) : [],
-  }
-}
+import { fetchUnreadNews, type HistoryPage } from '@/lib/unreadNews'
+import NewsCard from './NewsCard'
+import CascadeStackCard from './CascadeStackCard'
+import NewsCarousel from './NewsCarousel'
+import type { NewsArticle } from '@/types/news'
 
 async function markNewsAsRead(newsId: string): Promise<void> {
   await api.post(`/news/${newsId}/read`, {})
 }
 
-export default function UnreadNewsCarousel() {
+export default function UnreadNewsCarousel({
+  doneBucketKeys,
+  onMarkAllRead,
+}: {
+  doneBucketKeys: Set<string>
+  onMarkAllRead?: (keys: string[]) => void
+}) {
   const { portfolio, isLoading: isAuthLoading } = useAuth()
   const tagsMap = useMemo(() => new Map(portfolio.map((t: any) => [t.tag_id, t.tag_name])), [portfolio])
   const queryClient = useQueryClient()
@@ -71,8 +38,6 @@ export default function UnreadNewsCarousel() {
   const [fadingIds, setFadingIds] = useState<Set<string>>(new Set())
   const [markedIds, setMarkedIds] = useState<Set<string>>(new Set())
   const [isMarkingAll, setIsMarkingAll] = useState(false)
-  // ТЗ-218: бакеты, отмеченные прочитанными (optimistic done до refetch)
-  const [doneBucketKeys, setDoneBucketKeys] = useState<Set<string>>(new Set())
   const removalTimers = useRef<Map<string, number>>(new Map())
 
   const {
@@ -114,50 +79,9 @@ export default function UnreadNewsCarousel() {
   // Отслеживаем новые статьи для анимации появления
   const articles = useNewsStream(allArticles)
 
-  // ТЗ-218: бакеты первой страницы (корешок «Вчера» → закрытые бакеты)
+  // ТЗ-230: бакеты больше не в треке карусели, но «Прочитать всё» должен
+  // сообщить Home, что все бакеты помечены, чтобы блок под каруселью исчез.
   const buckets = useMemo(() => data?.pages[0]?.buckets || [], [data])
-
-
-  // ТЗ-225 доп.: «Прочитать всё» закрывает открытую панель (сигнал через контекст —
-  // панель сама зовёт onClose с анимаццией; у карусели нет доступа к провайдеру)
-  const [markAllSignal, setMarkAllSignal] = useState(0)
-
-  // ТЗ-226: ключ deep link /?bucket=<key> — раскрытие делает карточка изнутри провайдера
-  const [pendingOpenKey, setPendingOpenKey] = useState<string | null>(null)
-  const clearPendingOpen = useCallback(() => setPendingOpenKey(null), [])
-
-  // ТЗ-225: фидбек кнопки панели — pending / done. Доставка через BucketMarkContext
-  // (провайдер ниже, вокруг NewsCarousel): панель — frozen ReactNode, пропсы не доходят.
-  // Закрытие делает сама панель: при markDone она показывает галочку 350мс и зовёт
-  // свой onClose (замкнут на правильный CascadeExpandProvider при создании).
-  const [marking, setMarking] = useState(false)
-  const [markDone, setMarkDone] = useState(false)
-
-  const markBucketRead = useCallback((key: string) => {
-    setDoneBucketKeys(prev => new Set(prev).add(key))
-    setMarking(true)
-    api.post(`/news/buckets/${key}/read`, {})
-      .then(() => {
-        setMarking(false)
-        setMarkDone(true)
-        // сброс флага после фидбека (панель к этому моменту уже закрылась сама)
-        window.setTimeout(() => {
-          setMarkDone(false)
-          queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
-          queryClient.invalidateQueries({ queryKey: ['historyNews'] })
-          queryClient.invalidateQueries({ queryKey: ['unreadNewsCount'] })
-        }, 600)
-      })
-      .catch(() => {
-        setMarking(false)
-        // откат optimistic-состояния; панель остаётся открытой (критерий 3)
-        setDoneBucketKeys(prev => {
-          const next = new Set(prev)
-          next.delete(key)
-          return next
-        })
-      })
-  }, [queryClient])
 
   // Стабильные ambient-стили для карточек Carousel 1
   const ambientStyles = useAmbientStyles(articles)
@@ -315,51 +239,6 @@ export default function UnreadNewsCarousel() {
     markAsRead(item.id)
   }, [markAsRead])
 
-  // ТЗ-219: deep link из пуша /?bucket=<key> — раскрытие панели по ФАКТУ
-  // загрузки buckets (не маунт: на холодном переходе данных ещё нет, query
-  // нельзя чистить до фактического раскрытия). Невалидный ключ — молча чистим.
-  // Приёмник читает query РЕАКТИВНО (аудит диплинков): Android appUrlOpen ведёт in-SPA
-  // навигацию без перезагрузки — ленивый useState-инициализатор не переисполнился бы,
-  // и панель не раскрылась. Теперь любое изменение location.search (включая первый
-  // рендер с холодным стартом) перезапускает раскрытие.
-  const bucketParam = useMemo(() => {
-    try {
-      return new URLSearchParams(location.search).get('bucket')
-    } catch {
-      return null
-    }
-  }, [location.search])
-  const [bucketKeyFromQuery, setBucketKeyFromQuery] = useState<string | null>(null)
-  useEffect(() => {
-    if (bucketParam) setBucketKeyFromQuery(bucketParam)
-  }, [bucketParam])
-  useEffect(() => {
-    if (!bucketKeyFromQuery) return
-    // 🔴 регрессия аудита: пока идёт первая загрузка buckets=[] — НЕ чистим query
-    // (иначе холодный переход по пушу теряет диплинк до прихода данных)
-    if (isLoading || data === undefined) return
-    if (buckets.length === 0) {
-      // данные загружены, ключа нет в ответе (всё прочитано) — чистим молча (ТЗ-219 З4 п.2).
-      // navigate replace, не raw replaceState: роутер-location тоже обновляется,
-      // иначе location в background-модалках хранит ?bucket= → повторное раскрытие
-      navigate(window.location.pathname, { replace: true })
-      setBucketKeyFromQuery(null)
-      setPendingOpenKey(null)
-      return
-    }
-    const match = buckets.find((b: BucketPayload) => b.key === bucketKeyFromQuery)
-    // ТЗ-226: раскрытие не через expandCtx (он null здесь — провайдер ниже), а через
-    // pendingOpenKey: карточка этого ключа внутри провайдера раскроет панель сама
-    if (match) setPendingOpenKey(match.key)
-    // очистка ТОЛЬКО после фактического раскрытия (или если ключа нет в ответе)
-    navigate(window.location.pathname, { replace: true })
-    setBucketKeyFromQuery(null)
-    // панель под треком — доводим до видимой зоны (на мобайле иначе не видно)
-    requestAnimationFrame(() => {
-      document.querySelector('.cascade-expand')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    })
-  }, [bucketKeyFromQuery, buckets, markBucketRead, navigate, isLoading, data])
-
   // ─── Прочитать всё — массовая отметка через POST /news/read-all ─────
   const CASCADE_STEP = 113
   const FADE_DURATION = 1125
@@ -376,15 +255,10 @@ export default function UnreadNewsCarousel() {
     visibilityTimers.current.forEach(t => clearTimeout(t))
     visibilityTimers.current.clear()
 
-    // 2. id → readSet, все карточки → marked; ТЗ-218: и все бакеты → done
+    // 2. id → readSet, все карточки → marked; ТЗ-230: сообщаем Home, что все бакеты прочитаны
     snapshot.forEach(a => readSet.current.add(a.id))
     setMarkedIds(new Set(snapshot.map(a => a.id)))
-    setDoneBucketKeys(prev => {
-      const next = new Set(prev)
-      buckets.forEach((b: BucketPayload) => next.add(b.key))
-      return next
-    })
-    setMarkAllSignal(sig => sig + 1)
+    onMarkAllRead?.(buckets.map((b) => b.key))
 
     // 3. Запрос на бэкенд — сразу, параллельно анимации
     const request = api.post('/news/read-all', {}).catch(() => {
@@ -424,7 +298,7 @@ export default function UnreadNewsCarousel() {
 
     await request
     setIsMarkingAll(false)
-  }, [isMarkingAll, allArticles, buckets, queryClient])
+  }, [isMarkingAll, allArticles, buckets, queryClient, onMarkAllRead])
 
   // ТЗ-46/47: сохраняем сегодняшнее поведение — юзер без тегов не видит секцию.
   // Гард строго после всех хуков, иначе React #310.
@@ -442,7 +316,10 @@ export default function UnreadNewsCarousel() {
   }
 
   // ─── Empty ────────────────────────────────────────────────────────────
-  if (articles.length === 0 && buckets.length === 0) {
+  // ТЗ-230: карусель 1 — только живые карточки; бакеты переехали в блок ниже.
+  // Показываем empty state, если нет живых карточек И нет активных бакетов.
+  const hasActiveBuckets = buckets.some((b) => !doneBucketKeys.has(b.key))
+  if (articles.length === 0 && !hasActiveBuckets) {
     return (
       <div className="max-w-[1200px] mx-auto px-6 py-5">
         <div className="flex items-center gap-2 mb-2">
@@ -452,12 +329,10 @@ export default function UnreadNewsCarousel() {
       </div>
     )
   }
+  if (articles.length === 0) return null
 
   // ─── Cards с анимацией появления ─────────────────────────────────────
   return (
-    // ТЗ-227 З1: провайдер накрывает САМ NewsCarousel — панель рендерится
-    // контейнером ВНЕ children, поэтому точка в children (трек) не достаёт до неё
-    <BucketMarkContext.Provider value={{ marking, markDone, markAllSignal, pendingOpenKey, clearPendingOpen }}>
     <NewsCarousel
       title="Это вы ещё не видели"
       accentColor="#6B7280"
@@ -485,20 +360,6 @@ export default function UnreadNewsCarousel() {
         </button>
       }
     >
-      {/* ТЗ-218: корешок «Вчера» (113px) → карточки закрытых бакетов → живые карточки */}
-      {buckets
-        .map((b) => (
-          <BucketSummaryCard
-            key={`bucket-${b.key}`}
-            bucket={b}
-            done={doneBucketKeys.has(b.key)}
-            onMarkRead={markBucketRead}
-            onOpenArticle={({ id, slug }) => {
-              if (slug) navigate(`/news/${slug}`, { state: { background: location } })
-              markAsRead(id)
-            }}
-          />
-        ))}
       {articles.map((item, i) => {
         const isFading = fadingIds.has(item.id)
         const isMarked = markedIds.has(item.id)
@@ -573,6 +434,5 @@ export default function UnreadNewsCarousel() {
         </div>
       )}
     </NewsCarousel>
-    </BucketMarkContext.Provider>
   )
 }
