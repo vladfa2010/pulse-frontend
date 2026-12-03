@@ -141,7 +141,7 @@ export default function BucketDigestBlock({ doneBucketKeys, onMarkBucketRead }: 
   if (sorted.length === 0) return null
 
   return (
-    <div ref={blockRef} className="max-w-[1280px] mx-auto px-4 sm:px-6">
+    <div ref={blockRef} className="max-w-[1200px] mx-auto px-6">
       <div
         className="flex gap-3 overflow-x-auto pb-3 scrollbar-thin"
         style={{ scrollbarWidth: 'thin' }}
