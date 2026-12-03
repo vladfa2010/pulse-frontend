@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Download } from 'lucide-react'
 import ImportMdModal from './ImportMdModal'
 import LessonForm from './LessonForm'
-import { exportCourseMd, fetchLessons, reorderLessons, updateLesson } from './api'
+import { exportCourseMd, fetchCourse, fetchLessons, reorderLessons, updateLesson } from './api'
 import { Btn, C, IconBtn, OpenPill } from './ui'
 import type { CourseCard, Lesson } from './types'
 import { KIND_LABEL } from './types'
@@ -370,8 +370,16 @@ export default function LessonList({
         courseId={course.id}
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        onSaved={() => {
-          void reloadLessons()
+        onSaved={async () => {
+          try {
+            const [lessons, card] = await Promise.all([
+              fetchLessons(course.id),
+              fetchCourse(course.id),
+            ])
+            onUpdated({ ...course, ...card, lessons })
+          } catch (err: any) {
+            toast(err?.message || 'Не удалось обновить курс после импорта', 'error')
+          }
         }}
         toast={toast}
       />

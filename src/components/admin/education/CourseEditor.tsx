@@ -359,6 +359,24 @@ function MainPane({
   const [cats, setCats] = useState<Category[]>([])
   const [plans, setPlans] = useState<Plan[]>([])
 
+  // ТЗ-248: при получении свежей карточки курса (импорт MD и т.п.) синхронизируем
+  // поля формы, иначе стейл-значения перезапишут обновлённые данные при сохранении.
+  useEffect(() => {
+    setTitle(course.title)
+    setDescription(course.description || '')
+    setPrice(String(course.price))
+    setAuthor(course.author || 'Редакция PULSE')
+    setBadges(course.badges)
+    setSize(course.size)
+    setVisibility(course.visibility)
+    setCategoryId(course.category_id || '')
+    setType(course.type)
+    setSource(course.source)
+    setRelevantUntil(toLocalInput(course.relevant_until))
+    setTariffIds(course.tariff_ids)
+    setUnlockMode(course.subscription_unlock_mode)
+  }, [course])
+
   useEffect(() => {
     let cancelled = false
     fetchCategories().then(c => { if (!cancelled) setCats(c) }).catch(() => {})
