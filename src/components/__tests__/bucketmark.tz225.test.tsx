@@ -96,15 +96,17 @@ afterEach(() => {
   cleanup()
 })
 
-describe('BucketDigestBlock (ТЗ-230)', () => {
-  it('рендерит табы по хронологии и активен свежайший', async () => {
+describe('BucketDigestBlock (ТЗ-230 / ТЗ-231)', () => {
+  it('рендерит табы, но по умолчанию контент не раскрыт', async () => {
     renderBlock({ doneBucketKeys: new Set(), onMarkBucketRead: vi.fn() })
     await waitFor(() => expect(screen.getByText('Ночь')).toBeTruthy())
     expect(screen.getByText('Утро')).toBeTruthy()
-    // активный таб — свежайший по range_end: Ночь (03:00 UTC) vs Утро (12:00 UTC) → Утро свежее
-    // wait, night range_end is 03:00, morning is 12:00 → morning is fresher
-    // so active should be morning. Let's assert active content visible.
-    expect(screen.getByText('Сводка утра')).toBeTruthy()
+    expect(screen.queryByText('Сводка утра')).toBeNull()
+    expect(screen.queryByText('Сводка ночи')).toBeNull()
+
+    // клик по табу открывает контент
+    fireEvent.click(screen.getByText('Утро'))
+    await waitFor(() => expect(screen.getByText('Сводка утра')).toBeTruthy())
   })
 
   it('клик по табу переключает контент', async () => {
@@ -112,11 +114,14 @@ describe('BucketDigestBlock (ТЗ-230)', () => {
     await waitFor(() => expect(screen.getByText('Ночь')).toBeTruthy())
     fireEvent.click(screen.getByText('Ночь'))
     await waitFor(() => expect(screen.getByText('Сводка ночи')).toBeTruthy())
+    expect(screen.queryByText('Сводка утра')).toBeNull()
   })
 
   it('«Отметить прочитанными» вызывает onMarkBucketRead и показывает спиннер', async () => {
     const onMark = vi.fn().mockResolvedValue(undefined)
     renderBlock({ doneBucketKeys: new Set(), onMarkBucketRead: onMark })
+    await waitFor(() => expect(screen.getByText('Утро')).toBeTruthy())
+    fireEvent.click(screen.getByText('Утро'))
     await waitFor(() => expect(screen.getByText(/Отметить прочитанными/)).toBeTruthy())
     fireEvent.click(screen.getByText(/Отметить прочитанными/))
     expect(onMark).toHaveBeenCalledWith('morning')
@@ -125,13 +130,15 @@ describe('BucketDigestBlock (ТЗ-230)', () => {
     expect(btn.disabled).toBe(true)
   })
 
-  it('после пометки таб исчезает и активен соседний', async () => {
+  it('после пометки таб исчезает, контент закрывается', async () => {
     const onMark = vi.fn().mockResolvedValue(undefined)
     const { rerender } = renderBlock({ doneBucketKeys: new Set(), onMarkBucketRead: onMark })
     await waitFor(() => expect(screen.getByText('Утро')).toBeTruthy())
     await waitFor(() => expect(screen.getByText('Ночь')).toBeTruthy())
 
-    // помечаем активный таб (morning)
+    // открываем утро и помечаем прочитанным
+    fireEvent.click(screen.getByText('Утро'))
+    await waitFor(() => expect(screen.getByText('Сводка утра')).toBeTruthy())
     fireEvent.click(screen.getByText(/Отметить прочитанными/))
     expect(onMark).toHaveBeenCalledWith('morning')
 
@@ -146,8 +153,8 @@ describe('BucketDigestBlock (ТЗ-230)', () => {
 
     await waitFor(() => expect(screen.queryByText('Утро')).toBeNull())
     expect(screen.getByText('Ночь')).toBeTruthy()
-    // контент соседнего таба виден
-    await waitFor(() => expect(screen.getByText('Сводка ночи')).toBeTruthy())
+    // контент закрылся
+    await waitFor(() => expect(screen.queryByText('Сводка ночи')).toBeNull())
   })
 
   it('«Развернуть все» lazy-загружает статьи окна', async () => {
@@ -156,6 +163,8 @@ describe('BucketDigestBlock (ТЗ-230)', () => {
       total: 1,
     })
     renderBlock({ doneBucketKeys: new Set(), onMarkBucketRead: vi.fn() })
+    await waitFor(() => expect(screen.getByText('Утро')).toBeTruthy())
+    fireEvent.click(screen.getByText('Утро'))
     await waitFor(() => expect(screen.getByText(/Развернуть все/)).toBeTruthy())
     fireEvent.click(screen.getByText(/Развернуть все/))
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('/news/buckets/morning/articles'))

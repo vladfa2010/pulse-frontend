@@ -46,13 +46,6 @@ function sortBuckets(buckets: BucketPayload[]): BucketPayload[] {
   return [...buckets].sort((a, b) => PERIOD_ORDER.indexOf(a.key) - PERIOD_ORDER.indexOf(b.key))
 }
 
-function freshestKey(buckets: BucketPayload[]): string | null {
-  if (buckets.length === 0) return null
-  return buckets.reduce((max, b) =>
-    new Date(b.range_end).getTime() > new Date(max.range_end).getTime() ? b : max,
-  ).key
-}
-
 function fmtTime(iso: string): string {
   const d = new Date(iso)
   return d.toLocaleString('ru-RU', {
@@ -101,19 +94,24 @@ export default function BucketDigestBlock({ doneBucketKeys, onMarkBucketRead }: 
 
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const activeBucket = useMemo(
-    () => buckets.find((b) => b.key === activeKey) || sorted[0] || null,
-    [buckets, sorted, activeKey],
+    () => buckets.find((b) => b.key === activeKey) || null,
+    [buckets, activeKey],
   )
 
-  // Инициализация и автопереключение при исчезновении активного таба
+  // Если активный таб исчез (например, пометили прочитанным), закрываем контент
   useEffect(() => {
     if (sorted.length === 0) {
       setActiveKey(null)
       return
     }
-    if (activeKey && buckets.some((b) => b.key === activeKey)) return
-    setActiveKey(freshestKey(sorted))
+    if (activeKey && !buckets.some((b) => b.key === activeKey)) {
+      setActiveKey(null)
+    }
   }, [sorted, buckets, activeKey])
+
+  const toggleTab = useCallback((key: string) => {
+    setActiveKey((prev) => (prev === key ? null : key))
+  }, [])
 
   // Deep link /?bucket=<key>
   const bucketParam = useMemo(() => {
@@ -153,7 +151,7 @@ export default function BucketDigestBlock({ doneBucketKeys, onMarkBucketRead }: 
             key={bucket.key}
             bucket={bucket}
             active={activeKey === bucket.key}
-            onClick={() => setActiveKey(bucket.key)}
+            onClick={() => toggleTab(bucket.key)}
           />
         ))}
       </div>
