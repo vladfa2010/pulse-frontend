@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/admin/Hint'
 import EventsPreviewPanel from './EventsPreviewPanel'
 import LessonList from './LessonList'
@@ -361,20 +361,26 @@ function MainPane({
 
   // ТЗ-248: при получении свежей карточки курса (импорт MD и т.п.) синхронизируем
   // поля формы, иначе стейл-значения перезапишут обновлённые данные при сохранении.
+  // Синхронизируем только изменившиеся поля, чтобы пересчёт уроков/тестов
+  // не сбрасывал несохранённые правки пользователя на вкладке «Основное».
+  const prevCourseRef = useRef(course)
   useEffect(() => {
-    setTitle(course.title)
-    setDescription(course.description || '')
-    setPrice(String(course.price))
-    setAuthor(course.author || 'Редакция PULSE')
-    setBadges(course.badges)
-    setSize(course.size)
-    setVisibility(course.visibility)
-    setCategoryId(course.category_id || '')
-    setType(course.type)
-    setSource(course.source)
-    setRelevantUntil(toLocalInput(course.relevant_until))
-    setTariffIds(course.tariff_ids)
-    setUnlockMode(course.subscription_unlock_mode)
+    const prev = prevCourseRef.current
+    const fullSync = course.id !== prev.id
+    if (fullSync || course.title !== prev.title) setTitle(course.title)
+    if (fullSync || course.description !== prev.description) setDescription(course.description || '')
+    if (fullSync || course.price !== prev.price) setPrice(String(course.price))
+    if (fullSync || course.author !== prev.author) setAuthor(course.author || 'Редакция PULSE')
+    if (fullSync || JSON.stringify(course.badges) !== JSON.stringify(prev.badges)) setBadges(course.badges)
+    if (fullSync || course.size !== prev.size) setSize(course.size)
+    if (fullSync || course.visibility !== prev.visibility) setVisibility(course.visibility)
+    if (fullSync || course.category_id !== prev.category_id) setCategoryId(course.category_id || '')
+    if (fullSync || course.type !== prev.type) setType(course.type)
+    if (fullSync || JSON.stringify(course.source) !== JSON.stringify(prev.source)) setSource(course.source)
+    if (fullSync || course.relevant_until !== prev.relevant_until) setRelevantUntil(toLocalInput(course.relevant_until))
+    if (fullSync || JSON.stringify(course.tariff_ids) !== JSON.stringify(prev.tariff_ids)) setTariffIds(course.tariff_ids)
+    if (fullSync || course.subscription_unlock_mode !== prev.subscription_unlock_mode) setUnlockMode(course.subscription_unlock_mode)
+    prevCourseRef.current = course
   }, [course])
 
   useEffect(() => {
