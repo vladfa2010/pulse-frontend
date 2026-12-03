@@ -222,7 +222,7 @@ function TabButton({
         >
           {label}
         </div>
-        <div className="text-muted" style={{ fontSize: 11, lineHeight: 1.3 }}>
+        <div className="text-text-muted" style={{ fontSize: 11, lineHeight: 1.3 }}>
           архив
         </div>
       </button>
@@ -249,7 +249,7 @@ function TabButton({
         >
           {label}
         </div>
-        <div className="text-muted truncate" style={{ fontSize: 11, lineHeight: 1.3 }}>
+        <div className="text-text-muted truncate" style={{ fontSize: 11, lineHeight: 1.3 }}>
           {bucket.count} новостей
         </div>
       </div>
@@ -483,7 +483,7 @@ function BucketContent({
           <div className="font-semibold" style={{ fontSize: 18, letterSpacing: '.03em', color: '#FFFFFF' }}>
             {label}
           </div>
-          <div className="text-muted" style={{ fontSize: 12 }}>
+          <div className="text-text-muted" style={{ fontSize: 12 }}>
             {bucket.range_start
               ? fmtRange(bucket.range_start, bucket.range_end)
               : `до ${fmtTime(bucket.range_end)} · ${bucket.count} новостей`}
@@ -500,12 +500,12 @@ function BucketContent({
 
       {/* Саммари */}
       {bucket.summary && (
-        <p className="text-secondary" style={{ fontSize: 13, lineHeight: 1.6, maxWidth: '95ch', whiteSpace: 'pre-line' }}>
+        <p className="text-text-secondary" style={{ fontSize: 13, lineHeight: 1.6, maxWidth: '95ch', whiteSpace: 'pre-line' }}>
           {bucket.summary}
         </p>
       )}
       {!bucket.summary && bucket.top_news.length > 0 && (
-        <p className="text-muted" style={{ fontSize: 13 }}>
+        <p className="text-text-muted" style={{ fontSize: 13 }}>
           Саммари готовится — пока главное из окна:
         </p>
       )}
@@ -530,12 +530,12 @@ function BucketContent({
             ))}
           </ul>
           {allTotal != null && allTotal > allArticles.length && (
-            <div className="text-muted mt-2" style={{ fontSize: 11 }}>
+            <div className="text-text-muted mt-2" style={{ fontSize: 11 }}>
               Показано {allArticles.length} из {allTotal}
             </div>
           )}
           {allError && (
-            <div className="text-muted mt-2" style={{ fontSize: 11, color: '#EF4444' }}>
+            <div className="text-text-muted mt-2" style={{ fontSize: 11, color: '#EF4444' }}>
               Не удалось загрузить список — сверните и разверните снова
             </div>
           )}
@@ -569,7 +569,7 @@ function BucketContent({
           {markDone && <Check size={13} />}
           Отметить прочитанными
         </button>
-        <span className="text-muted" style={{ fontSize: 11 }}>
+        <span className="text-text-muted" style={{ fontSize: 11 }}>
           Новости бакета уйдут из непрочитанного, саммари останется доступным
         </span>
       </div>
