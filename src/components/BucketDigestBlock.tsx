@@ -1,6 +1,6 @@
 /**
  * =============================================================================
- * PULSE — Блок «Пока вас не было» под каруселью непрочитанных (ТЗ-230)
+ * PULSE — Блок «Пока вас не было» под каруселью непрочитанных (ТЗ-230 / ТЗ-231)
  * =============================================================================
  *
  * Отдельный блок с корешком «Вчера» и табами окон (Утро/День/Вечер/Ночь).
@@ -8,25 +8,38 @@
  * Источник данных — тот же кэш ['unreadNews'], что у UnreadNewsCarousel.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { Moon, Sunrise, Sun, Sunset, Archive, Flame, ChevronDown, ChevronUp, Check, Loader2 } from 'lucide-react'
+import { Archive, Check, ChevronDown, ChevronUp, Flame, Loader2, Moon, Sun, Sunrise, Sunset } from 'lucide-react'
 import { api } from '@/lib/api'
 import { fetchUnreadNews } from '@/lib/unreadNews'
 import type { BucketPayload, BucketTopNews } from '@/types/news'
 
 const PERIOD_ORDER = ['older', 'morning', 'day', 'evening', 'night']
 
-const PERIOD_META: Record<
-  string,
-  { icon: typeof Moon; label: string; bg: string; border: string; color: string }
-> = {
-  night: { icon: Moon, label: 'Ночь', bg: 'rgba(107,114,128,.1)', border: 'rgba(107,114,128,.2)', color: '#6B7280' },
-  morning: { icon: Sunrise, label: 'Утро', bg: 'rgba(245,158,11,.1)', border: 'rgba(245,158,11,.2)', color: '#F59E0B' },
-  day: { icon: Sun, label: 'День', bg: 'rgba(0,212,255,.08)', border: 'rgba(0,212,255,.2)', color: '#00D4FF' },
-  evening: { icon: Sunset, label: 'Вечер', bg: 'rgba(167,139,250,.1)', border: 'rgba(167,139,250,.2)', color: '#A78BFA' },
-  older: { icon: Archive, label: 'Вчера', bg: 'rgba(255,255,255,.04)', border: 'rgba(255,255,255,.08)', color: '#9CA3AF' },
+const PERIOD_LABEL: Record<string, string> = {
+  night: 'Ночь',
+  morning: 'Утро',
+  day: 'День',
+  evening: 'Вечер',
+  older: 'Вчера',
+}
+
+const PERIOD_ICON: Record<string, typeof Moon> = {
+  night: Moon,
+  morning: Sunrise,
+  day: Sun,
+  evening: Sunset,
+  older: Archive,
+}
+
+const PERIOD_GRADIENT: Record<string, { from: string; to: string }> = {
+  night: { from: '#C4B5FD', to: '#7C3AED' },
+  morning: { from: '#FCD34D', to: '#F59E0B' },
+  day: { from: '#7DD3FC', to: '#0EA5E9' },
+  evening: { from: '#F9A8D4', to: '#EC4899' },
+  older: { from: '#9CA3AF', to: '#4B5563' },
 }
 
 function sortBuckets(buckets: BucketPayload[]): BucketPayload[] {
@@ -151,6 +164,31 @@ export default function BucketDigestBlock({ doneBucketKeys, onMarkBucketRead }: 
   )
 }
 
+function PeriodIcon({ period, size = 24 }: { period: string; size?: number }) {
+  const rawId = useId()
+  const gradId = useMemo(() => `${rawId.replace(/:/g, '_')}-${period}-grad`, [rawId, period])
+  const Icon = PERIOD_ICON[period] || PERIOD_ICON.day
+  const grad = PERIOD_GRADIENT[period] || PERIOD_GRADIENT.day
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      style={{ filter: 'drop-shadow(0 0 6px rgba(255,255,255,.15))' }}
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={grad.from} />
+          <stop offset="100%" stopColor={grad.to} />
+        </linearGradient>
+      </defs>
+      <Icon size={size} stroke={`url(#${gradId})`} strokeWidth={1.8} />
+    </svg>
+  )
+}
+
 function TabButton({
   bucket,
   active,
@@ -160,47 +198,189 @@ function TabButton({
   active: boolean
   onClick: () => void
 }) {
-  const meta = PERIOD_META[bucket.key] || PERIOD_META.day
-  const Icon = meta.icon
-  const narrow = bucket.key === 'older'
+  const label = PERIOD_LABEL[bucket.key] || PERIOD_LABEL.day
+  const isOlder = bucket.key === 'older'
+
+  if (isOlder) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="liquid-glass flex-shrink-0 flex flex-col items-center justify-center text-center transition-all"
+        style={{
+          width: 113,
+          minWidth: 113,
+          minHeight: 64,
+          borderRadius: 12,
+          padding: '10px 8px',
+          outline: active ? '1.5px solid rgba(0,212,255,.5)' : 'none',
+        }}
+      >
+        <div
+          className="font-semibold"
+          style={{ fontSize: 14, letterSpacing: '.03em', color: '#FFFFFF', lineHeight: 1.2 }}
+        >
+          {label}
+        </div>
+        <div className="text-muted" style={{ fontSize: 11, lineHeight: 1.3 }}>
+          архив
+        </div>
+      </button>
+    )
+  }
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`liquid-glass flex-shrink-0 flex items-center gap-2.5 text-left transition-all ${active ? 'ring-[1.5px] ring-[rgba(0,212,255,.5)]' : 'hover:brightness-110'}`}
+      className="liquid-glass flex-shrink-0 flex items-center gap-3 text-left transition-all hover:brightness-110"
       style={{
-        width: narrow ? 113 : 'auto',
-        minWidth: narrow ? 113 : 140,
+        minWidth: 140,
         borderRadius: 12,
         padding: '12px 14px',
-        background: meta.bg,
-        border: `1px solid ${meta.border}`,
+        outline: active ? '1.5px solid rgba(0,212,255,.5)' : 'none',
       }}
     >
-      <span
-        className="flex items-center justify-center"
-        style={{
-          width: 32,
-          height: 32,
-          borderRadius: 9,
-          background: active ? 'rgba(0,212,255,.12)' : 'rgba(255,255,255,.04)',
-          border: `1px solid ${active ? 'rgba(0,212,255,.25)' : meta.border}`,
-          flexShrink: 0,
-        }}
-      >
-        <Icon size={16} style={{ color: active ? '#00D4FF' : meta.color }} />
-      </span>
+      <PeriodIcon period={bucket.key} size={24} />
       <div className="min-w-0">
         <div
           className="font-semibold truncate"
           style={{ fontSize: 14, letterSpacing: '.03em', color: '#FFFFFF', lineHeight: 1.2 }}
         >
-          {meta.label}
+          {label}
         </div>
         <div className="text-muted truncate" style={{ fontSize: 11, lineHeight: 1.3 }}>
           {bucket.count} новостей
         </div>
+      </div>
+    </button>
+  )
+}
+
+const SENTIMENT_STYLES: Record<
+  string,
+  {
+    color: string
+    bg: string
+    border: string
+    borderHover: string
+  }
+> = {
+  positive: {
+    color: '#34D399',
+    bg: 'linear-gradient(180deg, rgba(52,211,153,.06) 0%, rgba(52,211,153,.02) 100%)',
+    border: 'rgba(52,211,153,.15)',
+    borderHover: 'rgba(52,211,153,.35)',
+  },
+  negative: {
+    color: '#EF4444',
+    bg: 'linear-gradient(180deg, rgba(239,68,68,.06) 0%, rgba(239,68,68,.02) 100%)',
+    border: 'rgba(239,68,68,.15)',
+    borderHover: 'rgba(239,68,68,.35)',
+  },
+  neutral: {
+    color: '#9CA3AF',
+    bg: 'linear-gradient(180deg, rgba(255,255,255,.03) 0%, rgba(255,255,255,.01) 100%)',
+    border: 'rgba(255,255,255,.08)',
+    borderHover: 'rgba(255,255,255,.20)',
+  },
+}
+
+function NewsRow({
+  n,
+  onClick,
+}: {
+  n: BucketTopNews
+  onClick: () => void
+}) {
+  const sentiment = n.sentiment === 'positive' || n.sentiment === 'negative' ? n.sentiment : 'neutral'
+  const s = SENTIMENT_STYLES[sentiment]
+  const [hover, setHover] = useState(false)
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full text-left transition-colors"
+      style={{
+        position: 'relative',
+        borderRadius: 12,
+        padding: '12px 14px',
+        background: s.bg,
+        border: `1px solid ${hover ? s.borderHover : s.border}`,
+      }}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+    >
+      {/* top highlight */}
+      <span
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 16,
+          right: 16,
+          height: 1,
+          opacity: 0.6,
+          background: `linear-gradient(90deg, transparent, ${s.color}, transparent)`,
+          borderRadius: 9999,
+        }}
+      />
+      {/* bottom glow */}
+      {sentiment !== 'neutral' && (
+        <span
+          style={{
+            position: 'absolute',
+            bottom: 0,
+            left: 8,
+            right: 8,
+            height: 2,
+            borderRadius: 9999,
+            opacity: hover ? 0.7 : 0.4,
+            background: `linear-gradient(90deg, transparent, ${s.color}, transparent)`,
+            transition: 'opacity 150ms',
+          }}
+        />
+      )}
+
+      <div className="flex items-center gap-2">
+        <span
+          className="flex-1 text-sm line-clamp-2"
+          style={{ color: sentiment === 'neutral' ? '#E5E7EB' : s.color }}
+        >
+          {n.title}
+        </span>
+        {n.source && (
+          <span
+            className="whitespace-nowrap"
+            style={{
+              fontSize: 10,
+              fontWeight: 700,
+              color: '#00D4FF',
+              background: 'rgba(0,212,255,.1)',
+              border: '1px solid rgba(0,212,255,.3)',
+              borderRadius: 9999,
+              padding: '2px 7px',
+            }}
+          >
+            {n.source}
+          </span>
+        )}
+        {n.cascade && (
+          <span
+            className="whitespace-nowrap"
+            style={{
+              fontSize: 10,
+              fontWeight: 700,
+              color: '#A78BFA',
+              background: 'rgba(167,139,250,.12)',
+              border: '1px solid rgba(167,139,250,.4)',
+              borderRadius: 9999,
+              padding: '2px 7px',
+            }}
+          >
+            Каскад ×{n.source_count ?? 1}
+          </span>
+        )}
       </div>
     </button>
   )
@@ -284,7 +464,7 @@ function BucketContent({
   )
 
   const topNews = useMemo(() => sortTopNews(bucket.top_news), [bucket.top_news])
-  const meta = PERIOD_META[bucket.key] || PERIOD_META.day
+  const label = PERIOD_LABEL[bucket.key] || PERIOD_LABEL.day
 
   return (
     <div
@@ -292,15 +472,16 @@ function BucketContent({
       style={{
         borderRadius: 16,
         padding: '20px 22px',
-        background: 'rgba(255,255,255,.02)',
-        border: '1px solid rgba(255,255,255,.08)',
       }}
     >
       {/* Шапка */}
-      <div className="flex items-start justify-between gap-4 mb-3">
-        <div>
-          <div className="font-semibold" style={{ fontSize: 22, letterSpacing: '.05em' }}>
-            {meta.label}
+      <div className="flex items-start gap-3 mb-3">
+        <div className="flex-shrink-0 pt-0.5">
+          <PeriodIcon period={bucket.key} size={30} />
+        </div>
+        <div className="min-w-0">
+          <div className="font-semibold" style={{ fontSize: 18, letterSpacing: '.03em', color: '#FFFFFF' }}>
+            {label}
           </div>
           <div className="text-muted" style={{ fontSize: 12 }}>
             {bucket.range_start
@@ -333,30 +514,7 @@ function BucketContent({
       <ul className="flex flex-col gap-2 m-0 p-0 list-none mt-3">
         {topNews.map((n) => (
           <li key={n.id}>
-            <button
-              type="button"
-              onClick={() => openArticle(n)}
-              className="w-full flex items-center gap-2 text-left transition-colors"
-              style={{ padding: '9px 12px', borderRadius: 9, background: 'rgba(255,255,255,.02)', border: '1px solid transparent' }}
-              onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'rgba(0,212,255,.3)')}
-              onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'transparent')}
-            >
-              <span className="flex-1 text-sm" style={{ color: '#E5E7EB' }}>{n.title}</span>
-              {n.source && <span className="text-muted whitespace-nowrap" style={{ fontSize: 11 }}>{n.source}</span>}
-              {n.cascade && (
-                <span className="whitespace-nowrap font-semibold" style={{ fontSize: 11, color: '#F59E0B' }}>
-                  ×{n.source_count ?? 1}
-                </span>
-              )}
-              <span
-                style={{
-                  fontSize: 11,
-                  color: n.sentiment === 'positive' ? '#34D399' : n.sentiment === 'negative' ? '#EF4444' : '#6B7280',
-                }}
-              >
-                {n.sentiment === 'positive' ? '▲' : n.sentiment === 'negative' ? '▼' : '•'}
-              </span>
-            </button>
+            <NewsRow n={n} onClick={() => openArticle(n)} />
           </li>
         ))}
       </ul>
@@ -367,30 +525,7 @@ function BucketContent({
           <ul className="flex flex-col gap-2 m-0 p-0 list-none">
             {allArticles.map((n) => (
               <li key={n.id}>
-                <button
-                  type="button"
-                  onClick={() => openArticle(n)}
-                  className="w-full flex items-center gap-2 text-left transition-colors"
-                  style={{ padding: '9px 12px', borderRadius: 9, background: 'rgba(255,255,255,.02)', border: '1px solid transparent' }}
-                  onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'rgba(0,212,255,.3)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'transparent')}
-                >
-                  <span className="flex-1 text-sm" style={{ color: '#E5E7EB' }}>{n.title}</span>
-                  {n.source && <span className="text-muted whitespace-nowrap" style={{ fontSize: 11 }}>{n.source}</span>}
-                  {n.cascade && (
-                    <span className="whitespace-nowrap font-semibold" style={{ fontSize: 11, color: '#F59E0B' }}>
-                      ×{n.source_count ?? 1}
-                    </span>
-                  )}
-                  <span
-                    style={{
-                      fontSize: 11,
-                      color: n.sentiment === 'positive' ? '#34D399' : n.sentiment === 'negative' ? '#EF4444' : '#6B7280',
-                    }}
-                  >
-                    {n.sentiment === 'positive' ? '▲' : n.sentiment === 'negative' ? '▼' : '•'}
-                  </span>
-                </button>
+                <NewsRow n={n} onClick={() => openArticle(n)} />
               </li>
             ))}
           </ul>
@@ -432,7 +567,7 @@ function BucketContent({
         >
           {marking && <Loader2 size={13} className="animate-spin" />}
           {markDone && <Check size={13} />}
-          Отметить прочитанными ({bucket.count})
+          Отметить прочитанными
         </button>
         <span className="text-muted" style={{ fontSize: 11 }}>
           Новости бакета уйдут из непрочитанного, саммари останется доступным
