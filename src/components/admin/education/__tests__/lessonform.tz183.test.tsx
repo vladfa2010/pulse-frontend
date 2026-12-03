@@ -37,6 +37,16 @@ const lesson = {
   is_free_preview: false, unlock_after_days: 0, buttons: [], test: null,
 } as unknown as Lesson
 
+const lessonWithTest = {
+  ...lesson,
+  test: {
+    id: 't1',
+    pass_score: 70,
+    is_blocking: false,
+    questions: [{ q: 'Вопрос из БД', options: ['А', 'Б'], correct: 0 }],
+  },
+} as unknown as Lesson
+
 const course = {
   id: 1, title: 'Курс', subscription_unlock_mode: 'all', lessons: [lesson],
 } as unknown as CourseCard
@@ -198,5 +208,38 @@ describe('ТЗ-183: dirty-guard несохранённых изменений', 
       addSpy.mockRestore()
       removeSpy.mockRestore()
     }
+  })
+})
+
+describe('ТЗ-249: удаление теста', () => {
+  it('«Удалить тест» закрывает TestEditor, выключает переключатель, поднимает onTestDeleted', async () => {
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
+    deleteTestMock.mockResolvedValue({ ok: true })
+    const { onTestDeleted } = setup(lessonWithTest)
+
+    // TestEditor смонтирован с данными из БД
+    expect(screen.getByDisplayValue('Вопрос из БД')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Удалить тест'))
+    await waitFor(() => expect(deleteTestMock).toHaveBeenCalledTimes(1))
+    expect(deleteTestMock).toHaveBeenCalledWith('l1')
+    expect(onTestDeleted).toHaveBeenCalledWith('l1')
+
+    // TestEditor размонтирован — вопросов больше нет
+    await waitFor(() => expect(screen.queryByDisplayValue('Вопрос из БД')).toBeNull())
+    expect(screen.queryByPlaceholderText('Текст вопроса')).toBeNull()
+    expect(screen.queryByText('Сохранить тест')).toBeNull()
+  })
+
+  it('отмена в confirm не трогает тест', async () => {
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(false))
+    const { onTestDeleted } = setup(lessonWithTest)
+
+    expect(screen.getByDisplayValue('Вопрос из БД')).toBeTruthy()
+    fireEvent.click(screen.getByText('Удалить тест'))
+
+    expect(deleteTestMock).not.toHaveBeenCalled()
+    expect(onTestDeleted).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue('Вопрос из БД')).toBeTruthy()
   })
 })

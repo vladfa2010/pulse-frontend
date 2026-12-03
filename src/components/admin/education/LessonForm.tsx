@@ -707,6 +707,10 @@ export default function LessonForm({
               toast('Тест удалён', 'success')
               // ТЗ-183 (Задача 1): точечно снимаем маркер теста, форма остаётся.
               onTestDeleted?.(lesson.id)
+              // ТЗ-249: закрываем редактор теста и сбрасываем грязность,
+              // иначе UI не закроется и удалённый тест воскреснет при сохранении.
+              setShowTest(false)
+              setTestDirty(false)
             } catch (err: any) {
               toast(err?.message || 'Не удалось удалить тест', 'error')
             } finally {
