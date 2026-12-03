@@ -666,6 +666,14 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
     onUpdate: ({ editor }) => onChange(outHtml(editor.getHTML())),
     editorProps: {
       attributes: { 'aria-label': 'Текст урока' },
+      handleClick: (_view, _pos, event) => {
+        const mouseEvent = event as MouseEvent
+        if (!mouseEvent.ctrlKey && !mouseEvent.metaKey) return false
+        const anchor = (mouseEvent.target as HTMLElement).closest('a[href]')
+        if (!anchor) return false
+        window.open(anchor.getAttribute('href') || '', '_blank', 'noopener')
+        return true
+      },
       handleDrop: (_view, event) => {
         const file = event.dataTransfer?.files?.[0]
         if (!file || !file.type.startsWith('image/')) return false
