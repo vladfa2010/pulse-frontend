@@ -613,12 +613,32 @@ function scanStripped(src: string): { tag: string; line: number }[] {
   return out.slice(0, 6)
 }
 
+// ─── ТЗ-247: обработчик Ctrl/Cmd+Click по ссылке (вынесен для тестов) ─────────
+
+export function handleLinkClick(event: MouseEvent): boolean {
+  if (!event.ctrlKey && !event.metaKey) return false
+  // target может быть Text-нодой внутри <a> — у неё нет closest().
+  // composedPath() находит anchor независимо от того, по какому потомку кликнули.
+  const anchor = event.composedPath().find(
+    (el): el is HTMLAnchorElement =>
+      el instanceof HTMLElement && el.tagName === 'A' && el.hasAttribute('href'),
+  )
+  if (!anchor?.href) return false
+  // Дополнительная защита: открываем только https (admin self-XSS через parseHTML
+  // возможен, но серверный sanitize — основная граница; здесь — UX-гигиена).
+  if (!/^https:\/\//i.test(anchor.href)) return false
+  window.open(anchor.href, '_blank', 'noopener,noreferrer')
+  return true
+}
+
 // ─── Компонент ───────────────────────────────────────────────────────────────
 
-export default function RichTextField({ value, onChange, minHeight = 220 }: {
+export default function RichTextField({ value, onChange, minHeight = 220, onEditorReady }: {
   value: string
   onChange: (html: string) => void
   minHeight?: number
+  /** Тестовый хук: получить инстанс TipTap для установки selection/команд. */
+  onEditorReady?: (editor: any) => void
 }) {
   const [mode, setMode] = useState<'vis' | 'src'>('vis')
   const [srcText, setSrcText] = useState('')
@@ -652,8 +672,9 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
     extensions: [
       StarterKit.configure({
         heading: { levels: [2, 3] },
-        // ссылка из StarterKit v3 — только https (контракт сервера)
-        link: { validate: (href) => /^https:\/\//i.test(href), openOnClick: false },
+        // ссылка из StarterKit v3 — только https (контракт сервера);
+        // shouldAutoLink — v3-замена deprecated validate
+        link: { shouldAutoLink: (href) => /^https:\/\//i.test(href), openOnClick: false },
       }),
       ResizableImage,
       Callout,
@@ -674,19 +695,7 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
     onUpdate: ({ editor }) => onChange(outHtml(editor.getHTML())),
     editorProps: {
       attributes: { 'aria-label': 'Текст урока' },
-      handleClick: (_view, _pos, event) => {
-        const mouseEvent = event as MouseEvent
-        if (!mouseEvent.ctrlKey && !mouseEvent.metaKey) return false
-        // TZ-247: target может быть Text-нодой внутри <a> — у неё нет closest().
-        // composedPath() находит anchor независимо от того, по какому потомку кликнули.
-        const anchor = mouseEvent.composedPath().find(
-          (el): el is HTMLAnchorElement =>
-            el instanceof HTMLElement && el.tagName === 'A' && el.hasAttribute('href'),
-        )
-        if (!anchor?.href) return false
-        window.open(anchor.href, '_blank', 'noopener,noreferrer')
-        return true
-      },
+      handleClick: (_view, _pos, event) => handleLinkClick(event as MouseEvent),
       handleDrop: (_view, event) => {
         const file = event.dataTransfer?.files?.[0]
         if (!file || !file.type.startsWith('image/')) return false
@@ -726,6 +735,11 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
     return () => { if (editor) (editor as any).__openChartModal = undefined }
   }, [editor])
 
+  // Тестовый хук: отдать инстанс редактора наружу.
+  useEffect(() => {
+    if (editor && !editor.isDestroyed && onEditorReady) onEditorReady(editor)
+  }, [editor, onEditorReady])
+
   // ТЗ-247: закрытие link-popover по клику вне и по Esc.
   useEffect(() => {
     if (!linkPopover.open) return
@@ -759,7 +773,10 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
       setLinkPopover((p) => ({ ...p, error: 'Ссылка должна начинаться с https://' }))
       return
     }
-    editor.chain().focus().setLink({ href: url }).run()
+    // ТЗ-247 (тимлид-ревью): extendMarkRange обязателен — без него setLink на
+    // свёрнутом курсоре внутри существующей ссылки лишь добавляет storedMark,
+    // не меняя саму марку. С extendMarkRange сценарий «поправить URL» работает.
+    editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
     setLinkPopover((p) => ({ ...p, open: false, error: '' }))
   }
 
@@ -832,6 +849,8 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
       {linkPopover.open && (
         <div
           ref={linkPopoverRef}
+          role="dialog"
+          aria-label={linkPopover.isExisting ? 'Редактировать ссылку' : 'Добавить ссылку'}
           style={{
             position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
             zIndex: 1000, background: C.bgSurface, border: `1px solid ${C.border}`,

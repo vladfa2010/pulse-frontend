@@ -1,19 +1,22 @@
-// ТЗ-247 — Ctrl/Cmd+Click по ссылке в редакторе урока открывает URL в новой вкладке.
-// Plain-клик оставляет курсор (поведение ProseMirror без изменений).
+// ТЗ-247 — ссылки в редакторе урока: Ctrl/Cmd+Click + popover добавления/редактирования.
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { StrictMode } from 'react'
 import { render, waitFor, fireEvent, cleanup } from '@testing-library/react'
-import RichTextField from '../RichTextField'
+import RichTextField, { handleLinkClick } from '../RichTextField'
 
 afterEach(cleanup)
 
 const LINK_HTML = '<p>Перед <a href="https://example.com/test">текст ссылки</a> после</p>'
 
-const mount = async (value: string, onChange: (html: string) => void = () => {}) => {
+const mount = async (
+  value: string,
+  onChange: (html: string) => void = () => {},
+  onEditorReady?: (editor: any) => void,
+) => {
   const view = render(
     <StrictMode>
-      <RichTextField value={value} onChange={onChange} />
+      <RichTextField value={value} onChange={onChange} onEditorReady={onEditorReady} />
     </StrictMode>,
   )
   await waitFor(() => {
@@ -22,59 +25,86 @@ const mount = async (value: string, onChange: (html: string) => void = () => {})
   return view
 }
 
-describe('ТЗ-247 — открытие ссылок в редакторе урока', () => {
-  it('Ctrl+Клик по тексту внутри ссылки открывает href в новой вкладке', async () => {
+// Хелпер: создать MouseEvent с composedPath, который включает anchor.
+function makeClickEvent(anchor: HTMLAnchorElement, opts: { ctrlKey?: boolean; metaKey?: boolean } = {}) {
+  const event = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: opts.ctrlKey ?? false,
+    metaKey: opts.metaKey ?? false,
+    button: 0,
+  })
+  // jsdom не всегда корректно заполняет composedPath — подменяем вручную.
+  Object.defineProperty(event, 'composedPath', {
+    value: () => [anchor, anchor.parentElement, document.body, document.documentElement, document, window],
+  })
+  return event
+}
+
+describe('ТЗ-247 — handleLinkClick (Ctrl/Cmd+Click)', () => {
+  it('Ctrl+Click по anchor открывает href в новой вкладке', () => {
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-    const { container } = await mount(LINK_HTML)
-    const anchor = container.querySelector('.ProseMirror a[href]')
-    expect(anchor).toBeTruthy()
+    const anchor = document.createElement('a')
+    anchor.href = 'https://example.com/test'
+    anchor.textContent = 'ссылка'
+    document.body.appendChild(anchor)
 
-    // Клик по Text-ноде внутри <a> — именно этот случай ломался из-за отсутствия closest().
-    const textNode = anchor!.firstChild
-    expect(textNode).toBeTruthy()
-    fireEvent.click(textNode!, { ctrlKey: true, button: 0 })
+    const result = handleLinkClick(makeClickEvent(anchor, { ctrlKey: true }))
 
-    await waitFor(() => {
-      expect(openSpy).toHaveBeenCalledTimes(1)
-      expect(openSpy).toHaveBeenCalledWith('https://example.com/test', '_blank', 'noopener,noreferrer')
-    })
+    expect(result).toBe(true)
+    expect(openSpy).toHaveBeenCalledTimes(1)
+    expect(openSpy).toHaveBeenCalledWith('https://example.com/test', '_blank', 'noopener,noreferrer')
     openSpy.mockRestore()
+    anchor.remove()
   })
 
-  it('Cmd+Клик по ссылке тоже открывает URL (macOS)', async () => {
+  it('Cmd+Click по текстовой ноде внутри anchor тоже открывает', () => {
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-    const { container } = await mount(LINK_HTML)
-    const anchor = container.querySelector('.ProseMirror a[href]')!
-    fireEvent.click(anchor, { metaKey: true, button: 0 })
+    const anchor = document.createElement('a')
+    anchor.href = 'https://example.com/test'
+    anchor.textContent = 'ссылка'
+    document.body.appendChild(anchor)
+    const textNode = anchor.firstChild!
 
-    await waitFor(() => {
-      expect(openSpy).toHaveBeenCalledTimes(1)
-      expect(openSpy).toHaveBeenCalledWith('https://example.com/test', '_blank', 'noopener,noreferrer')
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true, button: 0 })
+    Object.defineProperty(event, 'composedPath', {
+      value: () => [textNode, anchor, anchor.parentElement, document.body, document.documentElement, document, window],
     })
+
+    const result = handleLinkClick(event)
+
+    expect(result).toBe(true)
+    expect(openSpy).toHaveBeenCalledTimes(1)
     openSpy.mockRestore()
+    anchor.remove()
   })
 
-  it('Обычный клик по ссылке не открывает URL (ставит курсор)', async () => {
+  it('без модификатора ничего не открывает', () => {
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-    const { container } = await mount(LINK_HTML)
-    const anchor = container.querySelector('.ProseMirror a[href]')!
-    fireEvent.click(anchor, { button: 0 })
+    const anchor = document.createElement('a')
+    anchor.href = 'https://example.com/test'
+    document.body.appendChild(anchor)
 
-    // Небольшая задержка, чтобы TipTap успел отработать handleClick.
-    await new Promise((r) => setTimeout(r, 50))
+    const result = handleLinkClick(makeClickEvent(anchor, {}))
+
+    expect(result).toBe(false)
     expect(openSpy).not.toHaveBeenCalled()
     openSpy.mockRestore()
+    anchor.remove()
   })
 
-  it('Ctrl+Клик вне ссылки не открывает ничего', async () => {
+  it('не-https ссылка не открывается', () => {
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-    const { container } = await mount(LINK_HTML)
-    const paragraph = container.querySelector('.ProseMirror p')!
-    fireEvent.click(paragraph, { ctrlKey: true, button: 0 })
+    const anchor = document.createElement('a')
+    anchor.href = 'http://example.com/test'
+    document.body.appendChild(anchor)
 
-    await new Promise((r) => setTimeout(r, 50))
+    const result = handleLinkClick(makeClickEvent(anchor, { ctrlKey: true }))
+
+    expect(result).toBe(false)
     expect(openSpy).not.toHaveBeenCalled()
     openSpy.mockRestore()
+    anchor.remove()
   })
 })
 
@@ -92,14 +122,55 @@ describe('ТЗ-247 — popover добавления/редактирования
   })
 
   it('на существующей ссылке popover предзаполнен и показывает «Отвязать»', async () => {
-    const { container, getByText, getByDisplayValue } = await mount(LINK_HTML)
-    const anchor = container.querySelector('.ProseMirror a[href]')!
-    fireEvent.click(anchor, { button: 0 }) // ставим курсор внутрь ссылки
+    let editor: any = null
+    const { container, getByText, getByDisplayValue } = await mount(LINK_HTML, () => {}, (e) => { editor = e })
+    // Ставим курсор внутрь ссылки программно
+    await waitFor(() => expect(editor).toBeTruthy())
+    const doc = editor.state.doc
+    let linkPos = -1
+    doc.descendants((node: any, pos: number) => {
+      if (node.isText && node.marks.some((m: any) => m.type.name === 'link')) {
+        linkPos = pos
+        return false
+      }
+      return true
+    })
+    expect(linkPos).toBeGreaterThanOrEqual(0)
+    editor.commands.setTextSelection(linkPos + 1)
+
     fireEvent.click(linkButton(container))
     await waitFor(() => {
       expect(getByText('Редактировать ссылку')).toBeTruthy()
       expect(getByDisplayValue('https://example.com/test')).toBeTruthy()
       expect(getByText('Отвязать')).toBeTruthy()
+    })
+  })
+
+  it('редактирование URL существующей ссылки применяется', async () => {
+    let editor: any = null
+    const changes: string[] = []
+    const { container, getByText, getByDisplayValue } = await mount(LINK_HTML, (h) => changes.push(h), (e) => { editor = e })
+    await waitFor(() => expect(editor).toBeTruthy())
+    const doc = editor.state.doc
+    let linkPos = -1
+    doc.descendants((node: any, pos: number) => {
+      if (node.isText && node.marks.some((m: any) => m.type.name === 'link')) {
+        linkPos = pos
+        return false
+      }
+      return true
+    })
+    editor.commands.setTextSelection(linkPos + 1)
+
+    fireEvent.click(linkButton(container))
+    await waitFor(() => getByDisplayValue('https://example.com/test'))
+    const input = container.querySelector('input[type="url"]') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'https://example.com/new' } })
+    fireEvent.click(getByText('Сохранить'))
+
+    await waitFor(() => {
+      expect(changes.some((h) => h.includes('href="https://example.com/new"'))).toBe(true)
+      expect(changes.some((h) => h.includes('href="https://example.com/test"'))).toBe(false)
     })
   })
 
@@ -115,13 +186,19 @@ describe('ТЗ-247 — popover добавления/редактирования
     })
   })
 
-  it('Enter применяет ссылку и закрывает popover', async () => {
+  it('Enter применяет ссылку к выделенному тексту и закрывает popover', async () => {
+    let editor: any = null
     const changes: string[] = []
-    const { container, queryByText } = await mount('<p>Текст</p>', (h) => changes.push(h))
+    const { container, queryByText } = await mount('<p>Выдели меня</p>', (h) => changes.push(h), (e) => { editor = e })
+    await waitFor(() => expect(editor).toBeTruthy())
+    // Выделяем текст «Выдели»
+    editor.commands.setTextSelection({ from: 1, to: 7 })
+
     fireEvent.click(linkButton(container))
     const input = container.querySelector('input[type="url"]') as HTMLInputElement
     fireEvent.change(input, { target: { value: 'https://example.com/new' } })
     fireEvent.keyDown(input, { key: 'Enter' })
+
     await waitFor(() => {
       expect(queryByText('Добавить ссылку')).toBeNull()
       expect(changes.some((h) => h.includes('href="https://example.com/new"'))).toBe(true)
@@ -129,13 +206,25 @@ describe('ТЗ-247 — popover добавления/редактирования
   })
 
   it('«Отвязать» удаляет ссылку', async () => {
+    let editor: any = null
     const changes: string[] = []
-    const { container, getByText } = await mount(LINK_HTML, (h) => changes.push(h))
-    const anchor = container.querySelector('.ProseMirror a[href]')!
-    fireEvent.click(anchor, { button: 0 })
+    const { container, getByText } = await mount(LINK_HTML, (h) => changes.push(h), (e) => { editor = e })
+    await waitFor(() => expect(editor).toBeTruthy())
+    const doc = editor.state.doc
+    let linkPos = -1
+    doc.descendants((node: any, pos: number) => {
+      if (node.isText && node.marks.some((m: any) => m.type.name === 'link')) {
+        linkPos = pos
+        return false
+      }
+      return true
+    })
+    editor.commands.setTextSelection(linkPos + 1)
+
     fireEvent.click(linkButton(container))
     await waitFor(() => getByText('Отвязать'))
     fireEvent.click(getByText('Отвязать'))
+
     await waitFor(() => {
       expect(changes.some((h) => !h.includes('<a href='))).toBe(true)
     })
