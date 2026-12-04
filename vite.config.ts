@@ -19,6 +19,9 @@ export default defineConfig({
     },
   },
   test: {
-    exclude: ['tests/**', 'node_modules/**', 'dist/**'],
+    // ТЗ-247 (тимлид-ревью): include сужает область поиска тестов до src,
+    // иначе vitest сканирует весь проект и зависает на гигантских dist-* каталогах.
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    exclude: ['tests/**', 'node_modules/**', 'dist/**', 'dist-*/**', 'dist */**'],
   },
 })
