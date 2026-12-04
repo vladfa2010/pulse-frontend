@@ -669,9 +669,14 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
       handleClick: (_view, _pos, event) => {
         const mouseEvent = event as MouseEvent
         if (!mouseEvent.ctrlKey && !mouseEvent.metaKey) return false
-        const anchor = (mouseEvent.target as HTMLElement).closest('a[href]')
-        if (!anchor) return false
-        window.open(anchor.getAttribute('href') || '', '_blank', 'noopener')
+        // TZ-247: target может быть Text-нодой внутри <a> — у неё нет closest().
+        // composedPath() находит anchor независимо от того, по какому потомку кликнули.
+        const anchor = mouseEvent.composedPath().find(
+          (el): el is HTMLAnchorElement =>
+            el instanceof HTMLElement && el.tagName === 'A' && el.hasAttribute('href'),
+        )
+        if (!anchor?.href) return false
+        window.open(anchor.href, '_blank', 'noopener,noreferrer')
         return true
       },
       handleDrop: (_view, event) => {
