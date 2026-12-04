@@ -632,6 +632,14 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
     initial: { ticker: string; exchange: string; name: string; tf: string; range: string } | null
     updateAttributes?: (attrs: Record<string, unknown>) => void
   } | null>(null)
+  // ТЗ-247: popover добавления/редактирования ссылки вместо window.prompt
+  const [linkPopover, setLinkPopover] = useState<{
+    open: boolean
+    url: string
+    isExisting: boolean
+    error: string
+  }>({ open: false, url: '', isExisting: false, error: '' })
+  const linkPopoverRef = useRef<HTMLDivElement | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
 
   const editor = useEditor({
@@ -718,6 +726,49 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
     return () => { if (editor) (editor as any).__openChartModal = undefined }
   }, [editor])
 
+  // ТЗ-247: закрытие link-popover по клику вне и по Esc.
+  useEffect(() => {
+    if (!linkPopover.open) return
+    const onDocClick = (e: MouseEvent) => {
+      if (linkPopoverRef.current && !linkPopoverRef.current.contains(e.target as globalThis.Node)) {
+        setLinkPopover((p) => ({ ...p, open: false }))
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLinkPopover((p) => ({ ...p, open: false }))
+    }
+    document.addEventListener('mousedown', onDocClick)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDocClick)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [linkPopover.open])
+
+  const openLinkPopover = () => {
+    if (!editor) return
+    const attrs = editor.getAttributes('link')
+    const isExisting = editor.isActive('link')
+    setLinkPopover({ open: true, url: isExisting ? (attrs.href || '') : '', isExisting, error: '' })
+  }
+
+  const applyLink = () => {
+    if (!editor) return
+    const url = linkPopover.url.trim()
+    if (!/^https:\/\//i.test(url)) {
+      setLinkPopover((p) => ({ ...p, error: 'Ссылка должна начинаться с https://' }))
+      return
+    }
+    editor.chain().focus().setLink({ href: url }).run()
+    setLinkPopover((p) => ({ ...p, open: false, error: '' }))
+  }
+
+  const unlinkLink = () => {
+    if (!editor) return
+    editor.chain().focus().unsetLink().run()
+    setLinkPopover((p) => ({ ...p, open: false, error: '' }))
+  }
+
   const insertImage = async (file: File) => {
     if (!editor) return
     setImgBusy(true)
@@ -777,6 +828,76 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
 
   return (
     <div>
+      {/* ТЗ-247: popover добавления/редактирования ссылки */}
+      {linkPopover.open && (
+        <div
+          ref={linkPopoverRef}
+          style={{
+            position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+            zIndex: 1000, background: C.bgSurface, border: `1px solid ${C.border}`,
+            borderRadius: 12, padding: 16, width: 340, boxShadow: '0 12px 40px rgba(0,0,0,.35)',
+          }}
+        >
+          <div style={{ fontSize: 13, fontWeight: 600, color: C.textPrimary, marginBottom: 10 }}>
+            {linkPopover.isExisting ? 'Редактировать ссылку' : 'Добавить ссылку'}
+          </div>
+          <input
+            type="url"
+            value={linkPopover.url}
+            onChange={(e) => setLinkPopover((p) => ({ ...p, url: e.target.value, error: '' }))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); applyLink() }
+              if (e.key === 'Escape') setLinkPopover((p) => ({ ...p, open: false }))
+            }}
+            placeholder="https://…"
+            autoFocus
+            style={{
+              width: '100%', height: 36, padding: '0 10px', borderRadius: 8,
+              border: `1px solid ${linkPopover.error ? '#ff6b6b' : C.border}`,
+              background: C.bgHover, color: C.textPrimary, fontSize: 13, outline: 'none',
+              boxSizing: 'border-box',
+            }}
+          />
+          {linkPopover.error && (
+            <div style={{ fontSize: 12, color: '#ff6b6b', marginTop: 6 }}>{linkPopover.error}</div>
+          )}
+          <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
+            {linkPopover.isExisting && (
+              <button
+                type="button"
+                onClick={unlinkLink}
+                style={{
+                  height: 32, padding: '0 14px', borderRadius: 8, border: `1px solid ${C.border}`,
+                  background: 'transparent', color: C.textMuted, fontSize: 12, cursor: 'pointer',
+                }}
+              >
+                Отвязать
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setLinkPopover((p) => ({ ...p, open: false }))}
+              style={{
+                height: 32, padding: '0 14px', borderRadius: 8, border: `1px solid ${C.border}`,
+                background: 'transparent', color: C.textMuted, fontSize: 12, cursor: 'pointer',
+              }}
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={applyLink}
+              style={{
+                height: 32, padding: '0 14px', borderRadius: 8, border: 'none',
+                background: C.accent, color: '#060606', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+              }}
+            >
+              {linkPopover.isExisting ? 'Сохранить' : 'Добавить'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* сегмент Визуально / HTML */}
       <div style={{ display: 'inline-flex', background: C.bgSurface, border: `1px solid ${C.border}`, borderRadius: 999, padding: 3, gap: 2, marginBottom: 10 }}>
         {(['vis', 'src'] as const).map((m) => (
@@ -810,13 +931,7 @@ export default function RichTextField({ value, onChange, minHeight = 220 }: {
             <button type="button" title="Подчёркнутый (Ctrl+U)" style={tbBtn(!!editor?.isActive('underline'))} onClick={() => editor?.chain().focus().toggleUnderline().run()}><UnderlineIcon size={14} /></button>
             <button type="button" title="Код" style={tbBtn(!!editor?.isActive('code'))} onClick={() => editor?.chain().focus().toggleCode().run()}><Code size={14} /></button>
             {sep}
-            <button type="button" title="Ссылка (https://…)" style={tbBtn(!!editor?.isActive('link'))} onClick={() => {
-              if (!editor) return
-              if (editor.isActive('link')) { editor.chain().focus().unsetLink().run(); return }
-              const url = window.prompt('https://…')
-              if (url && /^https:\/\//i.test(url)) editor.chain().focus().setLink({ href: url }).run()
-              else if (url) setImgError('Ссылка должна начинаться с https://')
-            }}><Link2 size={14} /></button>
+            <button type="button" title="Ссылка (https://…)" style={tbBtn(!!editor?.isActive('link'))} onClick={openLinkPopover}><Link2 size={14} /></button>
             <button type="button" title="Маркированный список" style={tbBtn(!!editor?.isActive('bulletList'))} onClick={() => editor?.chain().focus().toggleBulletList().run()}><List size={14} /></button>
             <button type="button" title="Нумерованный список" style={tbBtn(!!editor?.isActive('orderedList'))} onClick={() => editor?.chain().focus().toggleOrderedList().run()}><ListOrdered size={14} /></button>
             <button type="button" title="Цитата" style={tbBtn(!!editor?.isActive('blockquote'))} onClick={() => editor?.chain().focus().toggleBlockquote().run()}><TextQuote size={14} /></button>

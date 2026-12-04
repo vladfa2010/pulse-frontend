@@ -77,3 +77,67 @@ describe('ТЗ-247 — открытие ссылок в редакторе ур�
     openSpy.mockRestore()
   })
 })
+
+describe('ТЗ-247 — popover добавления/редактирования ссылки', () => {
+  const linkButton = (container: HTMLElement) =>
+    container.querySelector('button[title="Ссылка (https://…)"]') as HTMLButtonElement
+
+  it('по клику на «Ссылка» открывается popover с пустым полем', async () => {
+    const { container, getByText } = await mount('<p>Текст</p>')
+    fireEvent.click(linkButton(container))
+    await waitFor(() => {
+      expect(getByText('Добавить ссылку')).toBeTruthy()
+      expect(container.querySelector('input[type="url"]')).toBeTruthy()
+    })
+  })
+
+  it('на существующей ссылке popover предзаполнен и показывает «Отвязать»', async () => {
+    const { container, getByText, getByDisplayValue } = await mount(LINK_HTML)
+    const anchor = container.querySelector('.ProseMirror a[href]')!
+    fireEvent.click(anchor, { button: 0 }) // ставим курсор внутрь ссылки
+    fireEvent.click(linkButton(container))
+    await waitFor(() => {
+      expect(getByText('Редактировать ссылку')).toBeTruthy()
+      expect(getByDisplayValue('https://example.com/test')).toBeTruthy()
+      expect(getByText('Отвязать')).toBeTruthy()
+    })
+  })
+
+  it('невалидный URL показывает ошибку, popover не закрывается', async () => {
+    const { container, getByText, queryByText } = await mount('<p>Текст</p>')
+    fireEvent.click(linkButton(container))
+    const input = container.querySelector('input[type="url"]') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'http://example.com' } })
+    fireEvent.click(getByText('Добавить'))
+    await waitFor(() => {
+      expect(getByText('Ссылка должна начинаться с https://')).toBeTruthy()
+      expect(queryByText('Добавить ссылку')).toBeTruthy()
+    })
+  })
+
+  it('Enter применяет ссылку и закрывает popover', async () => {
+    const changes: string[] = []
+    const { container, queryByText } = await mount('<p>Текст</p>', (h) => changes.push(h))
+    fireEvent.click(linkButton(container))
+    const input = container.querySelector('input[type="url"]') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'https://example.com/new' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => {
+      expect(queryByText('Добавить ссылку')).toBeNull()
+      expect(changes.some((h) => h.includes('href="https://example.com/new"'))).toBe(true)
+    })
+  })
+
+  it('«Отвязать» удаляет ссылку', async () => {
+    const changes: string[] = []
+    const { container, getByText } = await mount(LINK_HTML, (h) => changes.push(h))
+    const anchor = container.querySelector('.ProseMirror a[href]')!
+    fireEvent.click(anchor, { button: 0 })
+    fireEvent.click(linkButton(container))
+    await waitFor(() => getByText('Отвязать'))
+    fireEvent.click(getByText('Отвязать'))
+    await waitFor(() => {
+      expect(changes.some((h) => !h.includes('<a href='))).toBe(true)
+    })
+  })
+})
