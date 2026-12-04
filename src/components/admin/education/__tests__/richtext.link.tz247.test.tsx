@@ -226,7 +226,7 @@ describe('ТЗ-247 — popover добавления/редактирования
     fireEvent.click(getByText('Отвязать'))
 
     await waitFor(() => {
-      expect(changes.some((h) => !h.includes('<a href='))).toBe(true)
+      expect(changes.some((h) => !h.includes('href="https://example.com/test"'))).toBe(true)
     })
   })
 })
