@@ -42,6 +42,7 @@ import { adaptPulseToNewsItem } from '@/lib/radio/newsAdapter'
 import { adaptCalendarToday, buildCalendarSegments } from '@/lib/radio/calendarAdapter'
 import { getCalendar } from '@/lib/calendarApi'
 import { buildGreeting } from '@/lib/radio/greeting'
+import { pluralSources } from '@/lib/radio/scripts'
 import { beep, beepCritical, unlockAudio } from '@/lib/radio/sound'
 import { playSfxCueFromLibrary } from '@/lib/radio/sfx' // TZ71: SFX-библиотека
 import {
@@ -52,6 +53,13 @@ import {
 } from '@/lib/radio/summary'
 import { fetchMarketCached } from '@/lib/radio/fetchMarketCached'
 import { fetchMarketDialog } from '@/lib/radio/fetchMarketDialog'
+import {
+  fetchViralTop,
+  buildViralSegments,
+  fetchMorningViralBrief,
+  fetchMorningViralFallback,
+  type ViralTopItem,
+} from '@/lib/radio/viralAdapter'
 import { loadMp3 } from '@/lib/radio/mp3Cache'
 import { Header } from '@/components/radio/Header'
 import { TickerBar } from '@/components/radio/TickerBar'
@@ -170,6 +178,8 @@ export default function RadioPage() {
   // ТЗ-57: диалог общей сводки (host+guest, Minimax chat, кэш 6ч на бэке).
   // Стейт здесь (до startBroadcast) — шаг 2 эфира читает его в deps useCallback.
   const [marketDialog, setMarketDialog] = useState<RadioSegment[] | null>(null)
+  // ТЗ-251: топ виральных каскадов за сегодня (кэш 60 с на адаптере)
+  const [viralTop, setViralTop] = useState<ViralTopItem[] | null>(null)
 
   // ─── Прочитанность: начатая карточка (в т.ч. скип после старта — v1 без opt-out) ───
   // ТЗ-50: после POST /read — дебаунс-инвалидация ['radio','feed'], иначе счётчик
@@ -197,19 +207,33 @@ export default function RadioPage() {
   }, [queryClient])
 
   const handleEntryStart = useCallback((id: string) => {
+    // ТЗ-251/ТЗ-52: свёрнутый каскад помечает прочитанными все id группы,
+    // иначе перепечатки останутся «непрочитанными» и накопятся.
+    const item = feedRef.current.find((n) => n.id === id)
+    const idsToMark = new Set<string>([id])
+    if (item?.clusterId && (item.clusterSize ?? 0) > 1) {
+      for (const n of feedRef.current) {
+        if (n.clusterId === item.clusterId) idsToMark.add(n.id)
+      }
+    }
     setReadIds((prev) => {
-      if (prev.has(id)) return prev
       const next = new Set(prev)
-      next.add(id)
-      return next
+      let changed = false
+      for (const nid of idsToMark) {
+        if (!next.has(nid)) {
+          next.add(nid)
+          changed = true
+        }
+      }
+      return changed ? next : prev
     })
-    api
-      .post(`/news/${id}/read`, {})
+    // POST /read для каждого id (батчем, чтобы не плодить запросы)
+    Promise.allSettled([...idsToMark].map((nid) => api.post(`/news/${nid}/read`, {})))
       .then(scheduleFeedInvalidate)
       .catch(() => {
         setReadIds((prev) => {
           const next = new Set(prev)
-          next.delete(id)
+          for (const nid of idsToMark) next.delete(nid)
           return next
         })
       })
@@ -345,6 +369,19 @@ export default function RadioPage() {
       return
     }
     return (async () => {
+      // ТЗ-251: утренний бриф виральности — перед основным обзором.
+      // Фолбэк обязателен: ночной прогон может не отработать.
+      let viralBrief: RadioSegment[] | null = null
+      if (cfgRef.current.blocks.viral !== false) {
+        viralBrief = await fetchMorningViralBrief()
+        if (!viralBrief) {
+          viralBrief = await fetchMorningViralFallback()
+        }
+      }
+      if (viralBrief && viralBrief.length > 0) {
+        speech.speakCustom('Виральность за ночь', viralBrief)
+      }
+
       try {
         const data = (await api.get('/user/summary-global')) as { summary?: string }
         const next: MarketSummary = {
@@ -384,7 +421,38 @@ export default function RadioPage() {
     broadcastStartTsRef.current = Date.now()
 
     const unreadAll = [...feedRef.current].sort((a, b) => b.score - a.score)
-    const unreadForNews = unreadAll.slice(0, cfgRef.current.broadcastLimit)
+
+    // ТЗ-251: сворачивание перепечаток одного каскада (ДО нарезки лимита)
+    const byCluster = new Map<string, RadioNewsItem[]>()
+    const singles: RadioNewsItem[] = []
+    for (const n of unreadAll) {
+      if (n.clusterId && (n.clusterSize ?? 0) > 1) {
+        const arr = byCluster.get(n.clusterId) ?? []
+        arr.push(n)
+        byCluster.set(n.clusterId, arr)
+      } else {
+        singles.push(n)
+      }
+    }
+    const collapsed: RadioNewsItem[] = [
+      ...[...byCluster.values()].map((g) =>
+        // лучшая версия: минимальный clusterPosition, фолбэк — первая по времени
+        g.reduce((a, b) =>
+          (a.clusterPosition ?? 99) <= (b.clusterPosition ?? 99) ? a : b
+        )
+      ),
+      ...singles,
+    ]
+    // v2: очередь эфира сортируется по score, НЕ по времени.
+    // Свёрнутая карточка наследует max score группы — иначе каскад выпадет из топа эфира.
+    const collapsedWithScore = collapsed.map((rep) => {
+      const grp = rep.clusterId ? byCluster.get(rep.clusterId) : null
+      const maxScore = grp ? Math.max(...grp.map((g) => g.score)) : rep.score
+      return { ...rep, score: maxScore }
+    })
+    const unreadForNews = collapsedWithScore
+      .sort((a, b) => b.score - a.score)
+      .slice(0, cfgRef.current.broadcastLimit)
 
     // 1. Приветствие (без calLine — календарь целиком звучит на шаге 5)
     //    ТЗ-64: гостю buildGreeting добавляет CTA-блок про персонализацию.
@@ -403,6 +471,15 @@ export default function RadioPage() {
         speech.speakCustom('Саммари: диалог', dialog)
       } else {
         speech.speakCustom('Саммари рынка', marketCached.segments)
+      }
+    }
+
+    // 2.5. ТЗ-251: «Самое виральное за сегодня» — между саммари рынка и
+    //      персональным саммари. Только если блок включён и есть данные.
+    if (cfgRef.current.blocks.viral !== false && viralTop && viralTop.length > 0) {
+      const viralSegments = await buildViralSegments(viralTop)
+      if (viralSegments.length > 0) {
+        speech.speakCustom('Самое виральное', viralSegments)
       }
     }
 
@@ -434,15 +511,20 @@ export default function RadioPage() {
     //    исключаем, чтобы не озвучивать дважды (onEntryStart → POST /read)
     unreadForNews
       .filter((n) => !pickedIds.has(n.id))
-      .forEach((n, i, arr) =>
-        speech.enqueue(n, `эфир · ${i + 1} из ${arr.length}`, readModeRef.current)
-      )
+      .forEach((n, i, arr) => {
+        // ТЗ-251: на свёрнутой карточке каскада — подпись «сюжет из K источников»
+        const clusterLabel =
+          n.clusterSize && n.clusterSize > 1
+            ? ` · сюжет из ${n.clusterSize} ${pluralSources(n.clusterSize)}`
+            : ''
+        speech.enqueue(n, `эфир · ${i + 1} из ${arr.length}${clusterLabel}`, readModeRef.current)
+      })
 
     // 5. Полный календарь
     if (cfgRef.current.blocks.calendar && calendarEvents.length > 0) {
       speech.speakCustom('Повестка дня', buildCalendarSegments(calendarEvents))
     }
-  }, [speech, calendarEvents, marketCached, readIds, userTagNames, isLoggedIn])
+  }, [speech, calendarEvents, marketCached, readIds, userTagNames, isLoggedIn, viralTop])
 
   // ТЗ-50: единственный съём оверлея — запуск эфира большой кнопкой
   const launchBroadcast = useCallback(() => {
@@ -499,6 +581,17 @@ export default function RadioPage() {
     fetchMarketDialog().then((d) => { if (!cancelled) setMarketDialog(d) })
     return () => { cancelled = true }
   }, [marketCached, marketDialog])
+
+  // ТЗ-251: префетч топа виральности — при включённом блоке и наличии ленты.
+  // Кэш 60 с на адаптере; ошибки → null (шаг эфира просто пропустится).
+  useEffect(() => {
+    if (config.blocks.viral === false || viralTop !== null) return
+    let cancelled = false
+    fetchViralTop().then((items) => {
+      if (!cancelled && items && items.length > 0) setViralTop(items)
+    })
+    return () => { cancelled = true }
+  }, [config.blocks.viral, viralTop])
 
   // ТЗ-59, C: префетч mp3 диалога — через 5 сек после появления marketDialog
   // параллельно грузим все сегменты в общий mp3Cache. К моменту ▶ Эфир
@@ -677,6 +770,8 @@ export default function RadioPage() {
           onDismissMarketCached={() => setMarketCached(null)}
           onDismissMarketFresh={() => setMarketFresh(null)}
           isLoggedIn={isLoggedIn}
+          viralTop={viralTop}
+          viralEnabled={config.blocks.viral !== false}
         />
       )}
 

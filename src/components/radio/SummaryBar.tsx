@@ -12,7 +12,10 @@
  * «◉ саммари · N/threshold ▾», открывается тапом.
  */
 import { useState } from 'react'
+import { Link } from 'react-router'
 import type { MarketSummary } from '@/lib/radio/summary'
+import type { ViralTopItem } from '@/lib/radio/viralAdapter'
+import { pluralSources } from '@/lib/radio/scripts'
 
 function formatHM(ts: number): string {
   return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
@@ -90,6 +93,10 @@ interface Props {
   onDismissMarketFresh: () => void
   /** ТЗ-64: гостю персональное саммари недоступно — кнопка скрыта */
   isLoggedIn?: boolean
+  /** ТЗ-251: топ виральных каскадов для чипа */
+  viralTop?: ViralTopItem[] | null
+  /** ТЗ-251: блок виральности включён */
+  viralEnabled?: boolean
 }
 
 export function SummaryBar({
@@ -106,6 +113,8 @@ export function SummaryBar({
   onDismissMarketCached,
   onDismissMarketFresh,
   isLoggedIn = true,
+  viralTop,
+  viralEnabled = true,
 }: Props) {
   const [openCached, setOpenCached] = useState(false)
   const [openFresh, setOpenFresh] = useState(false)
@@ -208,6 +217,19 @@ export function SummaryBar({
         >
           ◉ котировки
         </button>
+
+        {/* ТЗ-251: чип «◉ виральное» — переход на /cascades (вкладка «Сюжеты»,
+            фильтр по story_id первого топа, если есть). Только если блок включён
+            и есть данные. */}
+        {viralEnabled && viralTop && viralTop.length > 0 && (
+          <Link
+            to={viralTop[0].storyId ? `/cascades?story=${viralTop[0].storyId}` : '/cascades'}
+            className="rounded-full border border-[#00D4FF]/50 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-[#00D4FF] transition-colors hover:bg-[#00D4FF]/10"
+            title={`Самое обсуждаемое: ${viralTop[0].title} — ${viralTop[0].size} ${pluralSources(viralTop[0].size)}`}
+          >
+            ◉ виральное · {viralTop[0].size} {pluralSources(viralTop[0].size)}
+          </Link>
+        )}
 
         {/* прогресс накопления свежих (для свежего обзора) */}
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:min-w-[180px]">

@@ -23,6 +23,8 @@ export interface RadioBlocks {
   summary: boolean
   beep: boolean
   autoRead: boolean
+  /** ТЗ-251: блок «Самое виральное за сегодня» в эфире */
+  viral: boolean
 }
 
 export type RadioNewsPace = 'fast' | 'normal' | 'slow'
@@ -52,6 +54,8 @@ export const DEFAULT_RADIO_LOCAL_CONFIG: RadioLocalConfig = {
     // прямо много» — кулдаун 30 с после ▶ Эфир и лимит очереди 30 (ТЗ-47).
     // Юзер может выключить тумблером «Автоплей новых» в настройках эфира (ТЗ-49).
     autoRead: true,
+    // ТЗ-251: блок «Самое виральное за сегодня» — дефолт включён.
+    viral: true,
   },
   threshold: 50,
   newsPace: 'normal',
@@ -73,6 +77,7 @@ export const BLOCK_META: { key: keyof RadioBlocks; title: string; hint: string }
   { key: 'radio', title: 'Панель эфира', hint: 'ON AIR, очередь, настройки голоса' },
   { key: 'summary', title: 'Панель саммари', hint: 'своё саммари + саммари рынка с порогом' },
   { key: 'beep', title: '«Пилик»', hint: 'звуковой сигнал о новой новости' },
+  { key: 'viral', title: 'Виральное', hint: 'Топ самых обсуждаемых сюжетов за сегодня в эфире' },
 ]
 
 export const RADIO_CONFIG_KEY = 'pulse-radio-config-v1'

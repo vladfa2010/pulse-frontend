@@ -78,6 +78,14 @@ export interface RadioNewsItem {
   tagImpact: TagImpact[]
   /** sentiment_reasoning — 3 абзаца (факты / эффект / каскад) или '' */
   sentimentReasoning: string
+  /** ТЗ-99/ТЗ-251: каскад новости; null — без кластера (SQLite-фолбэк, pending) */
+  clusterId: string | null
+  /** размер каскада (сколько источников в кластере) */
+  clusterSize: number | null
+  /** 1 — первоисточник, >1 — перепечатка */
+  clusterPosition: number | null
+  /** каскад ещё растёт (last_seen < 2 ч) */
+  clusterGrowing: boolean | null
 }
 
 /** Событие календаря на сегодня (calendarAdapter) */

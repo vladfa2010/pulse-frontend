@@ -5,7 +5,7 @@
  * reprint (storyKey в Pulse нет); подкаст — 5 сегментов с двумя ролями.
  */
 import { describe, it, expect } from 'vitest'
-import { buildSegments, scorePhrase } from '@/lib/radio/scripts'
+import { buildSegments, scorePhrase, pluralSources } from '@/lib/radio/scripts'
 import { buildPersonalSummary, buildMarketSummary, buildQuotesSegments } from '@/lib/radio/summary'
 import { buildCalendarSegments, nextEventLine } from '@/lib/radio/calendarAdapter'
 import type { RadioNewsItem, RadioQuote } from '@/types/radio'
@@ -24,6 +24,10 @@ function item(partial: Partial<RadioNewsItem>): RadioNewsItem {
     sources: ['Интерфакс'],
     tagImpact: [],
     sentimentReasoning: '',
+    clusterId: null,
+    clusterSize: null,
+    clusterPosition: null,
+    clusterGrowing: null,
     ...partial,
   }
 }
@@ -42,6 +46,30 @@ describe('scorePhrase — только число (ТЗ-44)', () => {
   })
   it('отрицательный score → null', () => {
     expect(scorePhrase(-1)).toBeNull()
+  })
+})
+
+describe('pluralSources — русская плюрализация (ТЗ-251)', () => {
+  it('1 → источник', () => {
+    expect(pluralSources(1)).toBe('источник')
+  })
+  it('2 → источника', () => {
+    expect(pluralSources(2)).toBe('источника')
+  })
+  it('5 → источников', () => {
+    expect(pluralSources(5)).toBe('источников')
+  })
+  it('11 → источников (исключение)', () => {
+    expect(pluralSources(11)).toBe('источников')
+  })
+  it('21 → источник', () => {
+    expect(pluralSources(21)).toBe('источник')
+  })
+  it('22 → источника', () => {
+    expect(pluralSources(22)).toBe('источника')
+  })
+  it('25 → источников', () => {
+    expect(pluralSources(25)).toBe('источников')
   })
 })
 
@@ -67,6 +95,35 @@ describe('buildSegments — режимы эфира', () => {
     )
     expect(segs[0].text).toContain('перепечатка')
     expect(segs[0].text).toContain('Известия')
+  })
+
+  // ТЗ-251: каскадные реплики
+  it('каскад первоисточника: «Сюжет подали ещё N источников»', () => {
+    const segs = buildSegments(
+      item({ clusterId: 'c1', clusterSize: 3, clusterPosition: 1, sources: ['РБК', 'ТАСС', 'Интерфакс'] }),
+      'text',
+      REFLECT
+    )
+    expect(segs[0].text).toContain('Сюжет подали ещё 2 источника')
+  })
+
+  it('каскад перепечатки: «Сюжет первым подал X, перепечатали ещё N»', () => {
+    const segs = buildSegments(
+      item({ clusterId: 'c1', clusterSize: 3, clusterPosition: 2, sources: ['РБК', 'ТАСС', 'Интерфакс'] }),
+      'text',
+      REFLECT
+    )
+    expect(segs[0].text).toContain('Сюжет первым подал РБК')
+    expect(segs[0].text).toContain('перепечатали ещё 2 источника')
+  })
+
+  it('каскад с 1 источником — без каскадной реплики', () => {
+    const segs = buildSegments(
+      item({ clusterId: 'c1', clusterSize: 1, clusterPosition: 1 }),
+      'text',
+      REFLECT
+    )
+    expect(segs[0].text).not.toContain('Сюжет')
   })
 
   it('reflect: два сегмента, второй — reasoning из ТЗ-43', () => {

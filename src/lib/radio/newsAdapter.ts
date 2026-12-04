@@ -57,6 +57,12 @@ export function adaptPulseToNewsItem(
     sources: article.all_sources ?? [article.source],
     tagImpact: impacts,
     sentimentReasoning: article.sentiment_reasoning ?? '',
+    // ТЗ-251: пронос кластерных полей (ТЗ-99). SQLite-ветка отдаёт NULL/0 —
+    // нормализуем: cluster_growing может прийти как 0 вместо false.
+    clusterId: article.cluster_id ?? null,
+    clusterSize: article.cluster_size ?? null,
+    clusterPosition: article.cluster_position ?? null,
+    clusterGrowing: article.cluster_growing === true ? true : null,
   }
 }
 

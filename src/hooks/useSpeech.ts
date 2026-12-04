@@ -389,6 +389,10 @@ export function useSpeech(opts?: SpeechOptions) {
         sources: [],
         tagImpact: [],
         sentimentReasoning: '',
+        clusterId: null,
+        clusterSize: null,
+        clusterPosition: null,
+        clusterGrowing: null,
       }
       const entry: RadioQueueEntry = { id: `q-${pseudo.id}`, item: pseudo, label, segments }
       queueRef.current = [...queueRef.current, entry]

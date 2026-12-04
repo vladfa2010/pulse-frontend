@@ -1,0 +1,255 @@
+/**
+ * =============================================================================
+ * PULSE — Радио: виральность и каскады (ТЗ-251)
+ * =============================================================================
+ *
+ * Адаптеры публичных эндпоинтов каскадов для эфира. Все запросы — read-only,
+ * кэшированные на бэке, 0 LLM-токенов. Ошибки → null (фолбэк, эфир не падает).
+ */
+import { api } from '@/lib/api'
+import type { RadioSegment } from '@/types/radio'
+import { pluralSources } from './scripts'
+
+/** Топ вирального каскада для эфира */
+export interface ViralTopItem {
+  clusterId: string
+  size: number
+  lifeMin: number
+  title: string
+  source: string
+  tags: string[]
+  storyId: string | null
+}
+
+/** Свеча инструмента из /market/cascade-chart */
+interface CascadeCandle {
+  time: number
+  open: number
+  high: number
+  low: number
+  close: number
+}
+
+/** Инструмент каскада из /market/cascade-chart */
+interface CascadeInstrument {
+  ticker: string
+  exchange: string
+  name: string
+  candles: CascadeCandle[]
+}
+
+/** Ответ /market/cascade-chart (нормализованный) */
+interface CascadeChartData {
+  instruments: CascadeInstrument[]
+  news_markers?: Array<{ published_at: string; title: string }>
+}
+
+/** Кэш 60 с для /market/cascades */
+let cascadesCache: { at: number; data: ViralTopItem[] } | null = null
+const CASCADES_TTL_MS = 60_000
+
+/** Кэш 15 мин для /market/cascade-chart (по clusterId) */
+const chartCache = new Map<string, { at: number; data: CascadeChartData | null }>()
+const CHART_TTL_MS = 15 * 60_000
+
+/**
+ * GET /api/market/cascades?window=24h → топ-3 по size.
+ * Фильтры: life_min >= 30 (не мгновенный всплеск), size >= 3.
+ */
+export async function fetchViralTop(): Promise<ViralTopItem[] | null> {
+  const now = Date.now()
+  if (cascadesCache && now - cascadesCache.at < CASCADES_TTL_MS) {
+    return cascadesCache.data
+  }
+  try {
+    const data = (await api.get('/market/cascades?window=24h')) as {
+      cascades?: Array<{
+        cluster_id: string
+        size: number
+        life_min: number
+        first_news?: { title?: string; source?: string }
+        tags?: string[]
+        story_id?: string | null
+      }>
+    }
+    const items: ViralTopItem[] = (data.cascades ?? [])
+      .filter((c) => c.size >= 3 && c.life_min >= 30)
+      .sort((a, b) => b.size - a.size)
+      .slice(0, 3)
+      .map((c) => ({
+        clusterId: c.cluster_id,
+        size: c.size,
+        lifeMin: c.life_min,
+        title: c.first_news?.title ?? 'Без названия',
+        source: c.first_news?.source ?? '',
+        tags: c.tags ?? [],
+        storyId: c.story_id ?? null,
+      }))
+    cascadesCache = { at: now, data: items }
+    return items
+  } catch {
+    return null
+  }
+}
+
+/**
+ * GET /api/market/cascade-chart?cluster_id=...
+ * v2: нормализация кэш-hit — бэкенд при hit отдаёт {at, payload} вместо payload.
+ */
+export async function fetchCascadeChart(clusterId: string): Promise<CascadeChartData | null> {
+  const now = Date.now()
+  const cached = chartCache.get(clusterId)
+  if (cached && now - cached.at < CHART_TTL_MS) {
+    return cached.data
+  }
+  try {
+    const body = (await api.get(`/market/cascade-chart?cluster_id=${encodeURIComponent(clusterId)}`)) as
+      | CascadeChartData
+      | { at: number; payload: CascadeChartData }
+    // Нормализация обёртки {at, payload} (дефект бэкенда, фикс отдельным ТЗ)
+    const data = (body as { payload?: CascadeChartData }).payload?.instruments
+      ? (body as { payload: CascadeChartData }).payload
+      : (body as CascadeChartData)
+    const result = data?.instruments ? data : null
+    chartCache.set(clusterId, { at: now, data: result })
+    return result
+  } catch {
+    chartCache.set(clusterId, { at: now, data: null })
+    return null
+  }
+}
+
+/** Форматирование длительности каскада для озвучки */
+function formatLifeMin(min: number): string {
+  if (min < 60) return `${min} минут`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  if (m === 0) return `${h} ${h === 1 ? 'час' : h < 5 ? 'часа' : 'часов'}`
+  return `${h} ${h === 1 ? 'час' : h < 5 ? 'часа' : 'часов'} ${m} минут`
+}
+
+/** Движение цены от первой свечи после published_at до последней закрытой */
+function priceMovement(candles: CascadeCandle[], publishedAt: string): { pct: number; direction: 'вырос' | 'упал' } | null {
+  if (candles.length < 2) return null
+  const pubTs = new Date(publishedAt).getTime()
+  // Первая свеча после публикации
+  const startIdx = candles.findIndex((c) => c.time * 1000 >= pubTs)
+  if (startIdx === -1 || startIdx >= candles.length - 1) return null
+  const startPrice = candles[startIdx].open
+  const endPrice = candles[candles.length - 1].close
+  if (startPrice === 0) return null
+  const pct = ((endPrice - startPrice) / startPrice) * 100
+  if (Math.abs(pct) < 0.3) return null // ниже порога — молчим
+  return {
+    pct: Math.abs(pct),
+    direction: pct >= 0 ? 'вырос' : 'упал',
+  }
+}
+
+/**
+ * Билдер сегментов «Самое виральное».
+ * Детерминированный текст, без LLM.
+ */
+export async function buildViralSegments(top: ViralTopItem[]): Promise<RadioSegment[]> {
+  if (top.length === 0) return []
+  const segments: RadioSegment[] = []
+
+  // Вводная фраза
+  segments.push({
+    role: 'single',
+    text: 'Самое обсуждаемое за сегодня.',
+  })
+
+  // По каждому топу — фраза с котировочной связкой
+  for (let i = 0; i < top.length; i++) {
+    const item = top[i]
+    const parts: string[] = []
+    if (i === 0) {
+      parts.push(`Первое место — ${item.title}, ${item.size} ${pluralSources(item.size)} за ${formatLifeMin(item.lifeMin)}.`)
+    } else {
+      parts.push(`${item.title}, ${item.size} ${pluralSources(item.size)}.`)
+    }
+    if (item.tags.length > 0) {
+      parts.push(`Темы: ${item.tags.slice(0, 2).join(', ')}.`)
+    }
+
+    // Котировочная связка (задача 4): максимум для топ-3
+    if (i < 3) {
+      const chart = await fetchCascadeChart(item.clusterId)
+      if (chart && chart.instruments.length > 0) {
+        // Берём первый инструмент с движением >= 0.3%
+        for (const inst of chart.instruments) {
+          const pubAt = chart.news_markers?.[0]?.published_at
+          if (!pubAt) continue
+          const move = priceMovement(inst.candles, pubAt)
+          if (move) {
+            parts.push(`С момента публикации ${inst.ticker} ${move.direction} на ${move.pct.toFixed(1)}%.`)
+            break
+          }
+        }
+      }
+    }
+
+    segments.push({ role: 'single', text: parts.join(' ') })
+  }
+
+  return segments
+}
+
+/**
+ * Утренний бриф виральности (задача 5).
+ * GET /api/market/virality → ночная сводка; фолбэк — /cascades за сегодня.
+ */
+export async function fetchMorningViralBrief(): Promise<RadioSegment[] | null> {
+  try {
+    const data = (await api.get('/market/virality')) as {
+      scopes?: {
+        cascades_24h?: {
+          new_count?: number
+          top?: { title?: string; size?: number }
+        }
+      }
+    }
+    const scope = data.scopes?.cascades_24h
+    if (scope && scope.new_count !== undefined) {
+      const top = scope.top
+      const text = top?.title
+        ? `За ночь ${scope.new_count} новых каскадов, крупнейший — ${top.title} (${top.size ?? 0} ${pluralSources(top.size ?? 0)}).`
+        : `За ночь ${scope.new_count} новых каскадов.`
+      return [{ role: 'single', text }]
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+/** Фолбэк утреннего брифа: /cascades за сегодня с 00:00 МСК */
+export async function fetchMorningViralFallback(): Promise<RadioSegment[] | null> {
+  try {
+    const data = (await api.get('/market/cascades?window=24h')) as {
+      cascades?: Array<{
+        cluster_id: string
+        size: number
+        first_news?: { title?: string; published_at?: string }
+      }>
+    }
+    // Фильтр «за сегодня» по МСК (UTC+3)
+    const now = new Date()
+    const mskOffset = 3 * 60 * 60 * 1000
+    const mskNow = new Date(now.getTime() + mskOffset)
+    const mskMidnight = new Date(mskNow.getFullYear(), mskNow.getMonth(), mskNow.getDate()).getTime() - mskOffset
+
+    const today = (data.cascades ?? []).filter((c) => {
+      const pub = c.first_news?.published_at
+      return pub && new Date(pub).getTime() >= mskMidnight
+    })
+
+    if (today.length === 0) return null
+    const top = today.sort((a, b) => b.size - a.size)[0]
+    const text = `За сегодня ${today.length} новых каскадов, крупнейший — ${top.first_news?.title ?? 'без названия'} (${top.size} ${pluralSources(top.size)}).`
+    return [{ role: 'single', text }]
+  } catch {
+    return null
+  }
+}

@@ -62,6 +62,15 @@ function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
+/** ТЗ-251: русская плюрализация «источник / источника / источников» */
+export function pluralSources(n: number): string {
+  const mod10 = n % 10
+  const mod100 = n % 100
+  if (mod10 === 1 && mod100 !== 11) return 'источник'
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'источника'
+  return 'источников'
+}
+
 /** числовой bucket по score (бывший severity) */
 function scoreBucket(score: number): 'critical' | 'high' | 'normal' {
   if (score >= 8.5) return 'critical'
@@ -81,9 +90,18 @@ export function buildSegments(
 ): RadioSegment[] {
   const core = `${item.title}. ${item.text}`
   const scoreLine = scorePhrase(item.score)
-  const reprintNote = item.reprint
-    ? 'Это перепечатка сюжета, который уже звучал в эфире, от источника ' + item.source + '. '
-    : ''
+  // ТЗ-251: каскадная реплика вместо generic reprintNote
+  let reprintNote = ''
+  if (item.clusterSize && item.clusterSize > 1) {
+    if (item.clusterPosition === 1) {
+      reprintNote = `Сюжет подали ещё ${item.clusterSize - 1} ${pluralSources(item.clusterSize - 1)}. `
+    } else {
+      const firstSource = item.sources[0] ?? item.source
+      reprintNote = `Сюжет первым подал ${firstSource}, перепечатали ещё ${item.clusterSize - 1} ${pluralSources(item.clusterSize - 1)}. `
+    }
+  } else if (item.reprint) {
+    reprintNote = 'Это перепечатка сюжета, который уже звучал в эфире, от источника ' + item.source + '. '
+  }
 
   if (mode === 'text') {
     return [
