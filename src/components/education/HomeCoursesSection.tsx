@@ -135,7 +135,7 @@ function ContinueBlock() {
                 ) : (
                   <div className="w-12 h-12 rounded-xl flex-none" style={{ background: 'rgba(255,255,255,.04)' }} />
                 )}
-                <span className="flex-1 min-w-0 text-[14px] font-medium text-white leading-snug line-clamp-2">
+                <span className="flex-1 min-w-0 pr-28 text-[14px] font-medium text-white leading-snug line-clamp-2">
                   {c.title}
                 </span>
               </div>
