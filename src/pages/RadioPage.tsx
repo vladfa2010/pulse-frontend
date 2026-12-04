@@ -227,15 +227,19 @@ export default function RadioPage() {
       }
       return changed ? next : prev
     })
-    // POST /read для каждого id (батчем, чтобы не плодить запросы)
+    // POST /read для каждого id (параллельно, с откатом при ошибке)
     Promise.allSettled([...idsToMark].map((nid) => api.post(`/news/${nid}/read`, {})))
-      .then(scheduleFeedInvalidate)
-      .catch(() => {
-        setReadIds((prev) => {
-          const next = new Set(prev)
-          for (const nid of idsToMark) next.delete(nid)
-          return next
-        })
+      .then((results) => {
+        const failed = results.some((r) => r.status === 'rejected')
+        if (failed) {
+          setReadIds((prev) => {
+            const next = new Set(prev)
+            for (const nid of idsToMark) next.delete(nid)
+            return next
+          })
+        } else {
+          scheduleFeedInvalidate()
+        }
       })
   }, [scheduleFeedInvalidate])
 
@@ -436,7 +440,8 @@ export default function RadioPage() {
     }
     const collapsed: RadioNewsItem[] = [
       ...[...byCluster.values()].map((g) =>
-        // лучшая версия: минимальный clusterPosition, фолбэк — первая по времени
+        // лучшая версия: минимальный clusterPosition; при равенстве — больший score
+        // (unreadAll уже отсортирован по score, reduce сохраняет первый максимум)
         g.reduce((a, b) =>
           (a.clusterPosition ?? 99) <= (b.clusterPosition ?? 99) ? a : b
         )

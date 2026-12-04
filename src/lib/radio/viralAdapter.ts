@@ -10,6 +10,15 @@ import { api } from '@/lib/api'
 import type { RadioSegment } from '@/types/radio'
 import { pluralSources } from './scripts'
 
+/** ТЗ-251: плюрализация «каскад / каскада / каскадов» */
+function pluralCascades(n: number): string {
+  const mod10 = n % 10
+  const mod100 = n % 100
+  if (mod10 === 1 && mod100 !== 11) return 'новый каскад'
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'новых каскада'
+  return 'новых каскадов'
+}
+
 /** Топ вирального каскада для эфира */
 export interface ViralTopItem {
   clusterId: string
@@ -119,13 +128,31 @@ export async function fetchCascadeChart(clusterId: string): Promise<CascadeChart
   }
 }
 
+/** Плюрализация «час / часа / часов» */
+function pluralHours(n: number): string {
+  const mod10 = n % 10
+  const mod100 = n % 100
+  if (mod10 === 1 && mod100 !== 11) return 'час'
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'часа'
+  return 'часов'
+}
+
+/** Плюрализация «минута / минуты / минут» */
+function pluralMinutes(n: number): string {
+  const mod10 = n % 10
+  const mod100 = n % 100
+  if (mod10 === 1 && mod100 !== 11) return 'минута'
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'минуты'
+  return 'минут'
+}
+
 /** Форматирование длительности каскада для озвучки */
 function formatLifeMin(min: number): string {
-  if (min < 60) return `${min} минут`
+  if (min < 60) return `${min} ${pluralMinutes(min)}`
   const h = Math.floor(min / 60)
   const m = min % 60
-  if (m === 0) return `${h} ${h === 1 ? 'час' : h < 5 ? 'часа' : 'часов'}`
-  return `${h} ${h === 1 ? 'час' : h < 5 ? 'часа' : 'часов'} ${m} минут`
+  if (m === 0) return `${h} ${pluralHours(h)}`
+  return `${h} ${pluralHours(h)} ${m} ${pluralMinutes(m)}`
 }
 
 /** Движение цены от первой свечи после published_at до последней закрытой */
@@ -199,24 +226,29 @@ export async function buildViralSegments(top: ViralTopItem[]): Promise<RadioSegm
 /**
  * Утренний бриф виральности (задача 5).
  * GET /api/market/virality → ночная сводка; фолбэк — /cascades за сегодня.
+ * Реальный payload скоупа — LLM-отчёт с ключами top_topics / virality_triggers /
+ * ignition / tempo / summary (viralityAnalytics.ts). Озвучиваем summary.
  */
 export async function fetchMorningViralBrief(): Promise<RadioSegment[] | null> {
   try {
     const data = (await api.get('/market/virality')) as {
       scopes?: {
         cascades_24h?: {
-          new_count?: number
-          top?: { title?: string; size?: number }
-        }
+          summary?: string
+          top_topics?: Array<{ title?: string; takeaway?: string }>
+        } | null
       }
     }
     const scope = data.scopes?.cascades_24h
-    if (scope && scope.new_count !== undefined) {
-      const top = scope.top
-      const text = top?.title
-        ? `За ночь ${scope.new_count} новых каскадов, крупнейший — ${top.title} (${top.size ?? 0} ${pluralSources(top.size ?? 0)}).`
-        : `За ночь ${scope.new_count} новых каскадов.`
-      return [{ role: 'single', text }]
+    if (scope?.summary) {
+      return [{ role: 'single', text: `Виральность за ночь. ${scope.summary}` }]
+    }
+    // Если summary нет, но есть top_topics — озвучиваем первую тему
+    if (scope?.top_topics && scope.top_topics.length > 0) {
+      const first = scope.top_topics[0]
+      if (first?.title) {
+        return [{ role: 'single', text: `Виральность за ночь. Главная тема — ${first.title}.` }]
+      }
     }
     return null
   } catch {
@@ -234,11 +266,11 @@ export async function fetchMorningViralFallback(): Promise<RadioSegment[] | null
         first_news?: { title?: string; published_at?: string }
       }>
     }
-    // Фильтр «за сегодня» по МСК (UTC+3)
-    const now = new Date()
-    const mskOffset = 3 * 60 * 60 * 1000
-    const mskNow = new Date(now.getTime() + mskOffset)
-    const mskMidnight = new Date(mskNow.getFullYear(), mskNow.getMonth(), mskNow.getDate()).getTime() - mskOffset
+    // Полуночь МСК без зависимости от локальной tz браузера:
+    // floor((now + 3ч) / 24ч) * 24ч - 3ч — всегда 00:00 МСК текущего дня.
+    const MSK_OFFSET_MS = 3 * 60 * 60 * 1000
+    const DAY_MS = 24 * 60 * 60 * 1000
+    const mskMidnight = Math.floor((Date.now() + MSK_OFFSET_MS) / DAY_MS) * DAY_MS - MSK_OFFSET_MS
 
     const today = (data.cascades ?? []).filter((c) => {
       const pub = c.first_news?.published_at
@@ -247,7 +279,7 @@ export async function fetchMorningViralFallback(): Promise<RadioSegment[] | null
 
     if (today.length === 0) return null
     const top = today.sort((a, b) => b.size - a.size)[0]
-    const text = `За сегодня ${today.length} новых каскадов, крупнейший — ${top.first_news?.title ?? 'без названия'} (${top.size} ${pluralSources(top.size)}).`
+    const text = `За сегодня ${today.length} ${pluralCascades(today.length)}, крупнейший — ${top.first_news?.title ?? 'без названия'} (${top.size} ${pluralSources(top.size)}).`
     return [{ role: 'single', text }]
   } catch {
     return null

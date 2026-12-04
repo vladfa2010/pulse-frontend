@@ -171,20 +171,32 @@ describe('buildViralSegments — билдер сегментов (ТЗ-251)', ()
 })
 
 describe('fetchMorningViralBrief — утренний бриф (ТЗ-251)', () => {
-  it('virality с cascades_24h → фраза «за ночь N каскадов»', async () => {
+  it('virality с summary → озвучивает summary', async () => {
     mockGet.mockResolvedValueOnce({
       scopes: {
         cascades_24h: {
-          new_count: 12,
-          top: { title: 'Нефть', size: 8 },
+          summary: 'За ночь 12 новых каскадов. Крупнейший — нефтяной сюжет с 8 источниками.',
+          top_topics: [{ title: 'Нефть', takeaway: 'Рост на фоне ОПЕК' }],
         },
       },
     })
     const segs = await fetchMorningViralBrief()
     expect(segs).toHaveLength(1)
+    expect(segs![0].text).toContain('Виральность за ночь')
     expect(segs![0].text).toContain('За ночь 12 новых каскадов')
-    expect(segs![0].text).toContain('Нефть')
-    expect(segs![0].text).toContain('8 источников')
+  })
+
+  it('virality без summary, но с top_topics → озвучивает первую тему', async () => {
+    mockGet.mockResolvedValueOnce({
+      scopes: {
+        cascades_24h: {
+          top_topics: [{ title: 'Нефть', takeaway: 'Рост на фоне ОПЕК' }],
+        },
+      },
+    })
+    const segs = await fetchMorningViralBrief()
+    expect(segs).toHaveLength(1)
+    expect(segs![0].text).toContain('Главная тема — Нефть')
   })
 
   it('virality без данных → null', async () => {
@@ -201,13 +213,13 @@ describe('fetchMorningViralBrief — утренний бриф (ТЗ-251)', () =
 })
 
 describe('fetchMorningViralFallback — фолбэк за сегодня (ТЗ-251)', () => {
-  it('фильтрует каскады за сегодня по МСК', async () => {
-    const now = new Date()
-    const mskOffset = 3 * 60 * 60 * 1000
-    const mskNow = new Date(now.getTime() + mskOffset)
-    const mskMidnight = new Date(mskNow.getFullYear(), mskNow.getMonth(), mskNow.getDate()).getTime() - mskOffset
-    const todayTs = new Date(mskMidnight + 3600_000).toISOString()
-    const yesterdayTs = new Date(mskMidnight - 3600_000).toISOString()
+  it('фильтрует каскады за сегодня по МСК (независимо от tz браузера)', async () => {
+    // Независимое ожидание: полночь МСК = floor((now + 3ч) / 24ч) * 24ч - 3ч
+    const MSK_OFFSET_MS = 3 * 60 * 60 * 1000
+    const DAY_MS = 24 * 60 * 60 * 1000
+    const mskMidnight = Math.floor((Date.now() + MSK_OFFSET_MS) / DAY_MS) * DAY_MS - MSK_OFFSET_MS
+    const todayTs = new Date(mskMidnight + 3600_000).toISOString() // 01:00 МСК сегодня
+    const yesterdayTs = new Date(mskMidnight - 3600_000).toISOString() // 23:00 МСК вчера
 
     mockGet.mockResolvedValueOnce({
       cascades: [
@@ -218,8 +230,43 @@ describe('fetchMorningViralFallback — фолбэк за сегодня (ТЗ-2
 
     const segs = await fetchMorningViralFallback()
     expect(segs).toHaveLength(1)
-    expect(segs![0].text).toContain('За сегодня 1 новых каскадов')
+    expect(segs![0].text).toContain('За сегодня 1 новый каскад')
     expect(segs![0].text).toContain('Сегодня')
+  })
+
+  it('плюрализация каскадов: 1/2/5', async () => {
+    const MSK_OFFSET_MS = 3 * 60 * 60 * 1000
+    const DAY_MS = 24 * 60 * 60 * 1000
+    const mskMidnight = Math.floor((Date.now() + MSK_OFFSET_MS) / DAY_MS) * DAY_MS - MSK_OFFSET_MS
+    const todayTs = new Date(mskMidnight + 3600_000).toISOString()
+
+    // 1 каскад
+    mockGet.mockResolvedValueOnce({
+      cascades: [{ cluster_id: 'c1', size: 5, first_news: { title: 'A', published_at: todayTs } }],
+    })
+    let segs = await fetchMorningViralFallback()
+    expect(segs![0].text).toContain('1 новый каскад')
+
+    // 2 каскада
+    mockGet.mockResolvedValueOnce({
+      cascades: [
+        { cluster_id: 'c1', size: 5, first_news: { title: 'A', published_at: todayTs } },
+        { cluster_id: 'c2', size: 3, first_news: { title: 'B', published_at: todayTs } },
+      ],
+    })
+    segs = await fetchMorningViralFallback()
+    expect(segs![0].text).toContain('2 новых каскада')
+
+    // 5 каскадов
+    mockGet.mockResolvedValueOnce({
+      cascades: [1, 2, 3, 4, 5].map((i) => ({
+        cluster_id: `c${i}`,
+        size: 5,
+        first_news: { title: `T${i}`, published_at: todayTs },
+      })),
+    })
+    segs = await fetchMorningViralFallback()
+    expect(segs![0].text).toContain('5 новых каскадов')
   })
 
   it('нет каскадов за сегодня → null', async () => {

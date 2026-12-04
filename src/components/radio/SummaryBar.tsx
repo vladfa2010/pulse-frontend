@@ -223,7 +223,7 @@ export function SummaryBar({
             и есть данные. */}
         {viralEnabled && viralTop && viralTop.length > 0 && (
           <Link
-            to={viralTop[0].storyId ? `/cascades?story=${viralTop[0].storyId}` : '/cascades'}
+            to={viralTop[0].storyId ? `/cascades?tab=stories&story=${viralTop[0].storyId}` : '/cascades'}
             className="rounded-full border border-[#00D4FF]/50 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-[#00D4FF] transition-colors hover:bg-[#00D4FF]/10"
             title={`Самое обсуждаемое: ${viralTop[0].title} — ${viralTop[0].size} ${pluralSources(viralTop[0].size)}`}
           >
