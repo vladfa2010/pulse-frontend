@@ -74,7 +74,7 @@ export default function ProvidersTab() {
 
   const load = useCallback(async () => {
     try {
-      const res = await adminApi.get('/llm/providers')
+      const res = await adminApi.get('/api/admin/llm/providers')
       setData(res as ProvidersData)
     } catch (err: any) {
       toast(`Ошибка загрузки провайдеров: ${err.message}`)
@@ -88,7 +88,7 @@ export default function ProvidersTab() {
   const switchProvider = async (id: string) => {
     setSwitching(id)
     try {
-      await adminApi.put('/llm/providers/active', { provider: id })
+      await adminApi.put('/api/admin/llm/providers/active', { provider: id })
       toast(`Активный провайдер: ${id}`)
       await load()
     } catch (err: any) {
@@ -100,7 +100,7 @@ export default function ProvidersTab() {
 
   const toggleDeepseekSearch = async (enabled: boolean) => {
     try {
-      await adminApi.put('/llm/factcheck-deepseek-search', { enabled })
+      await adminApi.put('/api/admin/llm/factcheck-deepseek-search', { enabled })
       toast(`DeepSeek-поиск в фактчеке: ${enabled ? 'вкл' : 'выкл'}`)
       await load()
     } catch (err: any) {
@@ -111,7 +111,7 @@ export default function ProvidersTab() {
   const testProvider = async (id: string) => {
     setTesting(id)
     try {
-      const res = await adminApi.post('/llm/test', { provider: id }) as TestResult
+      const res = await adminApi.post('/api/admin/llm/test', { provider: id }) as TestResult
       setTestResults((prev) => ({ ...prev, [id]: res }))
     } catch (err: any) {
       setTestResults((prev) => ({ ...prev, [id]: { available: false, error: err.message } }))
