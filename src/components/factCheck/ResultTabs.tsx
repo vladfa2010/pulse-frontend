@@ -8,7 +8,7 @@ interface Props {
   result: FactCheckResultV4
 }
 
-type EngineFilter = 'all' | 'kimi' | 'yandex_ru' | 'yandex_com' | 'serper_ru' | 'serper_en'
+type EngineFilter = 'all' | 'kimi' | 'yandex_ru' | 'yandex_com' | 'serper_ru' | 'serper_en' | 'deepseek'
 
 type NormalizedEngine = Exclude<EngineFilter, 'all'>
 
@@ -17,6 +17,7 @@ function normalizeEngine(engine?: string): NormalizedEngine | undefined {
   if (engine === 'yandex_com') return 'yandex_com'
   if (engine === 'serper_ru') return 'serper_ru'
   if (engine === 'serper_en') return 'serper_en'
+  if (engine === 'deepseek') return 'deepseek'
   // legacy 'yandex' и 'yandex_ru' попадают в RU
   if (engine === 'yandex' || engine === 'yandex_ru') return 'yandex_ru'
   return undefined
@@ -28,6 +29,7 @@ const ENGINE_LABELS: Record<NormalizedEngine, string> = {
   yandex_com: 'Yandex COM',
   serper_ru: 'Serper RU',
   serper_en: 'Serper EN',
+  deepseek: 'DeepSeek',
 }
 
 const ENGINE_ICONS: Record<NormalizedEngine, string> = {
@@ -36,6 +38,7 @@ const ENGINE_ICONS: Record<NormalizedEngine, string> = {
   yandex_com: '🌐',
   serper_ru: '🇷🇺',
   serper_en: '🇺🇸',
+  deepseek: '🐋',
 }
 
 export function ResultTabs({ result }: Props) {
@@ -56,6 +59,7 @@ export function ResultTabs({ result }: Props) {
       yandex_com: [],
       serper_ru: [],
       serper_en: [],
+      deepseek: [],
     }
     for (const s of normalizedSources) {
       const engine = normalizeEngine(s.engine)

@@ -81,6 +81,8 @@ export function ProgressPanel({ stages }: Props) {
                       <span>
                         {e.engine === 'kimi'
                           ? '🤖'
+                          : e.engine === 'deepseek'
+                          ? '🐋'
                           : e.engine === 'yandex_com'
                           ? '🌐'
                           : e.engine === 'serper_ru'

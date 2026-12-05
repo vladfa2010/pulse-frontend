@@ -3,7 +3,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useNavigate } from 'react-router'
 import { adminApi } from '@/lib/api'
 import { createPortal } from 'react-dom'
-import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck } from 'lucide-react'
+import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck, Zap } from 'lucide-react'
 import UsersTab from './admin/UsersTab'
 import ActivityFeed from './admin/ActivityFeed'
 import UserDetailModal from './admin/UserDetailModal'
@@ -21,6 +21,7 @@ import PushTab from './admin/PushTab'
 import McpTab from './admin/McpTab'
 // ТЗ-207: таба «Фактчекинг» — учёт токенов, история сессий, детальная проверка
 import FactCheckingTab from './admin/FactCheckingTab'
+import ProvidersTab from './admin/ProvidersTab'
 // TZ-197-club Задача 6: таба «Клуб» — контроль доступа в закрытый Telegram-канал
 import ClubTab from './admin/ClubTab'
 
@@ -639,11 +640,11 @@ export default function Admin() {
   const [showCleanupSuccess, setShowCleanupSuccess] = useState(false)
   const [cleanupCount, setCleanupCount] = useState(0)
 
-  const [activeTab, setActiveTab] = useState<'llm' | 'sources' | 'source_settings' | 'users' | 'tags' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking'>('llm')
+  const [activeTab, setActiveTab] = useState<'llm' | 'sources' | 'source_settings' | 'users' | 'tags' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking' | 'providers'>('llm')
   // ТЗ-121: активный таб прокручиваем в видимую область полосы (только внутри
   // полосы, без горизонтального скролла страницы). Порядок = порядок кнопок в JSX.
   const tabsStripRef = useRef<HTMLDivElement>(null)
-  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'users', 'push', 'tags', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking'] as const
+  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'users', 'push', 'tags', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking', 'providers'] as const
   useEffect(() => {
     const strip = tabsStripRef.current
     const btn = strip?.querySelectorAll('button')[TAB_ORDER.indexOf(activeTab)]
@@ -1162,6 +1163,18 @@ export default function Admin() {
           >
             <ShieldCheck size={13} className="inline mr-1" />
             Фактчекинг
+          </button>
+          <button
+            onClick={() => setActiveTab('providers')}
+            className="shrink-0 whitespace-nowrap md:flex-1 px-4 py-2 rounded-md text-sm font-medium transition-all"
+            style={{
+              backgroundColor: activeTab === 'providers' ? '#111111' : 'transparent',
+              color: activeTab === 'providers' ? '#FFFFFF' : '#6B7280',
+              border: activeTab === 'providers' ? '1px solid #222222' : '1px solid transparent',
+            }}
+          >
+            <Zap size={13} className="inline mr-1" />
+            Провайдеры
           </button>
         </div>
 
@@ -1729,6 +1742,9 @@ export default function Admin() {
 
         {/* ─── FactChecking Tab (ТЗ-207: учёт токенов фактчека) ────── */}
         {activeTab === 'factchecking' && <FactCheckingTab />}
+
+        {/* ─── Providers Tab (ТЗ-217: LLM-провайдеры + голос) ─────── */}
+        {activeTab === 'providers' && <ProvidersTab />}
 
       </div>
 

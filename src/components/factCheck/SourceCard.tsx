@@ -14,6 +14,13 @@ const ENGINE_CONFIG: Record<string, { icon: string; label: string; bg: string; t
     text: 'text-blue-400',
     border: 'border-blue-900/30',
   },
+  deepseek: {
+    icon: '🐋',
+    label: 'DeepSeek',
+    bg: 'bg-purple-950/30',
+    text: 'text-purple-400',
+    border: 'border-purple-900/30',
+  },
   yandex_ru: {
     icon: '🔍',
     label: 'Yandex RU',
