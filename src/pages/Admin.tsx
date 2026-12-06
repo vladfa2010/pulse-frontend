@@ -619,6 +619,9 @@ export default function Admin() {
   const [errorsData, setErrorsData] = useState<LlmErrorsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
+  // ТЗ-253: расход LLM за период
+  const [usageData, setUsageData] = useState<any>(null)
+  const [usagePeriod, setUsagePeriod] = useState<'today' | '7d' | '30d' | 'month'>('month')
 
   // Selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -696,6 +699,14 @@ export default function Admin() {
       loadData()
     }
   }, [user, loadData])
+
+  // ТЗ-253: загрузка расхода LLM за период
+  useEffect(() => {
+    if (!user?.isAdmin) return
+    adminApi.get(`/api/admin/llm/usage?period=${usagePeriod}`)
+      .then(setUsageData)
+      .catch((err: any) => console.error('Usage load error:', err))
+  }, [user, usagePeriod])
 
   // Auto-refresh every 60s
   useEffect(() => {
@@ -1264,6 +1275,101 @@ export default function Admin() {
             )}
           </div>
         </div>
+
+        {/* ─── ТЗ-253: Расход LLM за период ────────────────────────── */}
+        {usageData && (
+          <div
+            className="rounded-xl border p-6 mb-6"
+            style={{ backgroundColor: '#111111', borderColor: '#222222' }}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-sm font-semibold" style={{ color: '#9CA3AF' }}>
+                Расход LLM за период
+              </h2>
+              <div className="flex gap-1">
+                {(['today', '7d', '30d', 'month'] as const).map((p) => (
+                  <button
+                    key={p}
+                    onClick={() => setUsagePeriod(p)}
+                    className="px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider transition-colors"
+                    style={{
+                      background: usagePeriod === p ? '#00D4FF' : 'transparent',
+                      color: usagePeriod === p ? '#060606' : '#6B7280',
+                      border: `1px solid ${usagePeriod === p ? '#00D4FF' : '#222222'}`,
+                    }}
+                  >
+                    {p === 'today' ? 'Сегодня' : p === '7d' ? '7 дней' : p === '30d' ? '30 дней' : 'Месяц'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Итоги */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-4">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: '#6B7280' }}>Вызовов</div>
+                <div className="text-lg font-bold" style={{ color: '#E5E7EB' }}>{usageData.totals.calls.toLocaleString()}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: '#6B7280' }}>Input токенов</div>
+                <div className="text-lg font-bold" style={{ color: '#E5E7EB' }}>{usageData.totals.input_tokens.toLocaleString()}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: '#6B7280' }}>Output токенов</div>
+                <div className="text-lg font-bold" style={{ color: '#E5E7EB' }}>{usageData.totals.output_tokens.toLocaleString()}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: '#6B7280' }}>Поисков</div>
+                <div className="text-lg font-bold" style={{ color: '#E5E7EB' }}>{usageData.totals.search_calls.toLocaleString()}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: '#6B7280' }}>Стоимость</div>
+                <div className="text-lg font-bold" style={{ color: '#00D4FF' }}>${usageData.totals.cost_usd.toFixed(4)}</div>
+              </div>
+            </div>
+
+            {/* По провайдерам */}
+            {usageData.by_provider.length > 0 && (
+              <div className="mb-3">
+                <div className="text-[10px] uppercase tracking-wider mb-2" style={{ color: '#6B7280' }}>По провайдерам</div>
+                <div className="flex flex-wrap gap-3">
+                  {usageData.by_provider.map((p: any) => (
+                    <div key={p.provider} className="text-xs px-3 py-1.5 rounded-full" style={{ background: '#0E0E0E', border: '1px solid #222222', color: '#E5E7EB' }}>
+                      <span style={{ color: '#00D4FF', fontWeight: 600 }}>{p.provider}</span>
+                      {' — '}{p.calls} вызовов{p.search_calls > 0 ? ` (${p.search_calls} поисков)` : ''} — ${p.cost_usd.toFixed(4)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* По методам (топ-10) */}
+            {usageData.by_method.length > 0 && (
+              <div className="mb-3">
+                <div className="text-[10px] uppercase tracking-wider mb-2" style={{ color: '#6B7280' }}>По методам (топ-10)</div>
+                <div className="flex flex-wrap gap-2">
+                  {usageData.by_method.slice(0, 10).map((m: any) => (
+                    <div key={m.method} className="text-[11px] px-2 py-1 rounded" style={{ background: '#0A0A0A', color: '#9CA3AF' }}>
+                      {m.method}: {m.calls}{m.search_calls > 0 ? ` (${m.search_calls}🔍)` : ''} — ${m.cost_usd.toFixed(4)}
+                    </div>
+                  ))}
+                  {usageData.by_method.length > 10 && (
+                    <div className="text-[11px] px-2 py-1" style={{ color: '#6B7280' }}>
+                      +{usageData.by_method.length - 10} других
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Пайплайн фактчека */}
+            {usageData.factcheck_pipeline.sessions > 0 && (
+              <div className="text-xs pt-3" style={{ borderTop: '1px solid #222222', color: '#6B7280' }}>
+                Пайплайн фактчека (V4): {usageData.factcheck_pipeline.sessions} сессий — ${usageData.factcheck_pipeline.cost_usd.toFixed(4)}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ─── Problem Articles Table ──────────────────────────────── */}
         <div

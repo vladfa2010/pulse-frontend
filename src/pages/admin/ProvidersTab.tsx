@@ -8,7 +8,7 @@
  *   POST /api/admin/llm/test               — проверка соединения
  */
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle, XCircle, Loader2, Zap } from 'lucide-react'
+import { CheckCircle, XCircle, Loader2, Zap, ChevronDown, ChevronRight, Copy, FileText } from 'lucide-react'
 import { adminApi } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 
@@ -64,6 +64,18 @@ interface TestResult {
   error?: string
 }
 
+// ТЗ-253: каталог методов
+interface LlmMethod {
+  id: string
+  task: string
+  title: string
+  contour: 'content' | 'factcheck' | 'admin'
+  file: string
+  params: { temperature?: number | string; maxTokens: string; timeoutMs: number; retry: string }
+  promptKind: 'template' | 'dynamic' | 'none'
+  prompt: string
+}
+
 export default function ProvidersTab() {
   const { toast } = useToast()
   const [data, setData] = useState<ProvidersData | null>(null)
@@ -71,6 +83,11 @@ export default function ProvidersTab() {
   const [switching, setSwitching] = useState<string | null>(null)
   const [testing, setTesting] = useState<string | null>(null)
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({})
+  // ТЗ-253: каталог методов
+  const [methods, setMethods] = useState<LlmMethod[]>([])
+  const [methodsLoading, setMethodsLoading] = useState(true)
+  const [expandedMethod, setExpandedMethod] = useState<string | null>(null)
+  const [expandedContour, setExpandedContour] = useState<Record<string, boolean>>({ content: true, factcheck: true, admin: true })
 
   const load = useCallback(async () => {
     try {
@@ -84,6 +101,14 @@ export default function ProvidersTab() {
   }, [toast])
 
   useEffect(() => { load() }, [load])
+
+  // ТЗ-253: загрузка каталога методов
+  useEffect(() => {
+    adminApi.get('/api/admin/llm/methods')
+      .then((res: any) => setMethods(res.methods || []))
+      .catch((err: any) => toast(`Ошибка загрузки методов: ${err.message}`))
+      .finally(() => setMethodsLoading(false))
+  }, [toast])
 
   const switchProvider = async (id: string) => {
     setSwitching(id)
@@ -289,6 +314,110 @@ export default function ProvidersTab() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* ─── ТЗ-253: Методы и промпты ─── */}
+      <section>
+        <h3 style={{ color: C.text, fontSize: 16, fontWeight: 600, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <FileText size={16} />
+          Методы и промпты
+          <span style={{ fontSize: 12, color: C.muted, fontWeight: 400 }}>({methods.length})</span>
+        </h3>
+        {methodsLoading ? (
+          <div style={{ color: C.muted, padding: 12 }}>Загрузка методов…</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {(['content', 'factcheck', 'admin'] as const).map((contour) => {
+              const contourMethods = methods.filter((m) => m.contour === contour)
+              if (contourMethods.length === 0) return null
+              const contourLabel = contour === 'content' ? 'Контент-контур' : contour === 'factcheck' ? 'Фактчек-контур' : 'Админ'
+              const isOpen = expandedContour[contour]
+              return (
+                <div key={contour} style={{ background: C.bgCard, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
+                  <button
+                    onClick={() => setExpandedContour((prev) => ({ ...prev, [contour]: !prev[contour] }))}
+                    style={{
+                      width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px',
+                      background: 'transparent', border: 'none', cursor: 'pointer', color: C.text,
+                      fontSize: 13, fontWeight: 600, textAlign: 'left',
+                    }}
+                  >
+                    {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    {contourLabel}
+                    <span style={{ fontSize: 11, color: C.muted, fontWeight: 400 }}>({contourMethods.length})</span>
+                  </button>
+                  {isOpen && (
+                    <div style={{ borderTop: `1px solid ${C.border}` }}>
+                      {contourMethods.map((m) => (
+                        <div key={m.id} style={{ borderBottom: `1px solid ${C.border}` }}>
+                          <button
+                            onClick={() => setExpandedMethod(expandedMethod === m.id ? null : m.id)}
+                            style={{
+                              width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px',
+                              background: 'transparent', border: 'none', cursor: 'pointer', color: C.text,
+                              fontSize: 12, textAlign: 'left',
+                            }}
+                          >
+                            {expandedMethod === m.id ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                            <span style={{ fontWeight: 600, color: C.accent, minWidth: 32 }}>{m.id}</span>
+                            <span style={{ flex: 1 }}>{m.title}</span>
+                            <span style={{ fontSize: 10, color: C.muted, display: 'flex', gap: 6 }}>
+                              {m.params.temperature !== undefined && m.params.temperature !== 'default' && (
+                                <span>temp {m.params.temperature}</span>
+                              )}
+                              <span>max {m.params.maxTokens}</span>
+                              <span>{m.params.timeoutMs / 1000}с</span>
+                              {m.params.retry !== 'нет' && <span>retry {m.params.retry}</span>}
+                            </span>
+                          </button>
+                          {expandedMethod === m.id && (
+                            <div style={{ padding: '0 14px 12px' }}>
+                              <div style={{ fontSize: 10, color: C.muted, marginBottom: 6 }}>{m.file}</div>
+                              {m.promptKind === 'none' ? (
+                                <div style={{ fontSize: 12, color: C.amber, padding: 8, background: 'rgba(251,191,36,.08)', borderRadius: 6 }}>
+                                  промпт отсутствует (не LLM-текст)
+                                </div>
+                              ) : (
+                                <>
+                                  {m.promptKind === 'dynamic' && (
+                                    <div style={{ fontSize: 10, color: C.amber, marginBottom: 4 }}>динамический</div>
+                                  )}
+                                  <div style={{ position: 'relative' }}>
+                                    <pre style={{
+                                      fontSize: 11, lineHeight: 1.5, color: C.text, background: '#0a0a0a',
+                                      border: `1px solid ${C.border}`, borderRadius: 8, padding: 12,
+                                      maxHeight: 300, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+                                      fontFamily: 'monospace', margin: 0,
+                                    }}>
+                                      {m.prompt}
+                                    </pre>
+                                    <button
+                                      onClick={() => {
+                                        navigator.clipboard?.writeText(m.prompt).catch(() => {})
+                                        toast('Промпт скопирован')
+                                      }}
+                                      style={{
+                                        position: 'absolute', top: 8, right: 8, padding: '4px 8px',
+                                        background: C.bgCard, border: `1px solid ${C.border}`, borderRadius: 6,
+                                        color: C.muted, fontSize: 10, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4,
+                                      }}
+                                    >
+                                      <Copy size={10} /> Копировать
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
       </section>
     </div>
   )
