@@ -307,7 +307,7 @@ export function useSpeech(opts?: SpeechOptions) {
             }).catch(() => {
               if (gen !== genRef.current) return
               // D3: отклонённый play() — пауза, НЕ молчаливый перескок.
-              // Повторный togglePause даст retry play() (:429-433).
+              // Повторный togglePause даст retry play() (togglePause → audioRef.play()).
               pausedRef.current = true
               setPaused(true)
             })
@@ -326,7 +326,7 @@ export function useSpeech(opts?: SpeechOptions) {
               setQueue([])
               segRef.current = 0
               entryStartedRef.current = false
-      entryMarkedRef.current = false
+              entryMarkedRef.current = false
               speakingRef.current = false
               cancelAudio()
               setCurrent(null)
@@ -389,7 +389,7 @@ export function useSpeech(opts?: SpeechOptions) {
         speakingRef.current = true
         segRef.current = 0
         entryStartedRef.current = false
-      entryMarkedRef.current = false
+        entryMarkedRef.current = false
         speakSegment()
       }
     },
@@ -432,7 +432,7 @@ export function useSpeech(opts?: SpeechOptions) {
         speakingRef.current = true
         segRef.current = 0
         entryStartedRef.current = false
-      entryMarkedRef.current = false
+        entryMarkedRef.current = false
         speakSegment()
       }
     },
@@ -447,7 +447,7 @@ export function useSpeech(opts?: SpeechOptions) {
     }
     segRef.current = 0
     entryStartedRef.current = false
-      entryMarkedRef.current = false
+    entryMarkedRef.current = false
     speakingRef.current = false
     cancelAudio()
     pausedRef.current = false
@@ -463,7 +463,7 @@ export function useSpeech(opts?: SpeechOptions) {
     setQueue([])
     segRef.current = 0
     entryStartedRef.current = false
-      entryMarkedRef.current = false
+    entryMarkedRef.current = false
     speakingRef.current = false
     cancelAudio()
     setCurrent(null)
@@ -479,7 +479,11 @@ export function useSpeech(opts?: SpeechOptions) {
     if (audioRef.current) {
       // minimax: настоящий плеер
       if (audioRef.current.paused) {
-        void audioRef.current.play().catch(() => {})
+        // ТЗ-254 (D3): retry play() после паузы — пометка по факту звука
+        void audioRef.current.play().then(() => {
+          const e = queueRef.current[0]
+          if (e) markEntryIfNeeded(e)
+        }).catch(() => {})
         pausedRef.current = false
         setPaused(false)
       } else {
@@ -511,7 +515,7 @@ export function useSpeech(opts?: SpeechOptions) {
         setPaused(true)
       }
     }
-  }, [current, supported])
+  }, [current, supported, markEntryIfNeeded])
 
   return {
     supported,

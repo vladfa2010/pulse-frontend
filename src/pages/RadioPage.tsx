@@ -182,7 +182,7 @@ export default function RadioPage() {
   // ТЗ-251: топ виральных каскадов за сегодня (кэш 60 с на адаптере)
   const [viralTop, setViralTop] = useState<ViralTopItem[] | null>(null)
 
-  // ─── Прочитанность: начатая карточка (в т.ч. скип после старта — v1 без opt-out) ───
+  // ─── Прочитанность: озвученное = прочитано (ТЗ-254 v4) — пометка по факту старта звука ───
   // ТЗ-50: после POST /read — дебаунс-инвалидация ['radio','feed'], иначе счётчик
   // «непрочитано» в плеере показывает старое значение из кэша (2 мин staleTime).
   const invalidateFeedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
