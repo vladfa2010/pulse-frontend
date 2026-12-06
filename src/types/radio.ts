@@ -103,4 +103,6 @@ export interface RadioQueueEntry {
   /** визуальный label карточки в плеере: «эфир · N из M», «по запросу», … */
   label: string
   segments: RadioSegment[]
+  /** ТЗ-254: speakCustom-псевдозапись (саммари, бриф) — marking-колбэк не вызывается */
+  isCustom?: boolean
 }

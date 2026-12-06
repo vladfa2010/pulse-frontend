@@ -96,6 +96,8 @@ export function useSpeech(opts?: SpeechOptions) {
   const queueRef = useRef<RadioQueueEntry[]>([])
   const segRef = useRef(0)
   const entryStartedRef = useRef(false)
+  /** ТЗ-254: пометка «прочитано» — по факту старта звука, не по входу в очередь */
+  const entryMarkedRef = useRef(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   /** поколение сессии: любой стоп/пропуск инвалидирует старые асинхронные колбэки */
@@ -171,6 +173,15 @@ export function useSpeech(opts?: SpeechOptions) {
     if (supported) window.speechSynthesis.cancel()
   }, [supported])
 
+  /** ТЗ-254 (D2/D4): пометка «прочитано» по факту старта звука.
+   *  Вызывается один раз на запись; speakCustom (isCustom) — пропускается. */
+  const markEntryIfNeeded = useCallback((entry: RadioQueueEntry) => {
+    if (entryMarkedRef.current) return
+    if (entry.isCustom) return // D4: speakCustom не помечает
+    entryMarkedRef.current = true
+    onEntryStartRef.current?.(entry.item)
+  }, [])
+
   /** браузерный синтез одного сегмента (общий для штатного пути и 503-фолбэка) */
   const speakBrowserSegment = useCallback(
     (seg: RadioSegment, gen: number) => {
@@ -184,6 +195,12 @@ export function useSpeech(opts?: SpeechOptions) {
       }
       u.rate = seg.role === 'guest' ? refs.current.rate * 0.97 : refs.current.rate
       u.pitch = pitch
+      // ТЗ-254 (D2): пометка по факту старта звука (utterance.onstart)
+      u.onstart = () => {
+        if (gen !== genRef.current) return
+        const entry = queueRef.current[0]
+        if (entry) markEntryIfNeeded(entry)
+      }
       const next = () => {
         if (gen !== genRef.current) return
         segRef.current += 1
@@ -193,7 +210,7 @@ export function useSpeech(opts?: SpeechOptions) {
       u.onerror = next
       window.speechSynthesis.speak(u)
     },
-    [voiceFor]
+    [voiceFor, markEntryIfNeeded]
   )
 
   const speakSegment = useCallback(() => {
@@ -208,7 +225,7 @@ export function useSpeech(opts?: SpeechOptions) {
 
     if (!entryStartedRef.current) {
       entryStartedRef.current = true
-      onEntryStartRef.current?.(entry.item)
+      // ТЗ-254: пометка НЕ здесь — по факту старта звука (D2)
       setCurrent(entry)
     }
 
@@ -219,6 +236,7 @@ export function useSpeech(opts?: SpeechOptions) {
       setQueue(queueRef.current)
       segRef.current = 0
       entryStartedRef.current = false
+      entryMarkedRef.current = false
       speakSegment()
       return
     }
@@ -282,7 +300,17 @@ export function useSpeech(opts?: SpeechOptions) {
           // не стартуем звук. Элемент собран и сидит в pause — повторный
           // togglePause даст play() через ветку audioRef выше.
           if (!pausedRef.current) {
-            void audio.play().catch(next)
+            // ТЗ-254 (D2/D3): пометка по факту старта звука; reject → пауза, не перескок
+            void audio.play().then(() => {
+              if (gen !== genRef.current) return
+              markEntryIfNeeded(entry)
+            }).catch(() => {
+              if (gen !== genRef.current) return
+              // D3: отклонённый play() — пауза, НЕ молчаливый перескок.
+              // Повторный togglePause даст retry play() (:429-433).
+              pausedRef.current = true
+              setPaused(true)
+            })
           }
         })
         .catch((err) => {
@@ -298,6 +326,7 @@ export function useSpeech(opts?: SpeechOptions) {
               setQueue([])
               segRef.current = 0
               entryStartedRef.current = false
+      entryMarkedRef.current = false
               speakingRef.current = false
               cancelAudio()
               setCurrent(null)
@@ -326,7 +355,7 @@ export function useSpeech(opts?: SpeechOptions) {
     // провайдер браузера: speechSynthesis
     const gen = genRef.current
     speakBrowserSegment(seg, gen)
-  }, [supported, speakBrowserSegment, cancelAudio])
+  }, [supported, speakBrowserSegment, cancelAudio, markEntryIfNeeded])
 
   // ref-обёртка: speakBrowserSegment колбэком ссылается на speakSegment
   const speakSegmentRef = useRef(speakSegment)
@@ -360,6 +389,7 @@ export function useSpeech(opts?: SpeechOptions) {
         speakingRef.current = true
         segRef.current = 0
         entryStartedRef.current = false
+      entryMarkedRef.current = false
         speakSegment()
       }
     },
@@ -394,7 +424,7 @@ export function useSpeech(opts?: SpeechOptions) {
         clusterPosition: null,
         clusterGrowing: null,
       }
-      const entry: RadioQueueEntry = { id: `q-${pseudo.id}`, item: pseudo, label, segments }
+      const entry: RadioQueueEntry = { id: `q-${pseudo.id}`, item: pseudo, label, segments, isCustom: true }
       queueRef.current = [...queueRef.current, entry]
       setQueue(queueRef.current)
       setUserStopped(false) // TZ-75: явный запуск — стоп-флаг больше не действует
@@ -402,6 +432,7 @@ export function useSpeech(opts?: SpeechOptions) {
         speakingRef.current = true
         segRef.current = 0
         entryStartedRef.current = false
+      entryMarkedRef.current = false
         speakSegment()
       }
     },
@@ -416,6 +447,7 @@ export function useSpeech(opts?: SpeechOptions) {
     }
     segRef.current = 0
     entryStartedRef.current = false
+      entryMarkedRef.current = false
     speakingRef.current = false
     cancelAudio()
     pausedRef.current = false
@@ -431,6 +463,7 @@ export function useSpeech(opts?: SpeechOptions) {
     setQueue([])
     segRef.current = 0
     entryStartedRef.current = false
+      entryMarkedRef.current = false
     speakingRef.current = false
     cancelAudio()
     setCurrent(null)
