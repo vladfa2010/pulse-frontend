@@ -1,7 +1,8 @@
 /**
- * ТЗ-251: тесты viralAdapter — виральность и каскады в радио.
+ * ТЗ-251/ТЗ-253: тесты viralAdapter — виральность и каскады в радио.
  * Проверяем: фильтры топа, нормализацию кэш-hit, билдер сегментов,
  * утренний бриф и фолбэк. Все запросы мокаем — без сети.
+ * ТЗ-253: моки приведены к реальной схеме cascade-chart (times/ohlc).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { api } from '@/lib/api'
@@ -30,14 +31,58 @@ beforeEach(async () => {
   fetchMorningViralFallback = mod.fetchMorningViralFallback
 })
 
+/** Реальная фикстура cascade-chart (ТЗ-253): times/ohlc, symbol может быть null.
+ *  publishedAt — за 1 час до первой свечи, чтобы priceMovement находил startIdx. */
+function makeChartFixture(opts: {
+  symbol?: string | null
+  tagName?: string
+  startPrice?: number
+  endPrice?: number
+  candleCount?: number
+}) {
+  const {
+    symbol = 'SBER',
+    tagName = 'Сбербанк',
+    startPrice = 100,
+    endPrice = 101.5,
+    candleCount = 3,
+  } = opts
+  const now = Date.now()
+  // Первая свеча — 30 минут назад, publishedAt — за час до неё
+  const firstCandleTs = now - 1800_000
+  const publishedAt = new Date(firstCandleTs - 1800_000).toISOString()
+  const times: string[] = []
+  const ohlc: number[][] = []
+  for (let i = 0; i < candleCount; i++) {
+    const ts = new Date(firstCandleTs + i * 900_000).toISOString()
+    times.push(ts)
+    const o = i === 0 ? startPrice : startPrice + (endPrice - startPrice) * (i / candleCount)
+    const c = i === candleCount - 1 ? endPrice : startPrice + (endPrice - startPrice) * ((i + 1) / candleCount)
+    ohlc.push([o, c, Math.min(o, c) - 0.5, Math.max(o, c) + 0.5])
+  }
+  return {
+    instruments: [
+      {
+        tag_id: 'tag-1',
+        tag_name: tagName,
+        symbol,
+        exchange_name: 'MOEX',
+        times,
+        ohlc,
+      },
+    ],
+    news_markers: [{ published_at: publishedAt, title: 'Новость' }],
+  }
+}
+
 describe('fetchViralTop — фильтры и маппинг (ТЗ-251)', () => {
   it('возвращает топ-3 по size с фильтрами size>=3 и life_min>=30', async () => {
     mockGet.mockResolvedValueOnce({
       cascades: [
         { cluster_id: 'c1', size: 10, life_min: 120, first_news: { title: 'A', source: 'S1' }, tags: ['t1'], story_id: 's1' },
         { cluster_id: 'c2', size: 5, life_min: 60, first_news: { title: 'B', source: 'S2' }, tags: [], story_id: null },
-        { cluster_id: 'c3', size: 2, life_min: 45, first_news: { title: 'C', source: 'S3' }, tags: [], story_id: null }, // size < 3 — отфильтрован
-        { cluster_id: 'c4', size: 8, life_min: 20, first_news: { title: 'D', source: 'S4' }, tags: [], story_id: null }, // life < 30 — отфильтрован
+        { cluster_id: 'c3', size: 2, life_min: 45, first_news: { title: 'C', source: 'S3' }, tags: [], story_id: null },
+        { cluster_id: 'c4', size: 8, life_min: 20, first_news: { title: 'D', source: 'S4' }, tags: [], story_id: null },
         { cluster_id: 'c5', size: 7, life_min: 90, first_news: { title: 'E', source: 'S5' }, tags: ['t2'], story_id: 's2' },
       ],
     })
@@ -64,14 +109,14 @@ describe('fetchViralTop — фильтры и маппинг (ТЗ-251)', () => 
   })
 })
 
-describe('buildViralSegments — билдер сегментов (ТЗ-251)', () => {
+describe('buildViralSegments — билдер сегментов (ТЗ-251/ТЗ-253)', () => {
   it('пустой топ → пустой массив', async () => {
     const segs = await buildViralSegments([])
     expect(segs).toEqual([])
   })
 
   it('один топ: вводная + фраза с местом и источниками', async () => {
-    mockGet.mockResolvedValue({ instruments: [] }) // cascade-chart без инструментов
+    mockGet.mockResolvedValue({ instruments: [] })
     const segs = await buildViralSegments([
       { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Нефть растёт', source: 'РБК', tags: ['нефть', 'рынок'], storyId: null },
     ])
@@ -82,24 +127,10 @@ describe('buildViralSegments — билдер сегментов (ТЗ-251)', ()
     expect(segs[1].text).toContain('Темы: нефть, рынок')
   })
 
-  it('котировочная связка: движение >= 0.3% добавляет фразу', async () => {
-    const now = Math.floor(Date.now() / 1000)
+  it('котировочная связка: движение >= 0.3% добавляет фразу (реальная схема times/ohlc)', async () => {
     mockGet.mockImplementation((url: string) => {
       if (url.includes('cascade-chart')) {
-        return Promise.resolve({
-          instruments: [
-            {
-              ticker: 'SBER',
-              exchange: 'MOEX',
-              name: 'Сбер',
-              candles: [
-                { time: now - 3600, open: 100, high: 101, low: 99, close: 100 },
-                { time: now, open: 100, high: 102, low: 99, close: 101.5 },
-              ],
-            },
-          ],
-          news_markers: [{ published_at: new Date((now - 3600) * 1000).toISOString(), title: 'Новость' }],
-        })
+        return Promise.resolve(makeChartFixture({ symbol: 'SBER', startPrice: 100, endPrice: 101.5 }))
       }
       return Promise.resolve({})
     })
@@ -111,23 +142,9 @@ describe('buildViralSegments — билдер сегментов (ТЗ-251)', ()
   })
 
   it('движение < 0.3% — фразы нет', async () => {
-    const now = Math.floor(Date.now() / 1000)
     mockGet.mockImplementation((url: string) => {
       if (url.includes('cascade-chart')) {
-        return Promise.resolve({
-          instruments: [
-            {
-              ticker: 'SBER',
-              exchange: 'MOEX',
-              name: 'Сбер',
-              candles: [
-                { time: now - 3600, open: 100, high: 100.1, low: 99.9, close: 100 },
-                { time: now, open: 100, high: 100.2, low: 99.8, close: 100.1 },
-              ],
-            },
-          ],
-          news_markers: [{ published_at: new Date((now - 3600) * 1000).toISOString(), title: 'Новость' }],
-        })
+        return Promise.resolve(makeChartFixture({ symbol: 'SBER', startPrice: 100, endPrice: 100.1 }))
       }
       return Promise.resolve({})
     })
@@ -138,26 +155,73 @@ describe('buildViralSegments — билдер сегментов (ТЗ-251)', ()
     expect(segs.some((s) => s.text.includes('SBER'))).toBe(false)
   })
 
-  it('нормализация кэш-hit: принимает {at, payload}', async () => {
-    const now = Math.floor(Date.now() / 1000)
+  it('symbol null → фраза с tag_name (ТЗ-253)', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('cascade-chart')) {
+        return Promise.resolve(makeChartFixture({ symbol: null, tagName: 'Сбербанк', startPrice: 100, endPrice: 101.5 }))
+      }
+      return Promise.resolve({})
+    })
+
+    const segs = await buildViralSegments([
+      { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Сбер отчёт', source: 'РБК', tags: [], storyId: null },
+    ])
+    expect(segs.some((s) => s.text.includes('Сбербанк вырос на 1.5%'))).toBe(true)
+    expect(segs.some((s) => s.text.includes('null'))).toBe(false)
+  })
+
+  it('ohlc из 1 свечи → без фразы, без падения (ТЗ-253)', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('cascade-chart')) {
+        return Promise.resolve({
+          instruments: [{ tag_id: 't1', tag_name: 'X', symbol: 'X', times: ['2026-12-06T10:00:00Z'], ohlc: [[100, 100, 99, 101]] }],
+          news_markers: [{ published_at: new Date().toISOString(), title: 'N' }],
+        })
+      }
+      return Promise.resolve({})
+    })
+
+    const segs = await buildViralSegments([
+      { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Тест', source: 'РБК', tags: [], storyId: null },
+    ])
+    expect(segs.length).toBeGreaterThanOrEqual(2)
+    expect(segs.some((s) => s.text.includes('вырос') || s.text.includes('упал'))).toBe(false)
+  })
+
+  it('пустой instruments → без фразы', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('cascade-chart')) {
+        return Promise.resolve({ instruments: [], news_markers: [{ published_at: new Date().toISOString(), title: 'N' }] })
+      }
+      return Promise.resolve({})
+    })
+
+    const segs = await buildViralSegments([
+      { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Тест', source: 'РБК', tags: [], storyId: null },
+    ])
+    expect(segs.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('news_markers пустой → без фразы', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('cascade-chart')) {
+        return Promise.resolve({ ...makeChartFixture({}), news_markers: [] })
+      }
+      return Promise.resolve({})
+    })
+
+    const segs = await buildViralSegments([
+      { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Тест', source: 'РБК', tags: [], storyId: null },
+    ])
+    expect(segs.some((s) => s.text.includes('вырос') || s.text.includes('упал'))).toBe(false)
+  })
+
+  it('нормализация кэш-hit: принимает {at, payload} (реальная схема)', async () => {
     mockGet.mockImplementation((url: string) => {
       if (url.includes('cascade-chart')) {
         return Promise.resolve({
           at: Date.now(),
-          payload: {
-            instruments: [
-              {
-                ticker: 'SBER',
-                exchange: 'MOEX',
-                name: 'Сбер',
-                candles: [
-                  { time: now - 3600, open: 100, high: 101, low: 99, close: 100 },
-                  { time: now, open: 100, high: 102, low: 99, close: 101.5 },
-                ],
-              },
-            ],
-            news_markers: [{ published_at: new Date((now - 3600) * 1000).toISOString(), title: 'Новость' }],
-          },
+          payload: makeChartFixture({ symbol: 'SBER', startPrice: 100, endPrice: 101.5 }),
         })
       }
       return Promise.resolve({})
@@ -167,6 +231,22 @@ describe('buildViralSegments — билдер сегментов (ТЗ-251)', ()
       { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Сбер отчёт', source: 'РБК', tags: [], storyId: null },
     ])
     expect(segs.some((s) => s.text.includes('SBER вырос на 1.5%'))).toBe(true)
+  })
+
+  it('buildViralSegments не бросает при ошибке cascade-chart (ТЗ-253)', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('cascade-chart')) {
+        return Promise.reject(new Error('network timeout'))
+      }
+      return Promise.resolve({})
+    })
+
+    const segs = await buildViralSegments([
+      { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Тест', source: 'РБК', tags: [], storyId: null },
+    ])
+    // Не бросает, возвращает сегменты без котировки
+    expect(segs.length).toBeGreaterThanOrEqual(2)
+    expect(segs[0].text).toContain('Самое обсуждаемое за сегодня')
   })
 })
 
@@ -214,12 +294,11 @@ describe('fetchMorningViralBrief — утренний бриф (ТЗ-251)', () =
 
 describe('fetchMorningViralFallback — фолбэк за сегодня (ТЗ-251)', () => {
   it('фильтрует каскады за сегодня по МСК (независимо от tz браузера)', async () => {
-    // Независимое ожидание: полночь МСК = floor((now + 3ч) / 24ч) * 24ч - 3ч
     const MSK_OFFSET_MS = 3 * 60 * 60 * 1000
     const DAY_MS = 24 * 60 * 60 * 1000
     const mskMidnight = Math.floor((Date.now() + MSK_OFFSET_MS) / DAY_MS) * DAY_MS - MSK_OFFSET_MS
-    const todayTs = new Date(mskMidnight + 3600_000).toISOString() // 01:00 МСК сегодня
-    const yesterdayTs = new Date(mskMidnight - 3600_000).toISOString() // 23:00 МСК вчера
+    const todayTs = new Date(mskMidnight + 3600_000).toISOString()
+    const yesterdayTs = new Date(mskMidnight - 3600_000).toISOString()
 
     mockGet.mockResolvedValueOnce({
       cascades: [
@@ -240,14 +319,12 @@ describe('fetchMorningViralFallback — фолбэк за сегодня (ТЗ-2
     const mskMidnight = Math.floor((Date.now() + MSK_OFFSET_MS) / DAY_MS) * DAY_MS - MSK_OFFSET_MS
     const todayTs = new Date(mskMidnight + 3600_000).toISOString()
 
-    // 1 каскад
     mockGet.mockResolvedValueOnce({
       cascades: [{ cluster_id: 'c1', size: 5, first_news: { title: 'A', published_at: todayTs } }],
     })
     let segs = await fetchMorningViralFallback()
     expect(segs![0].text).toContain('1 новый каскад')
 
-    // 2 каскада
     mockGet.mockResolvedValueOnce({
       cascades: [
         { cluster_id: 'c1', size: 5, first_news: { title: 'A', published_at: todayTs } },
@@ -257,7 +334,6 @@ describe('fetchMorningViralFallback — фолбэк за сегодня (ТЗ-2
     segs = await fetchMorningViralFallback()
     expect(segs![0].text).toContain('2 новых каскада')
 
-    // 5 каскадов
     mockGet.mockResolvedValueOnce({
       cascades: [1, 2, 3, 4, 5].map((i) => ({
         cluster_id: `c${i}`,

@@ -482,10 +482,15 @@ export default function RadioPage() {
 
     // 2.5. ТЗ-251: «Самое виральное за сегодня» — между саммари рынка и
     //      персональным саммари. Только если блок включён и есть данные.
+    //      ТЗ-253: try/catch — блок виральности никогда не прерывает эфир.
     if (cfgRef.current.blocks.viral !== false && viralTop && viralTop.length > 0) {
-      const viralSegments = await buildViralSegments(viralTop)
-      if (viralSegments.length > 0) {
-        speech.speakCustom('Самое виральное', viralSegments)
+      try {
+        const viralSegments = await buildViralSegments(viralTop)
+        if (viralSegments.length > 0) {
+          speech.speakCustom('Самое виральное', viralSegments)
+        }
+      } catch (err: any) {
+        console.warn(`[Radio] viral step failed, continuing broadcast: ${err?.message?.slice(0, 80)}`)
       }
     }
 

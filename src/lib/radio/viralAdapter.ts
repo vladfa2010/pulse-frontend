@@ -30,21 +30,14 @@ export interface ViralTopItem {
   storyId: string | null
 }
 
-/** Свеча инструмента из /market/cascade-chart */
-interface CascadeCandle {
-  time: number
-  open: number
-  high: number
-  low: number
-  close: number
-}
-
-/** Инструмент каскада из /market/cascade-chart */
+/** Инструмент каскада из /market/cascade-chart (реальная схема бэкенда, ТЗ-253) */
 interface CascadeInstrument {
-  ticker: string
-  exchange: string
-  name: string
-  candles: CascadeCandle[]
+  tag_id: string
+  tag_name: string
+  symbol: string | null
+  exchange_name?: string
+  times: string[]          // ISO UTC (m5)
+  ohlc: number[][]         // [open, close, low, high]
 }
 
 /** Ответ /market/cascade-chart (нормализованный) */
@@ -155,15 +148,16 @@ function formatLifeMin(min: number): string {
   return `${h} ${pluralHours(h)} ${m} ${pluralMinutes(m)}`
 }
 
-/** Движение цены от первой свечи после published_at до последней закрытой */
-function priceMovement(candles: CascadeCandle[], publishedAt: string): { pct: number; direction: 'вырос' | 'упал' } | null {
-  if (candles.length < 2) return null
+/** Движение цены от первой свечи после published_at до последней закрытой.
+ *  ТЗ-253: работаем по реальной схеме times[]+ohlc[] (не candles[]). */
+function priceMovement(inst: CascadeInstrument, publishedAt: string): { pct: number; direction: 'вырос' | 'упал' } | null {
+  if (!inst.ohlc || inst.ohlc.length < 2 || !inst.times || inst.times.length < 2) return null
   const pubTs = new Date(publishedAt).getTime()
   // Первая свеча после публикации
-  const startIdx = candles.findIndex((c) => c.time * 1000 >= pubTs)
-  if (startIdx === -1 || startIdx >= candles.length - 1) return null
-  const startPrice = candles[startIdx].open
-  const endPrice = candles[candles.length - 1].close
+  const startIdx = inst.times.findIndex((t) => new Date(t).getTime() >= pubTs)
+  if (startIdx === -1 || startIdx >= inst.ohlc.length - 1) return null
+  const startPrice = inst.ohlc[startIdx][0] // open
+  const endPrice = inst.ohlc[inst.ohlc.length - 1][1] // close
   if (startPrice === 0) return null
   const pct = ((endPrice - startPrice) / startPrice) * 100
   if (Math.abs(pct) < 0.3) return null // ниже порога — молчим
@@ -176,9 +170,21 @@ function priceMovement(candles: CascadeCandle[], publishedAt: string): { pct: nu
 /**
  * Билдер сегментов «Самое виральное».
  * Детерминированный текст, без LLM.
+ * ТЗ-253: обёрнут в try/catch — любое исключение → минимальный сегмент или [],
+ * блок виральности никогда не должен прерывать эфир.
  */
 export async function buildViralSegments(top: ViralTopItem[]): Promise<RadioSegment[]> {
   if (top.length === 0) return []
+  try {
+    return await buildViralSegmentsInner(top)
+  } catch (err: any) {
+    // ТЗ-253: любое исключение → минимальный сегмент, эфир не прерывается
+    console.warn(`[ViralAdapter] buildViralSegments failed: ${err?.message?.slice(0, 80)}`)
+    return [{ role: 'single', text: 'Самое обсуждаемое за сегодня.' }]
+  }
+}
+
+async function buildViralSegmentsInner(top: ViralTopItem[]): Promise<RadioSegment[]> {
   const segments: RadioSegment[] = []
 
   // Вводная фраза
@@ -200,20 +206,29 @@ export async function buildViralSegments(top: ViralTopItem[]): Promise<RadioSegm
       parts.push(`Темы: ${item.tags.slice(0, 2).join(', ')}.`)
     }
 
-    // Котировочная связка (задача 4): максимум для топ-3
+    // Котировочная связка (задача 4): максимум для топ-3.
+    // ТЗ-253: try/catch — падение графика одного каскада не убивает эфир.
     if (i < 3) {
-      const chart = await fetchCascadeChart(item.clusterId)
-      if (chart && chart.instruments.length > 0) {
-        // Берём первый инструмент с движением >= 0.3%
-        for (const inst of chart.instruments) {
-          const pubAt = chart.news_markers?.[0]?.published_at
-          if (!pubAt) continue
-          const move = priceMovement(inst.candles, pubAt)
-          if (move) {
-            parts.push(`С момента публикации ${inst.ticker} ${move.direction} на ${move.pct.toFixed(1)}%.`)
-            break
+      try {
+        const chart = await fetchCascadeChart(item.clusterId)
+        if (chart && chart.instruments.length > 0) {
+          // Берём первый инструмент с движением >= 0.3%
+          for (const inst of chart.instruments) {
+            if (!inst.ohlc || inst.ohlc.length < 2) continue // ТЗ-253: защита на входе
+            const pubAt = chart.news_markers?.[0]?.published_at
+            if (!pubAt) continue
+            const move = priceMovement(inst, pubAt)
+            if (move) {
+              // ТЗ-253: symbol может быть null — называем тег, не «null»
+              const name = inst.symbol ?? inst.tag_name
+              parts.push(`С момента публикации ${name} ${move.direction} на ${move.pct.toFixed(1)}%.`)
+              break
+            }
           }
         }
+      } catch (err: any) {
+        console.warn(`[ViralAdapter] cascade-chart failed for ${item.clusterId}: ${err?.message?.slice(0, 80)}`)
+        // Продолжаем без котировки — фраза уже есть
       }
     }
 
