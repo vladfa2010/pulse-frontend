@@ -34,7 +34,9 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
   const navigate = useNavigate()
   const color = typeColors[type]
 
-  const showPct = changePct != null && changePct !== 0
+  // ПРАВКА №1 к ТЗ-260 v2: порог индикатора цены — микродвижения Finam
+  // (<0.05%) округляются до нуля и не показываются (было !== 0 — «▲ 0,0%»).
+  const showPct = changePct != null && Math.abs(changePct) >= 0.05
   const up = (changePct ?? 0) > 0
   const pctColor = up ? 'rgba(52,211,153,.45)' : 'rgba(239,68,68,.45)'
   const pctText = up ? 'var(--text-success, #34D399)' : 'var(--text-error, #EF4444)'
@@ -49,7 +51,10 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
       animate={{ scale: 1, opacity: 1, y: 0 }}
       exit={{ scale: 0.8, opacity: 0, x: -20 }}
       transition={{ type: 'spring', stiffness: 400, damping: 25 }}
-      className={`inline-flex items-center gap-2 ${small ? 'h-6 pl-2.5 pr-1.5 text-xs' : 'h-9 pl-3.5 pr-2 text-sm'} rounded-pill font-medium text-text-primary relative group`}
+      // ПРАВКА №1 к ТЗ-260 v2 (мокап «пилюля v7»): высота 30px (было 36);
+      // uniform gap убран — все зазоры ровно 4px задаются на элементах
+      // (не зависят от порядка соседей); small — зазоры те же, высота не меняется
+      className={`inline-flex items-center ${small ? 'h-6 pl-2.5 pr-1.5 text-xs' : 'h-[30px] pl-3.5 pr-2 text-sm'} rounded-pill font-medium text-text-primary relative group`}
       style={{
         backgroundColor: '#161616',
         border: `1px solid ${showPct ? pctColor : `${color}40`}`,
@@ -58,7 +63,7 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
           : {}),
       }}
     >
-      {/* Colored dot */}
+      {/* Colored dot — первый элемент, отступ слева отсутствует */}
       <span
         className={`${small ? 'w-1.5 h-1.5' : 'w-2 h-2'} rounded-full flex-shrink-0`}
         style={{ backgroundColor: color }}
@@ -74,17 +79,18 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
             logAnalyticsEvent('cascade_badge_click', { tag_id: tagId, tag_name: label })
             navigate(`/cascades?window=24h&cluster=${encodeURIComponent(hasCascade.clusterId)}`)
           }}
-          className="flex items-center gap-0.5 rounded-full px-1.5 flex-shrink-0"
-          style={{ height: 22, background: 'rgba(52,211,153,.14)', border: '1px solid rgba(52,211,153,.4)', color: '#34D399', fontSize: 11, fontWeight: 700 }}
+          className="flex items-center gap-0.5 rounded-full px-1.5 ml-1 flex-shrink-0"
+          // ПРАВКА №1: те же пропорции, что у бейджа — высота 19px
+          style={{ height: 19, background: 'rgba(52,211,153,.14)', border: '1px solid rgba(52,211,153,.4)', color: '#34D399', fontSize: 11, fontWeight: 700 }}
         >
-          <Zap size={12} strokeWidth={2.5} />
+          <Zap size={11} strokeWidth={2.5} />
         </button>
       )}
 
       {/* Label */}
       <span
         onClick={onClick}
-        className={`truncate max-w-[clamp(72px,25vw,150px)] ${onClick ? 'cursor-pointer hover:opacity-80' : ''}`}
+        className={`truncate max-w-[clamp(72px,25vw,150px)] ml-1 ${onClick ? 'cursor-pointer hover:opacity-80' : ''}`}
         title={enriching ? 'Обогащается...' : label}
       >
         {label}
@@ -92,17 +98,17 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
 
       {/* ТЗ-260: % изменения за день (суффикс лейбла) */}
       {pctSuffix && (
-        <span className="text-[11px] font-bold flex-shrink-0" style={{ color: pctText }}>
+        <span className="text-[11px] font-bold ml-1 flex-shrink-0" style={{ color: pctText }}>
           {pctSuffix}
         </span>
       )}
 
       {/* Enrichment indicator */}
       {enriching && (
-        <Loader2 size={small ? 10 : 12} className="animate-spin flex-shrink-0" style={{ color: '#6B7280' }} />
+        <Loader2 size={small ? 10 : 12} className="animate-spin ml-1 flex-shrink-0" style={{ color: '#6B7280' }} />
       )}
 
-      {/* ТЗ-260: бейдж непрочитанных */}
+      {/* ТЗ-260: бейдж непрочитанных — ПРАВКА №1: 19px, цифра 11px/800 */}
       {(unreadCount ?? 0) > 0 && (
         <button
           type="button"
@@ -112,15 +118,15 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
             logAnalyticsEvent('unread_badge_click', { tag_id: tagId, tag_name: label })
             navigate(`/feed?tag=${encodeURIComponent(label)}&unread=1`)
           }}
-          className="inline-flex items-center justify-center flex-shrink-0"
+          className="inline-flex items-center justify-center ml-1 flex-shrink-0"
           style={{
-            minWidth: 22,
-            height: 22,
-            padding: '0 6px',
+            minWidth: 19,
+            height: 19,
+            padding: '0 5px',
             borderRadius: 9999,
             background: '#00D4FF',
             color: '#060606',
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: 800,
             boxShadow: '0 0 12px rgba(0,212,255,.35)',
           }}
@@ -129,7 +135,7 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
         </button>
       )}
 
-      {/* Remove button */}
+      {/* Remove button — ПРАВКА №1: был gap-2 + ml-1 (12px суммарно), теперь ровно 4px */}
       <button
         onClick={(e) => {
           e.stopPropagation()
