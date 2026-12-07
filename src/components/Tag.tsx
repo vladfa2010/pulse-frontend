@@ -38,11 +38,28 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
   // (<0.05%) округляются до нуля и не показываются (было !== 0 — «▲ 0,0%»).
   const showPct = changePct != null && Math.abs(changePct) >= 0.05
   const up = (changePct ?? 0) > 0
-  const pctColor = up ? 'rgba(52,211,153,.45)' : 'rgba(239,68,68,.45)'
+  // ПРАВКА №1 (п.4): кольцо — как у карточек новостей (sentimentConfig,
+  // NewsCard.tsx), а не пересыщенная лестница .45/.35/.12
+  const ring = up
+    ? {
+        bg: 'linear-gradient(180deg, rgba(52,211,153,0.06) 0%, rgba(52,211,153,0.02) 100%)',
+        border: 'rgba(52, 211, 153, 0.15)',
+        borderHover: 'rgba(52, 211, 153, 0.35)',
+        shadow: '0 4px 20px -4px rgba(52, 211, 153, 0.15), inset 0 -1px 0 0 rgba(52, 211, 153, 0.1)',
+        shadowHover: '0 8px 30px -4px rgba(52, 211, 153, 0.25), inset 0 -1px 0 0 rgba(52, 211, 153, 0.2)',
+      }
+    : {
+        bg: 'linear-gradient(180deg, rgba(239,68,68,0.06) 0%, rgba(239,68,68,0.02) 100%)',
+        border: 'rgba(239, 68, 68, 0.15)',
+        borderHover: 'rgba(239, 68, 68, 0.35)',
+        shadow: '0 4px 20px -4px rgba(239, 68, 68, 0.15), inset 0 -1px 0 0 rgba(239, 68, 68, 0.1)',
+        shadowHover: '0 8px 30px -4px rgba(239, 68, 68, 0.25), inset 0 -1px 0 0 rgba(239, 68, 68, 0.2)',
+      }
   const pctText = up ? 'var(--text-success, #34D399)' : 'var(--text-error, #EF4444)'
   const pctSuffix = showPct
     ? `${up ? '▲' : '▼'} ${Math.abs(changePct!).toFixed(1).replace('.', ',')}%`
     : null
+  const ringActive = showPct && !small
 
   return (
     <motion.div
@@ -51,16 +68,25 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
       animate={{ scale: 1, opacity: 1, y: 0 }}
       exit={{ scale: 0.8, opacity: 0, x: -20 }}
       transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+      // hover-лестница кольца — как у NewsCard (только при активном кольце)
+      onMouseEnter={ringActive ? (e) => {
+        e.currentTarget.style.borderColor = ring.borderHover
+        e.currentTarget.style.boxShadow = ring.shadowHover
+      } : undefined}
+      onMouseLeave={ringActive ? (e) => {
+        e.currentTarget.style.borderColor = ring.border
+        e.currentTarget.style.boxShadow = ring.shadow
+      } : undefined}
       // ПРАВКА №1 к ТЗ-260 v2 (мокап «пилюля v7»): высота 30px (было 36);
       // uniform gap убран — все зазоры ровно 4px задаются на элементах
       // (не зависят от порядка соседей); small — зазоры те же, высота не меняется
       className={`inline-flex items-center ${small ? 'h-6 pl-2.5 pr-1.5 text-xs' : 'h-[30px] pl-3.5 pr-2 text-sm'} rounded-pill font-medium text-text-primary relative group`}
       style={{
-        backgroundColor: '#161616',
-        border: `1px solid ${showPct ? pctColor : `${color}40`}`,
-        ...(showPct && !small
-          ? { boxShadow: `0 0 0 1px ${pctColor.replace('.45', '.35')}, 0 0 14px ${pctColor.replace('.45', '.12')}` }
-          : {}),
+        // активное кольцо замещает фон и рамку целиком
+        background: ringActive ? ring.bg : undefined,
+        backgroundColor: ringActive ? undefined : '#161616',
+        border: `1px solid ${ringActive ? ring.border : `${color}40`}`,
+        boxShadow: ringActive ? ring.shadow : undefined,
       }}
     >
       {/* Colored dot — первый элемент, отступ слева отсутствует */}
