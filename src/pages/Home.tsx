@@ -345,7 +345,8 @@ export default function Home() {
         if (cancelled) return
         const map: Record<string, number> = {}
         for (const q of (d?.quotes ?? [])) {
-          if (typeof q?.changePct === 'number') map[q.tagId] = q.changePct
+          // бэкенд отдаёт snake_case: { tag_id, tag_name, changePct, … }
+          if (typeof q?.changePct === 'number') map[q.tag_id] = q.changePct
         }
         setChangePctByTag(map)
       })
@@ -848,6 +849,7 @@ export default function Home() {
                       <Tag
                         label={tag.label}
                         type={tag.type}
+                        tagId={tag.id}
                         onRemove={() => handleRemoveTag(tag.id)}
                         onClick={() => {
                           logAnalyticsEvent('select_content', { content_type: 'tag_feed', item_id: tag.id })

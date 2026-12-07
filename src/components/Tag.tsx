@@ -19,6 +19,8 @@ interface TagProps {
   hasCascade?: { clusterId: string } | null
   /** Изменение цены за день: кольцо + суффикс; null/0 — скрыто */
   changePct?: number | null
+  /** ТЗ-260 §7: аналитика бейджей идёт с tag_id + tag_name */
+  tagId?: string
 }
 
 const typeColors: Record<string, string> = {
@@ -28,7 +30,7 @@ const typeColors: Record<string, string> = {
   trend: '#34D399',
 }
 
-export default function Tag({ label, type, onRemove, onClick, enriching, small, unreadCount, hasCascade, changePct }: TagProps) {
+export default function Tag({ label, type, onRemove, onClick, enriching, small, unreadCount, hasCascade, changePct, tagId }: TagProps) {
   const navigate = useNavigate()
   const color = typeColors[type]
 
@@ -69,11 +71,11 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
           title="По тегу идёт каскад"
           onClick={(e) => {
             e.stopPropagation()
-            logAnalyticsEvent('cascade_badge_click', { tag_name: label })
+            logAnalyticsEvent('cascade_badge_click', { tag_id: tagId, tag_name: label })
             navigate(`/cascades?window=24h&cluster=${encodeURIComponent(hasCascade.clusterId)}`)
           }}
           className="flex items-center gap-0.5 rounded-full px-1.5 flex-shrink-0"
-          style={{ height: 22, background: 'rgba(52,211,153,.14)', border: '1px solid rgba(52,211,153,.4)', color: '#34D399' }}
+          style={{ height: 22, background: 'rgba(52,211,153,.14)', border: '1px solid rgba(52,211,153,.4)', color: '#34D399', fontSize: 11, fontWeight: 700 }}
         >
           <Zap size={12} strokeWidth={2.5} />
         </button>
@@ -107,7 +109,7 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small, 
           title="Непрочитанные по тегу"
           onClick={(e) => {
             e.stopPropagation()
-            logAnalyticsEvent('unread_badge_click', { tag_name: label })
+            logAnalyticsEvent('unread_badge_click', { tag_id: tagId, tag_name: label })
             navigate(`/feed?tag=${encodeURIComponent(label)}&unread=1`)
           }}
           className="inline-flex items-center justify-center flex-shrink-0"
