@@ -33,8 +33,10 @@ import { canonicalCourse } from '@/lib/seo'
 import { useLessonAudio } from '@/lib/useLessonAudio'
 import { toEmbedUrl, videoHostName } from '@/lib/videoEmbed'
 import ReadMode from '@/components/education/ReadMode'
-import HighlightLayer from '@/components/education/HighlightLayer' // ТЗ-237
+import HighlightLayer from '@/components/education/HighlightLayer'
+import { ExpansionsPanel, ExpansionModal } from '@/components/education/ExpansionsPanel' // ТЗ-259 // ТЗ-237
 import { fetchHighlights, resolveQuoteToken, type Highlight } from '@/lib/educationApi' // ТЗ-237
+import { fetchExpansions, type LessonExpansion } from '@/lib/educationApi' // ТЗ-259
 import { SafeHtmlContent } from '@/components/education/SafeHtmlContent'
 import LessonTodoWidget from '@/components/education/LessonTodoWidget' // ТЗ-251
 import LessonChartBlock, { readChartBlockAttrs, type ChartBlockAttrs } from '@/components/education/LessonChartBlock'
@@ -566,6 +568,8 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
   // ТЗ-237: выделения/заметки — состояние на урок; контейнеры painting —
   // обычный вид (state, не ref — нужен ре-рендер) и контент читалки.
   const [highlights, setHighlights] = useState<Highlight[]>([])
+  const [expansions, setExpansions] = useState<LessonExpansion[]>([]) // ТЗ-259
+  const [openExpansion, setOpenExpansion] = useState<LessonExpansion | null>(null) // ТЗ-259
   const [normalContentEl, setNormalContentEl] = useState<HTMLElement | null>(null)
   const [readerContentEl, setReaderContentEl] = useState<HTMLElement | null>(null)
   const [hlCoach, setHlCoach] = useState(false)
@@ -591,6 +595,10 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
       fetchHighlights({ lesson_id: lesson.id })
         .then(d => { if (!cancelled) setHighlights(Array.isArray(d?.items) ? d.items : []) })
         .catch(() => { if (!cancelled) setHighlights([]) })
+      // ТЗ-259: материалы «Детальнее» — общий слой (гостю отдастся только ready)
+      fetchExpansions(lesson.id)
+        .then(d => { if (!cancelled) setExpansions(Array.isArray(d?.items) ? d.items : []) })
+        .catch(() => { if (!cancelled) setExpansions([]) })
     } catch {
       // тестовые моки educationApi без fetchHighlights — молча
       setHighlights([])
@@ -1182,6 +1190,8 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             onToast={showToast}
             onFirstSaved={handleFirstSaved}
             onLogin={() => openAuthModal('login')}
+            expansions={expansions}
+            onOpenExpansion={setOpenExpansion}
           />
         )}
         {lesson.text_content && chartMounts.map((m, i) => createPortal(
@@ -1445,6 +1455,13 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
           />
         )}
 
+        {/* ТЗ-259: «Детальнее» — вкладка материалов под уроком + модал.
+            Слой не участвует в прогрессе (решение 8). */}
+        {(expansions.length > 0 || (isLoggedIn && !!lesson.text_content)) && (
+          <ExpansionsPanel items={expansions} onOpen={setOpenExpansion} />
+        )}
+        <ExpansionModal expansion={openExpansion} onClose={() => setOpenExpansion(null)} />
+
         {/* ТЗ-127 Задача 6: навигация с номерами уроков; «Следующий» заблокирован
             (disabled + amber-подсказка), пока блокирующий тест не пройден —
             раньше юзер попадал на 403 test_blocked. */}
@@ -1557,6 +1574,8 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             onToast={showToast}
             onFirstSaved={handleFirstSaved}
             onLogin={() => openAuthModal('login')}
+            expansions={expansions}
+            onOpenExpansion={setOpenExpansion}
           />
         )}
 

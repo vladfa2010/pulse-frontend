@@ -2104,3 +2104,54 @@ mark.edu-hl.edu-hl-flash{animation:edu-hl-flash 1.5s ease}
 .hl-restored{border-color:rgba(0,212,255,.35) !important; transition:border-color .2s}
 /* полоса таймера undo-тоста: 100%→0 за duration (задаётся inline в Toast) */
 @keyframes hl-undo-bar{from{width:100%}to{width:0}}
+
+/* ─── ТЗ-259 «Детальнее»: инлайн-маркеры, тулбар, панель, модал ─── */
+mark.edu-exp {
+  background: transparent;
+  border-bottom: 1px dashed #c8ff00;
+  color: inherit;
+  cursor: pointer;
+  padding-bottom: 1px;
+}
+.hl-toolbar .exp-btn { color: #c8ff00; }
+.hl-toolbar .exp-btn:disabled { color: #4B5563; cursor: not-allowed; }
+.hl-toolbar .exp-ai {
+  margin-left: 4px; padding: 0 4px; border-radius: 4px;
+  background: rgba(200, 255, 0, .15); border: 1px solid rgba(200, 255, 0, .4);
+  font-size: 9px; font-weight: 800;
+}
+.exp-panel { margin: 24px 0; }
+.exp-panel-head { font-size: 14px; font-weight: 700; color: #fff; margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
+.exp-count { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 9999px; background: rgba(200,255,0,.15); border: 1px solid rgba(200,255,0,.4); color: #c8ff00; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.exp-empty { padding: 16px; border-radius: 12px; background: rgba(255,255,255,.02); border: 1px dashed rgba(255,255,255,.12); color: #9CA3AF; font-size: 13px; line-height: 1.5; }
+.exp-list { display: flex; flex-direction: column; gap: 10px; }
+.exp-card { text-align: left; width: 100%; padding: 14px 16px; border-radius: 12px; background: rgba(255,255,255,.02); border: 1px solid rgba(255,255,255,.07); transition: border-color .15s; }
+button.exp-card { cursor: pointer; }
+button.exp-card:hover { border-color: rgba(200,255,0,.35); }
+.exp-card-title { font-size: 14px; font-weight: 700; color: #fff; margin-bottom: 4px; }
+.exp-card-quote { font-size: 12px; color: #6B7280; margin-bottom: 8px; }
+.exp-card-meta { display: flex; align-items: center; gap: 12px; font-size: 11px; color: #9CA3AF; }
+.exp-card-generating { opacity: .8; }
+.exp-note { margin-top: 12px; font-size: 11px; color: #4B5563; line-height: 1.5; }
+.exp-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 400; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.exp-modal { width: 100%; max-width: 640px; max-height: 85vh; overflow-y: auto; background: #0d0f12; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; padding: 20px 24px; }
+.exp-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.exp-modal-kicker { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #c8ff00; font-weight: 700; }
+.exp-modal-close { background: none; border: none; color: #9CA3AF; cursor: pointer; }
+.exp-modal-title { font-size: 19px; font-weight: 800; color: #fff; margin: 0 0 14px; }
+.exp-modal-body { font-size: 14.5px; line-height: 1.65; color: #E5E7EB; }
+.exp-modal-body h2, .exp-modal-body h3, .exp-modal-body h4 { color: #fff; margin: 16px 0 8px; }
+.exp-modal-body p { margin: 0 0 10px; }
+.exp-modal-body ul { margin: 0 0 10px; padding-left: 20px; }
+.exp-sources { margin-top: 16px; }
+.exp-sources-title { font-size: 12px; font-weight: 700; color: #9CA3AF; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; }
+.exp-source { display: block; font-size: 13px; color: #00D4FF; text-decoration: none; padding: 3px 0; }
+.exp-source:hover { text-decoration: underline; }
+.exp-disclaimer { margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.25); color: #FBBF24; font-size: 12px; line-height: 1.5; }
+.exp-modal-foot { margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.exp-report-btn { display: inline-flex; align-items: center; gap: 5px; background: none; border: 1px solid rgba(255,255,255,.15); color: #9CA3AF; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.exp-report-btn:hover { color: #F87171; border-color: rgba(248,113,113,.4); }
+.exp-report-form { display: inline-flex; align-items: center; gap: 6px; }
+.exp-report-form input { background: #16181d; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; color: #eee; padding: 5px 10px; font-size: 12px; width: 200px; }
+.exp-report-form button { background: rgba(248,113,113,.15); border: 1px solid rgba(248,113,113,.4); color: #F87171; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.exp-generating { display: flex; align-items: center; gap: 10px; color: #9CA3AF; font-size: 13px; padding: 16px 0; }

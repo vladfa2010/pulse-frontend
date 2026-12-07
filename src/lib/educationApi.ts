@@ -767,6 +767,85 @@ export function deleteHighlight(id: string): Promise<void> {
   return api.delete(`/education/highlights/${id}`)
 }
 
+// ─── ТЗ-259: «Детальнее» — общий ИИ-слой раскрытия выделений ───────────────
+
+export interface LessonExpansion {
+  id: string
+  exact_text: string
+  prefix: string | null
+  suffix: string | null
+  pos_hint: number | null
+  title: string
+  body_md: string
+  status: 'generating' | 'ready' | 'failed' | 'hidden'
+  factcheck_status: 'verified' | 'partial' | 'failed' | null
+  factcheck_refs: { url: string; title: string; verdict: 'supports' | 'refutes' | 'unclear' }[]
+  requests_count: number
+  opens_count: number
+  edited_at: string | null
+  created_at: string
+  completed_at: string | null
+}
+
+export function requestExpansion(
+  lessonId: string,
+  body: { exact_text: string; prefix?: string | null; suffix?: string | null; pos_hint?: number | null },
+): Promise<{ expansion: LessonExpansion; deduplicated: boolean }> {
+  return api.post(`/education/lessons/${encodeURIComponent(lessonId)}/expansions`, body)
+}
+
+export function fetchExpansions(lessonId: string): Promise<{ items: LessonExpansion[] }> {
+  return api.get(`/education/lessons/${encodeURIComponent(lessonId)}/expansions`)
+}
+
+export function trackExpansionOpen(id: string): Promise<{ ok: boolean }> {
+  return api.post(`/education/expansions/${encodeURIComponent(id)}/open`, {})
+}
+
+export function reportExpansion(id: string, reason?: string): Promise<{ ok: boolean }> {
+  return api.post(`/education/expansions/${encodeURIComponent(id)}/report`, reason ? { reason } : {})
+}
+
+// ─── ТЗ-259 админ-контур ────────────────────────────────────────────────────
+
+export interface AdminExpansion {
+  id: string
+  exact_text: string
+  title: string
+  status: string
+  factcheck_status: string | null
+  body_md: string
+  requests_count: number
+  opens_count: number
+  created_at: string
+  edited_at: string | null
+  lesson_id: string
+  lesson_position: number
+  lesson_title: string
+  requested_by_email?: string | null
+}
+
+export function fetchAdminExpansions(courseId: string): Promise<{ items: AdminExpansion[] }> {
+  return api.get(`/admin/education/courses/${encodeURIComponent(courseId)}/expansions`)
+}
+
+export function saveAdminExpansion(
+  id: string,
+  patch: { title?: string; body_md?: string; status?: 'hidden' | 'ready' },
+): Promise<{ item: AdminExpansion | null }> {
+  return api.patch(`/admin/education/expansions/${encodeURIComponent(id)}`, patch)
+}
+
+export function deleteAdminExpansion(id: string): Promise<{ ok: boolean }> {
+  return api.delete(`/admin/education/expansions/${encodeURIComponent(id)}`)
+}
+
+export function fetchExpansionAnchors(lessonId: string): Promise<{
+  anchors: { expansion_id: string; exact_text: string; status: string; opens_count: number; title: string }[]
+}> {
+  return api.get(`/admin/education/lessons/${encodeURIComponent(lessonId)}/expansion-anchors`)
+}
+
 // ТЗ-237 этап 2: шеринг цитат
 export function shareHighlight(id: string): Promise<{ share_url: string }> {
   return api.post(`/education/highlights/${id}/share`, {})

@@ -24,7 +24,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
-import { Highlighter, StickyNote, Copy, Trash2, LogIn, Share2 } from 'lucide-react'
+import { Highlighter, StickyNote, Copy, Trash2, LogIn, Share2, HelpCircle } from 'lucide-react'
 import {
   createHighlight,
   updateHighlightNote,
@@ -32,6 +32,7 @@ import {
   createQuoteShare,
   type Highlight,
 } from '@/lib/educationApi'
+import { requestExpansion, type LessonExpansion } from '@/lib/educationApi' // ТЗ-259
 import QuoteShareSheet from './QuoteShare' // ТЗ-237 этап 2
 import { logAnalyticsEvent } from '@/lib/analytics'
 import { useUndoableDelete } from '@/hooks/useUndoableDelete' // ТЗ-240
@@ -136,6 +137,59 @@ export function paintHighlights(root: HTMLElement, highlights: Highlight[]): voi
   }
 }
 
+// ─── ТЗ-259: инлайн-маркеры «Детальнее» на фрагментах с готовым материалом ──
+// Пунктирное подчёркивание лайм (#c8ff00), курсор pointer (мокап экран 1).
+// Оборачиваем ПОСЛЕ хайлайтов (paintHighlights), т.к. splitText хайлайтов
+// меняет DOM; собственные маркеры идут по той же текстовой карте.
+
+function unpaintExpansions(root: HTMLElement) {
+  root.querySelectorAll('mark.edu-exp').forEach(m => {
+    const parent = m.parentNode
+    if (!parent) return
+    while (m.firstChild) parent.insertBefore(m.firstChild, m)
+    parent.removeChild(m)
+    parent.normalize()
+  })
+}
+
+function wrapExpansionRange(map: TextMap, from: number, len: number, expId: string, exact: string) {
+  let remaining = len
+  for (const node of map.nodes) {
+    if (remaining <= 0) break
+    const nodeStart = node.start
+    const nodeEnd = node.start + node.node.nodeValue!.length
+    if (nodeEnd <= from) continue
+    const localFrom = Math.max(0, from - nodeStart)
+    const localTo = Math.min(node.node.nodeValue!.length, nodeEnd - from)
+    if (localTo <= localFrom) continue
+    let target: Text = node.node
+    if (localFrom > 0) target = target.splitText(localFrom)
+    const to = Math.min(localTo - localFrom, remaining)
+    if (to < target.nodeValue!.length) target.splitText(to)
+    const mark = document.createElement('mark')
+    mark.className = 'edu-exp'
+    mark.dataset.expId = expId
+    mark.title = exact
+    target.parentNode?.replaceChild(mark, target)
+    mark.appendChild(target)
+    remaining -= to
+  }
+}
+
+export function paintExpansionMarks(root: HTMLElement, expansions: LessonExpansion[]): void {
+  unpaintExpansions(root)
+  const ready = expansions.filter(e => e.status === 'ready' && e.exact_text)
+  if (ready.length === 0) return
+  const map = collectText(root)
+  const resolved = ready
+    .map(e => ({ e, idx: resolveOccurrence(map.full, { exact_text: e.exact_text, prefix: e.prefix, suffix: e.suffix, pos_hint: e.pos_hint } as Highlight) }))
+    .filter((x): x is { e: LessonExpansion; idx: number } => x.idx !== -1)
+    .sort((a, b) => b.idx - a.idx)
+  for (const { e, idx } of resolved) {
+    wrapExpansionRange(map, idx, e.exact_text.length, e.id, e.exact_text)
+  }
+}
+
 // ─── Компонент ───────────────────────────────────────────────────────────────
 
 export type HlVariant = 'A' | 'B' | 'C'
@@ -184,11 +238,17 @@ interface Props {
   onFirstSaved?: () => void
   /** Гостевой CTA «Войдите…» — логин-модалка хоста (return на урок автоматический). */
   onLogin: () => void
+  // ─── ТЗ-259 «Детальнее» ───
+  /** Готовые материалы урока — инлайн-маркеры на фрагментах (пунктир лайм). */
+  expansions?: LessonExpansion[]
+  /** Клик по инлайн-маркеру / по готовому материалу из тулбара. */
+  onOpenExpansion?: (e: LessonExpansion) => void
 }
 
 export default function HighlightLayer({
   container, lessonId, courseSlug, courseTitle, canHighlight, isLoggedIn,
   highlights, onCreated, onUpdated, onDeleted, onRestored, onToast, onFirstSaved, onLogin,
+  expansions, onOpenExpansion,
 }: Props) {
   const navigate = useNavigate()
   // ТЗ-240: удаление из поповера — undo-паттерн (mark уходит оптимистично,
@@ -207,8 +267,27 @@ export default function HighlightLayer({
   useEffect(() => {
     if (!container) return
     paintHighlights(container, highlights)
-    return () => { if (container.isConnected) unpaint(container) }
-  }, [container, highlights, lessonId])
+    // ТЗ-259: маркеры «Детальнее» поверх (после хайлайтов — их splitText меняет DOM)
+    if (expansions && expansions.length > 0) paintExpansionMarks(container, expansions)
+    return () => {
+      if (!container.isConnected) return
+      unpaint(container)
+      unpaintExpansions(container)
+    }
+  }, [container, highlights, lessonId, expansions])
+
+  // ТЗ-259: клик по инлайн-маркеру → открыть материал (делегирование)
+  useEffect(() => {
+    if (!container || !onOpenExpansion || !expansions?.length) return
+    const onClick = (ev: MouseEvent) => {
+      const mark = (ev.target as HTMLElement).closest?.('mark.edu-exp')
+      if (!mark) return
+      const exp = expansions.find(e => e.id === (mark as HTMLElement).dataset.expId)
+      if (exp && onOpenExpansion) { ev.preventDefault(); onOpenExpansion(exp) }
+    }
+    container.addEventListener('click', onClick)
+    return () => container.removeEventListener('click', onClick)
+  }, [container, expansions, onOpenExpansion])
 
   // ─── Selection → тулбар (debounce 150 мс) ───
   useEffect(() => {
@@ -502,6 +581,41 @@ export default function HighlightLayer({
               </button>
               <button type="button" onClick={() => void handleShareFromToolbar()}>
                 <Share2 size={13} /> Поделиться
+              </button>
+              {/* ТЗ-259: «Детальнее» — общий ИИ-слой раскрытия фрагмента.
+                  Дизайн-мокап: акцент лайм, бейдж «ИИ». Больше пары
+                  предложений (>300) — disabled с подсказкой. */}
+              <button
+                type="button"
+                className="exp-btn"
+                disabled={!toolbar || toolbar.exact.length > 300}
+                title={!toolbar ? undefined : toolbar.exact.length > 300 ? 'Не более пары предложений' : 'Заказать мини-урок по фрагменту'}
+                onClick={() => {
+                  if (!toolbar) return
+                  const t = toolbar
+                  setToolbar(null)
+                  toolbarShownRef.current = false
+                  requestExpansion(lessonId, { exact_text: t.exact, prefix: t.prefix, suffix: t.suffix, pos_hint: t.posHint })
+                    .then(({ expansion }) => {
+                      if (expansion.status === 'ready' && onOpenExpansion) {
+                        onOpenExpansion(expansion)
+                      } else if (expansion.status === 'generating' && !expansion.title) {
+                        onToast('Материал собирается — пришлём уведомление')
+                      } else {
+                        onOpenExpansion?.(expansion)
+                      }
+                    })
+                    .catch((err: any) => {
+                      const msg = err?.status === 429
+                        ? 'Лимит: на бесплатном тарифе — один запрос в сутки'
+                        : err?.status === 422
+                          ? (err?.message || 'Выделите фрагмент от 20 до 300 символов')
+                          : 'Не удалось создать запрос — попробуйте позже'
+                      onToast(msg)
+                    })
+                }}
+              >
+                <HelpCircle size={13} /> Детальнее<span className="exp-ai">ИИ</span>
               </button>
             </>
           )}
