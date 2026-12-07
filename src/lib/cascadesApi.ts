@@ -49,6 +49,8 @@ export interface Cascade {
 
 export interface CascadesResponse {
   window: string
+  /** ТЗ-262 Задача 1: число каскадов в окне (без LIMIT) — для stat-карточки */
+  total: number
   cascades: Cascade[]
 }
 

@@ -91,6 +91,16 @@ export default function CascadesPage() {
     setSearchParams(buildCascadesParams(next), replace ? { replace: true } : undefined)
   }
 
+  // ТЗ-262 Задача 3: парсер гасит мёртвые ?cluster/?story на чужих табах —
+  // переписываем URL нормализованным (replace), чтобы не оставалось в
+  // адресной строке. Идемпотентно: второй проход строки совпадают.
+  useEffect(() => {
+    const desired = buildCascadesParams(params)
+    if (desired.toString() !== searchParams.toString()) {
+      setSearchParams(desired, { replace: true })
+    }
+  }, [params, searchParams, setSearchParams])
+
   // Переключение вкладки закрывает детальные панели (как в мокапе) и нормализует окно
   const switchTab = (nextTab: CascadesTab) => {
     const nextWindow = isWindowValidForTab(nextTab, window) ? window : defaultWindowForTab(nextTab)
@@ -132,7 +142,15 @@ export default function CascadesPage() {
       const totalNews = list.reduce((s, c) => s + c.size, 0)
       const biggest = list.reduce((max, c) => (c.size > (max?.size ?? 0) ? c : max), list[0])
       return [
-        { label: 'Каскадов в окне', value: String(list.length) },
+        {
+          // ТЗ-262 Задача 2: реальное число каскадов окна; hint — про обрезку LIMIT
+          label: 'Каскадов в окне',
+          value: String(cascadesQuery.data.total),
+          hint:
+            cascadesQuery.data.total > list.length
+              ? `показаны первые ${list.length}`
+              : undefined,
+        },
         { label: 'Новостей в каскадах', value: String(totalNews) },
         {
           label: 'Крупнейший каскад',

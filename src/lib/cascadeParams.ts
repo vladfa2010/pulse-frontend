@@ -81,8 +81,15 @@ export function parseCascadesParams(searchParams: URLSearchParams): CascadesPara
   const rawWindow = searchParams.get('window')?.trim() as CascadesWindow | null
   const window: CascadesWindow =
     rawWindow && isWindowValidForTab(tab, rawWindow) ? rawWindow : defaultWindowForTab(tab)
-  const cluster = searchParams.get('cluster')?.trim() || null
-  const story = searchParams.get('story')?.trim() || null
+  const rawCluster = searchParams.get('cluster')?.trim() || null
+  const rawStory = searchParams.get('story')?.trim() || null
+  // ТЗ-262 Задача 3: ?cluster легален только на табах, где панель каскада
+  // рендерится — «Каскады» (список), «Сюжеты» (панель под сюжетом, ТЗ-187),
+  // «Граф» (клик по узлу); ?story — только на «Сюжетах». Мёртвые комбинации
+  // на чужом табе гасим (CascadesPage переписывает URL нормализованным).
+  const cluster =
+    rawCluster && (tab === 'cascades' || tab === 'stories' || tab === 'graph') ? rawCluster : null
+  const story = rawStory && tab === 'stories' ? rawStory : null
   return { tab, window, cluster, story }
 }
 
