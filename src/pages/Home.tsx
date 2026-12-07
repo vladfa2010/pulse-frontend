@@ -43,7 +43,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { logAnalyticsEvent } from '@/lib/analytics'
 import { getEffectiveTagLimit, type PlanRef } from '@/lib/subscription'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useUnreadCount } from '@/contexts/UnreadCountContext'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Helmet } from 'react-helmet-async'
@@ -234,6 +234,8 @@ export default function Home() {
       queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
       queryClient.invalidateQueries({ queryKey: ['historyNews'] })
       queryClient.invalidateQueries({ queryKey: ['unreadNewsCount'] })
+      // ТЗ-260 Задача 7: бейджи облака тегов
+      queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     } catch {
       // откат optimistic-состояния при ошибке
       setDoneBucketKeys((prev) => {
@@ -298,28 +300,37 @@ export default function Home() {
     if (tagVersion > 0) {
       queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
       queryClient.invalidateQueries({ queryKey: ['historyNews'] })
+      // ТЗ-260 Задача 7: состав тегов изменился — и счётчики пересчитать
+      queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     }
   }, [tagVersion, queryClient])
 
   // ─── ТЗ-260 Задачи 3+6: сигналы облака тегов ───────────────────────────
-  // unreadByTag: null — «не загружено/недоступно» → облако рендерится как
-  // раньше (критерий 5, Правка 2). Ошибки любого источника — тихий fallback:
-  // каскад-маркер и кольцо просто скрыты, не логируем как аварию.
-  const [unreadByTag, setUnreadByTag] = useState<Record<string, number> | null>(null)
-  // Теги каскадов — в пространстве tag_id (slug, как matched_tags:
+  // ТЗ-260 Задача 7: счётчики непрочитанных — на react-query. Живут при
+  // пометках прочитанным (инвалидации в точках отметок: NewsDetailModal,
+  // read-all карусели, бакеты, SSE), не только при входе/tagVersion.
+  // data === undefined (загрузка или ошибка) → облако рендерится как раньше
+  // (критерий 5, Правка 2). Гостю запрос выключен (enabled).
+  const unreadQuery = useQuery({
+    queryKey: ['tagUnreadCounts'],
+    queryFn: () => api.get('/user/tags/unread-counts').then((d: any) => d?.counts ?? {}),
+    enabled: isLoggedIn,
+    staleTime: 30_000,
+    retry: false,
+  })
+  const unreadByTag: Record<string, number> | null = unreadQuery.data ?? null
+
+  // Каскад-маркер и кольцо цены — обычные эффекты (не счётчики). Теги
+  // каскадов — в пространстве tag_id (slug, как matched_tags:
   // portfolios.tag_id='bitcoin', tag_name='Bitcoin'), поэтому маппинг по
-  // tag.id, не по отображаемому label.
+  // tag.id, не по отображаемому label. Ошибки — тихий fallback (Правка 2).
   const [cascadeByTagId, setCascadeByTagId] = useState<Record<string, string>>({})
   const [changePctByTag, setChangePctByTag] = useState<Record<string, number>>({})
 
   useEffect(() => {
     if (!isLoggedIn) return
     let cancelled = false
-    // 1) Бейджи: непрочитанные по тегам (только авторизованные)
-    api.get('/user/tags/unread-counts')
-      .then(d => { if (!cancelled) setUnreadByTag(d?.counts ?? {}) })
-      .catch(() => { if (!cancelled) setUnreadByTag(null) })
-    // 2) Каскад-маркер: tag_id(slug) → clusterId; учитываем size>=5, при
+    // 1) Каскад-маркер: tag_id(slug) → clusterId; учитываем size>=5, при
     // нескольких каскадах на тег — самый свежий по last_seen_at (Задача 6)
     api.get('/market/cascades?window=24h')
       .then(d => {
@@ -339,7 +350,7 @@ export default function Home() {
         setCascadeByTagId(map)
       })
       .catch(() => { if (!cancelled) setCascadeByTagId({}) })
-    // 3) Кольцо цены: tag_id → changePct (503/пусто — легально, колец нет)
+    // 2) Кольцо цены: tag_id → changePct (503/пусто — легально, колец нет)
     api.get('/market/watchlist-quotes')
       .then(d => {
         if (cancelled) return

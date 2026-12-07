@@ -102,6 +102,17 @@ export default function UnreadNewsCarousel({
     const article = allArticles.find(a => a.id === newsId)
     if (!article) return
 
+    // ТЗ-260 Задача 7: оптимистичный декремент бейджей облака по тегам
+    // новости (полный refetch на карточку запрещён — паттерн ТЗ-177)
+    queryClient.setQueryData(['tagUnreadCounts'], (old: Record<string, number> | undefined) => {
+      if (!old) return old
+      const next = { ...old }
+      for (const t of (article as { matched_tags?: string[] }).matched_tags ?? []) {
+        if (typeof next[t] === 'number') next[t] = Math.max(0, next[t] - 1)
+      }
+      return next
+    })
+
     // Шаг 1: Помечаем как "будет удалена" — полупрозрачная + индикатор
     setMarkedIds(prev => new Set(prev).add(newsId))
 
@@ -265,6 +276,7 @@ export default function UnreadNewsCarousel({
       queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
       queryClient.invalidateQueries({ queryKey: ['historyNews'] })
       queryClient.invalidateQueries({ queryKey: ['unreadNewsCount'] })
+      queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     })
 
     // 4. Каскад fade-out со stagger
@@ -280,6 +292,8 @@ export default function UnreadNewsCarousel({
       // ТЗ-177: страничная структура + счётчик в ноль
       queryClient.setQueryData(['unreadNews'], { pages: [], pageParams: [] })
       queryClient.setQueryData(['unreadNewsCount'], 0)
+      // ТЗ-260 Задача 7: всё прочитано → бейджи облака обнуляются сразу
+      queryClient.setQueryData(['tagUnreadCounts'], {})
       queryClient.setQueryData(['historyNews'], (old: { pages: HistoryPage[]; pageParams: number[] } | undefined) => {
         if (!old || !old.pages || old.pages.length === 0) {
           return { pages: [{ articles: snapshot, page: 1, hasMore: false }], pageParams: [1] }

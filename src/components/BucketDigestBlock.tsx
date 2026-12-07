@@ -457,6 +457,8 @@ function BucketContent({
       queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
       queryClient.invalidateQueries({ queryKey: ['historyNews'] })
       queryClient.invalidateQueries({ queryKey: ['unreadNewsCount'] })
+      // ТЗ-260 Задача 7: бейджи облака тегов
+      queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     },
     [location, navigate, queryClient],
   )

@@ -25,6 +25,7 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Link, useSearchParams, useLocation, useNavigate } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { api } from '@/lib/api'
@@ -88,6 +89,7 @@ function SearchSectionHeader({ label, count, note, cyan }: { label: string; coun
 export default function NewsFeed() {
   const { isLoggedIn } = useAuth()
   const { open: openAuthModal } = useAuthModal()
+  const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const { q: urlQuery } = parseFeedParams(searchParams)
 
@@ -324,6 +326,8 @@ export default function NewsFeed() {
   const handleCardClick = (article: NewsArticle) => {
     logAnalyticsEvent('select_content', { content_type: 'news', item_id: article.id, title: article.title_ru || article.title_original || '' })
     api.post(`/news/${article.id}/read`, {}).catch(() => {})
+    // ТЗ-260 Задача 7: пометка прочитанным → бейджи облака на главной
+    queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     navigate(`/news/${article.slug}`, { state: { background: location } })
   }
 

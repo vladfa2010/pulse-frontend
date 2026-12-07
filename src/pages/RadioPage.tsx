@@ -190,6 +190,8 @@ export default function RadioPage() {
     if (invalidateFeedTimerRef.current) clearTimeout(invalidateFeedTimerRef.current)
     invalidateFeedTimerRef.current = setTimeout(() => {
       queryClient.invalidateQueries({ queryKey: ['radio', 'feed'] })
+      // ТЗ-260 Задача 7: озвученное = прочитанное — бейджи облака тоже
+      queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     }, 1000)
   }, [queryClient])
   useEffect(

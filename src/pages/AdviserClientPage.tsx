@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Check, Loader2, Newspaper, Plus } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { api } from '@/lib/api'
@@ -54,6 +55,7 @@ export default function AdviserClientPage() {
   const { id } = useParams<{ id: string }>()
   const clientId = Number(id)
   const { user, isLoading } = useAuth()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -284,6 +286,8 @@ export default function AdviserClientPage() {
   // Отметка прочитанного — существующим эндпоинтом ядра по news id (без изменений ядра)
   const openArticle = (article: NewsArticle) => {
     api.post(`/news/${article.id}/read`, {}).catch(() => {})
+    // ТЗ-260 Задача 7: бейджи облака тегов на главной
+    queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     setReadIds(prev => new Set(prev).add(article.id))
     if (article.slug) {
       navigate(`/news/${article.slug}`, { state: { background: location } })

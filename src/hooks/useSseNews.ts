@@ -90,6 +90,8 @@ export function useSseNews(enabled: boolean = true, isMuted: boolean = false) {
       queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
       queryClient.invalidateQueries({ queryKey: ['news'] })
       queryClient.invalidateQueries({ queryKey: ['newsSearch'] })
+      // ТЗ-260 Задача 7: новая новость — непрочитанные по тегам выросли
+      queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
 
       // New articles arrived — increment badge and play sound.
       // sound.ts has its own 3s debounce, so a following 'news' event won't double-chime.
