@@ -829,6 +829,8 @@ export interface LessonTodoItem {
   /** Урок-владелец дела — для группировки виджета по урокам. */
   lesson_position?: number | null
   lesson_title?: string | null
+  /** Урок-владелец дела (uuid) — аналитика lesson_todo_done по контракту §7. */
+  lesson_id?: string | null
   /** Дней с момента прохождения урока-владельца (суффиксы заголовков групп:
    *  «— пройден 8 дней назад»); null — урок ещё не пройден. */
   lesson_passed_days?: number | null

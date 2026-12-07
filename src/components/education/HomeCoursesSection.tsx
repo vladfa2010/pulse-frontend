@@ -125,6 +125,7 @@ function NextStepCard({ course }: { course: MyCourse }) {
     <div className="relative">
       <Link
         to={`/education/lesson/${t.lesson_slug}`}
+        onClick={() => logAnalyticsEvent('home_todo_click', { slug: t.course_slug })}
         className="block rounded-2xl p-4 transition-all hover:brightness-125"
         style={{ background: 'rgba(255,255,255,.02)', border: '1px solid rgba(0,212,255,.22)' }}
       >

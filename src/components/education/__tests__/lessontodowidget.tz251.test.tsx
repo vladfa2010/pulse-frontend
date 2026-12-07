@@ -56,7 +56,7 @@ const MOCK_TODO: LessonTodo = {
   items: [
     item({ id: 'i1', text: 'Открыть брокерский счёт', position: 1, status: 'done', lesson_position: 1, lesson_title: 'Открываем брокерский счёт', lesson_passed_days: 12 }),
     item({ id: 'i2', text: 'Пополнить счёт — любая сумма', position: 2, status: 'done', lesson_position: 1, lesson_title: 'Открываем брокерский счёт', lesson_passed_days: 12 }),
-    item({ id: 'i3', text: 'Купить акцию Сбера (SBER)', position: 1, status: 'overdue', overdue_days: 3, lesson_position: 2, lesson_title: 'Покупаем первую акцию', lesson_link_id: 'les2', lesson_passed_days: 8 }),
+    item({ id: 'i3', text: 'Купить акцию Сбера (SBER)', position: 1, status: 'overdue', overdue_days: 3, lesson_position: 2, lesson_title: 'Покупаем первую акцию', lesson_link_id: 'les2', lesson_passed_days: 8, lesson_id: 'les2' }),
     item({ id: 'i4', text: 'Зафиксировать сделку', position: 2, status: 'done', lesson_position: 2, lesson_title: 'Покупаем первую акцию', lesson_passed_days: 8 }),
     item({ id: 'i5', text: 'Настроить реинвестирование дивидендов', deadline_days: 14, position: 1, status: 'idle', lesson_position: 3, lesson_title: 'Дивиденды', lesson_passed_days: null }),
   ],
@@ -150,13 +150,13 @@ describe('ТЗ-251: виджет — интерактив', () => {
     const sberStep = screen.getByText('Купить акцию Сбера (SBER)').closest('.todo-step')!
     fireEvent.click(sberStep.querySelector('.todo-chk')!)
     expect(markTodoDoneMock).toHaveBeenCalledWith('i3')
-    expect(logEventMock).toHaveBeenCalledWith('lesson_todo_done', expect.objectContaining({ slug: 'kurs', item_id: 'i3' }))
+    expect(logEventMock).toHaveBeenCalledWith('lesson_todo_done', expect.objectContaining({ slug: 'kurs', lesson_id: 'les2' }))
     // Оптимистично: чип закрыт, счётчик вырос.
     expect(screen.getAllByText('закрыто · в срок').length).toBe(4)
     expect(screen.getByText('4 / 5')).toBeTruthy()
     fireEvent.click(sberStep.querySelector('.todo-chk')!)
     expect(unmarkTodoDoneMock).toHaveBeenCalledWith('i3')
-    expect(logEventMock).toHaveBeenCalledWith('todo_undone', expect.objectContaining({ item_id: 'i3' }))
+    expect(logEventMock).toHaveBeenCalledWith('todo_undone', expect.objectContaining({ slug: 'kurs', lesson_id: 'les2' }))
     expect(screen.getByText('просрочено на 3 дня')).toBeTruthy()
   })
 

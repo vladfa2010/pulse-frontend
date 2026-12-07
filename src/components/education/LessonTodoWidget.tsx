@@ -123,7 +123,7 @@ export default function LessonTodoWidget({
         spread: 80,
         origin: { x: 0.5, y: 0.35 },
         startVelocity: 14,
-        gravity: 0.7,
+        gravity: 0.45,
         ticks: 170,
         decay: 0.94,
         scalar: 0.9,
@@ -137,17 +137,27 @@ export default function LessonTodoWidget({
   const patchItem = (id: string, patch: Partial<LessonTodoItem>) =>
     setItems(prev => prev.map(it => (it.id === id ? { ...it, ...patch } : it)))
 
-  // Открытое состояние по серверным полям дней (для undo mute/done).
+  // Статус до перехода в done — для корректного undo (snoozed/muted не
+  // восстановишь из полей дней; UX-ревью ТЗ-251 №6).
+  const prevStatusRef = useRef(new Map<string, LessonTodoItem['status']>())
+
+  // Открытое состояние по серверным полям дней (фолбэк undo, когда prev неизвестен).
   const openStatus = (it: LessonTodoItem): LessonTodoItem['status'] =>
     (it.overdue_days ?? 0) > 0 ? 'overdue' : it.days_left != null ? 'running' : 'idle'
 
   const toggleDone = (it: LessonTodoItem) => {
     const isDone = it.status === 'done'
-    if (!isDone) patchItem(it.id, { status: 'done' })
-    else patchItem(it.id, { status: openStatus(it) })
+    if (!isDone) {
+      prevStatusRef.current.set(it.id, it.status)
+      patchItem(it.id, { status: 'done' })
+    } else {
+      const prev = prevStatusRef.current.get(it.id) ?? openStatus(it)
+      prevStatusRef.current.delete(it.id)
+      patchItem(it.id, { status: prev })
+    }
     logAnalyticsEvent(isDone ? 'todo_undone' : 'lesson_todo_done', {
       slug: courseSlug,
-      item_id: it.id,
+      lesson_id: it.lesson_id ?? undefined,
       position: it.position,
     })
     const req = isDone ? unmarkTodoDone(it.id) : markTodoDone(it.id)
@@ -163,7 +173,10 @@ export default function LessonTodoWidget({
   }
 
   // Toggle mute; клик по «Напоминания выключены» снимает mute (undo, UX-1).
+  // При активном snooze кнопка визуально выключена (.off) — и не кликабельна
+  // (иначе ложный affordance: выглядит disabled, но мьютит — UX-ревью №7).
   const toggleMute = (it: LessonTodoItem) => {
+    if (it.status === 'snoozed') return
     const isMuted = it.status === 'muted'
     patchItem(it.id, { status: isMuted ? openStatus(it) : 'muted' })
     logAnalyticsEvent('todo_muted', { slug: courseSlug, item_id: it.id })
@@ -268,6 +281,8 @@ export default function LessonTodoWidget({
                       <button
                         type="button"
                         className={`todo-chk${isDone ? ' on' : ''}`}
+                        role="checkbox"
+                        aria-checked={isDone}
                         aria-label={isDone ? 'Снять отметку' : 'Отметить сделанным'}
                         onClick={() => toggleDone(it)}
                       >

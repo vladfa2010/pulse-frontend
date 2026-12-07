@@ -98,7 +98,7 @@ function TodoRow({
         }}
         onMouseEnter={e => {
           e.currentTarget.style.color = C.error
-          e.currentTarget.style.background = 'rgba(239,68,68,.08)'
+          e.currentTarget.style.background = 'rgba(248,113,113,.08)'
         }}
         onMouseLeave={e => {
           e.currentTarget.style.color = '#4B5563'

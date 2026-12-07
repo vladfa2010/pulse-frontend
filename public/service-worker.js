@@ -92,10 +92,13 @@ self.addEventListener('notificationclick', (event) => {
 
   // ТЗ-251: action-кнопка «Отложить на 3 дня» (Android Chrome). Сниз звоним в
   // API самостоятельно — приложение может быть закрыто; навигация не нужна.
-  // Не await-им ответ ради скорости, ошибку глотаем (SW не может показать UI).
+  // Авторизация — scoped-токеном из data пуша (SW не видит JWT в localStorage;
+  // обычный fetch без Authorization дал бы молчаливый 401). Не await-им ответ
+  // ради скорости, ошибку глотаем (SW не может показать UI).
   if (event.action === 'todo_snooze' && d.item_id) {
+    const qs = d.snooze_token ? '?token=' + encodeURIComponent(d.snooze_token) : ''
     event.waitUntil(
-      fetch(`/api/education/todo/${encodeURIComponent(d.item_id)}/snooze`, {
+      fetch(`/api/education/todo/${encodeURIComponent(d.item_id)}/snooze${qs}`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
