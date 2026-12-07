@@ -152,7 +152,7 @@ function unpaintExpansions(root: HTMLElement) {
   })
 }
 
-function wrapExpansionRange(map: TextMap, from: number, len: number, expId: string, exact: string) {
+function wrapExpansionRange(map: TextMap, from: number, len: number, expId: string, exact: string, pending: boolean) {
   let remaining = len
   for (const node of map.nodes) {
     if (remaining <= 0) break
@@ -167,7 +167,7 @@ function wrapExpansionRange(map: TextMap, from: number, len: number, expId: stri
     const to = Math.min(localTo - localFrom, remaining)
     if (to < target.nodeValue!.length) target.splitText(to)
     const mark = document.createElement('mark')
-    mark.className = 'edu-exp'
+    mark.className = pending ? 'edu-exp edu-exp-pending' : 'edu-exp'
     mark.dataset.expId = expId
     mark.title = exact
     target.parentNode?.replaceChild(mark, target)
@@ -178,7 +178,9 @@ function wrapExpansionRange(map: TextMap, from: number, len: number, expId: stri
 
 export function paintExpansionMarks(root: HTMLElement, expansions: LessonExpansion[]): void {
   unpaintExpansions(root)
-  const ready = expansions.filter(e => e.status === 'ready' && e.exact_text)
+  // ТЗ-263 (решение 3): маркеры и для «собирается» — класс-модификатор
+  // edu-exp-pending (полупрозрачный + pulse в CSS)
+  const ready = expansions.filter(e => (e.status === 'ready' || e.status === 'generating') && e.exact_text)
   if (ready.length === 0) return
   const map = collectText(root)
   const resolved = ready
@@ -186,7 +188,7 @@ export function paintExpansionMarks(root: HTMLElement, expansions: LessonExpansi
     .filter((x): x is { e: LessonExpansion; idx: number } => x.idx !== -1)
     .sort((a, b) => b.idx - a.idx)
   for (const { e, idx } of resolved) {
-    wrapExpansionRange(map, idx, e.exact_text.length, e.id, e.exact_text)
+    wrapExpansionRange(map, idx, e.exact_text.length, e.id, e.exact_text, e.status === 'generating')
   }
 }
 
@@ -243,12 +245,14 @@ interface Props {
   expansions?: LessonExpansion[]
   /** Клик по инлайн-маркеру / по готовому материалу из тулбара. */
   onOpenExpansion?: (e: LessonExpansion) => void
+  /** ТЗ-263: материал только запрошен (201) — оптимистично в state хоста. */
+  onRequested?: (e: LessonExpansion) => void
 }
 
 export default function HighlightLayer({
   container, lessonId, courseSlug, courseTitle, canHighlight, isLoggedIn,
   highlights, onCreated, onUpdated, onDeleted, onRestored, onToast, onFirstSaved, onLogin,
-  expansions, onOpenExpansion,
+  expansions, onOpenExpansion, onRequested,
 }: Props) {
   const navigate = useNavigate()
   // ТЗ-240: удаление из поповера — undo-паттерн (mark уходит оптимистично,
@@ -597,6 +601,7 @@ export default function HighlightLayer({
                   toolbarShownRef.current = false
                   requestExpansion(lessonId, { exact_text: t.exact, prefix: t.prefix, suffix: t.suffix, pos_hint: t.posHint })
                     .then(({ expansion }) => {
+                      onRequested?.(expansion) // ТЗ-263: «собирается» сразу в панели
                       if (expansion.status === 'ready' && onOpenExpansion) {
                         onOpenExpansion(expansion)
                       } else if (expansion.status === 'generating' && !expansion.title) {

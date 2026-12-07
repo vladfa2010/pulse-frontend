@@ -2155,3 +2155,7 @@ button.exp-card:hover { border-color: rgba(200,255,0,.35); }
 .exp-report-form input { background: #16181d; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; color: #eee; padding: 5px 10px; font-size: 12px; width: 200px; }
 .exp-report-form button { background: rgba(248,113,113,.15); border: 1px solid rgba(248,113,113,.4); color: #F87171; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
 .exp-generating { display: flex; align-items: center; gap: 10px; color: #9CA3AF; font-size: 13px; padding: 16px 0; }
+
+/* ТЗ-263: pending-маркер «собирается» — полупрозрачный + пульс */
+mark.edu-exp-pending { opacity: .45; animation: exp-pulse 2s ease-in-out infinite; }
+@keyframes exp-pulse { 0%, 100% { opacity: .45; } 50% { opacity: .75; } }

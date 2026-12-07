@@ -7,6 +7,7 @@ import CreateCourseModal from '@/components/admin/education/CreateCourseModal'
 import ModerationPanel from '@/components/admin/education/ModerationPanel'
 import StatsPanel from '@/components/admin/education/StatsPanel'
 import FilesPanel from '@/components/admin/education/FilesPanel'
+import ExpansionReportsTable from '@/components/admin/education/ExpansionReportsTable' // ТЗ-263
 import PathSection from '@/components/admin/education/PathSection'
 import { archiveCourse, fetchCourse, fetchCourses, publishCourse, restoreCourse } from '@/components/admin/education/api'
 import SeoStatusBlock from '@/components/admin/education/SeoStatusBlock'
@@ -18,7 +19,7 @@ import type { CourseCard, CourseListItem } from '@/components/admin/education/ty
 // ТЗ-102: под-вкладка «На проверке (N)» — очередь модерации UGC; счётчик pending
 // поднимаем наверх в Admin.tsx (бейдж на самом табе).
 
-type EduSubTab = 'courses' | 'moderation' | 'stats' | 'files'
+type EduSubTab = 'courses' | 'moderation' | 'stats' | 'files' | 'reports' // ТЗ-263: жалобы на «Детальнее»
 
 export default function EducationTab({
   onModerationCount,
@@ -116,6 +117,7 @@ export default function EducationTab({
             { id: 'moderation', label: 'На проверке', count: moderationCount },
             { id: 'stats', label: 'Статистика', count: 0 },
             { id: 'files', label: 'Файлы', count: 0 },
+            { id: 'reports', label: 'Жалобы', count: 0 },
           ] as { id: EduSubTab; label: string; count: number }[]
         ).map(t => {
           const on = subTab === t.id
@@ -231,6 +233,11 @@ export default function EducationTab({
       <div style={{ display: subTab === 'files' ? 'block' : 'none' }}>
         <FilesPanel onOpenCourse={openEditor} toast={toast} toastError={toastError} />
       </div>
+      {subTab === 'reports' && (
+        <div style={{ padding: '0 4px' }}>
+          <ExpansionReportsTable onOpenCourse={openEditor} />
+        </div>
+      )}
     </div>
   )
 }

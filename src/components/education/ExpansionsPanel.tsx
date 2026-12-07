@@ -103,7 +103,7 @@ export function ExpansionModal({ expansion, onClose, onToast }: { expansion: Les
         <div className="exp-modal-foot">
           <span style={{ color: fc.color, fontSize: 12, fontWeight: 600 }}>Фактчек: {fc.text}</span>
           {reportSent ? (
-            <span style={{ color: '#9CA3AF', fontSize: 12 }}>Жалоба отправлена</span>
+            <span style={{ color: '#9CA3AF', fontSize: 12 }}>Жалоба отправлена — материал скрыт до проверки</span>
           ) : reportOpen ? (
             <span className="exp-report-form">
               <input

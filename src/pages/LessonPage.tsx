@@ -323,7 +323,9 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
   const [rmPages, setRmPages] = useState(1)
   const [visited, setVisited] = useState<Set<number>>(new Set())
   const [rmDone, setRmDone] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  // ТЗ-263 Задача 5: тост может нести кнопку-действие (string-форма
+  // сохранена для существующих вызовов)
+  const [toast, setToast] = useState<string | { message: string; actionLabel?: string; onAction?: () => void } | null>(null)
   // ТЗ-187: «Меджик-линк» — разовая ссылка для гостя (квота 2/12 ч на бэке).
   const [shareOpen, setShareOpen] = useState(false)
   const [shareUrl, setShareUrl] = useState<string | null>(null)
@@ -368,6 +370,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
       // тестовые моки '@/lib/api' без getToken / среда без fetch — молча
     }
   }, [lesson.id, isLoggedIn])
+
 
   useEffect(() => {
     if (!isLoggedIn) return
@@ -580,7 +583,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
     contentRef.current = el
     setNormalContentEl(el)
   }, [])
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string | { message: string; actionLabel?: string; onAction?: () => void }) => {
     setToast(msg)
     window.clearTimeout(toastTimerRef.current)
     toastTimerRef.current = window.setTimeout(() => setToast(null), 4500)
@@ -609,12 +612,40 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
           }
         })
         .catch(() => { if (!cancelled) setExpansions([]) })
+
     } catch {
       // тестовые моки educationApi без fetchHighlights — молча
       setHighlights([])
     }
     return () => { cancelled = true }
   }, [lesson.id, isLoggedIn])
+
+  // ТЗ-263 Задача 4: материал из тулбара «Детальнее» — сразу в state
+  const handleExpansionRequested = useCallback((e: LessonExpansion) => {
+    setExpansions(prev => prev.some(x => x.id === e.id) ? prev : [...prev, e])
+  }, [])
+
+  // ТЗ-263 Задача 4-5: poll готовности, только пока есть «собирается»;
+  // переход generating→ready → кликабельный тост.
+  useEffect(() => {
+    if (!expansions.some(e => e.status === 'generating')) return
+    const t = window.setInterval(() => {
+      fetchExpansions(lesson.id)
+        .then(d => {
+          const items = Array.isArray(d?.items) ? d.items : []
+          setExpansions(prev => {
+            const readyOnes = items.filter((x: LessonExpansion) => x.status === 'ready' && prev.some(p => p.id === x.id && p.status === 'generating'))
+            if (readyOnes.length > 0) {
+              const first = readyOnes[0]
+              showToast({ message: `Материал готов: ${first.title}`, actionLabel: 'Открыть', onAction: () => setOpenExpansion(first) })
+            }
+            return items
+          })
+        })
+        .catch(() => undefined)
+    }, 30_000)
+    return () => window.clearInterval(t)
+  }, [expansions, lesson.id, showToast])
 
   // ТЗ-237 задача 9: диплинк ?hl=<id> — прокрутка к выделению + flash.
   // Orphan/удалённый — молча открываем урок без прокрутки (9.3).
@@ -1202,6 +1233,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             onLogin={() => openAuthModal('login')}
             expansions={expansions}
             onOpenExpansion={setOpenExpansion}
+            onRequested={handleExpansionRequested}
           />
         )}
         {lesson.text_content && chartMounts.map((m, i) => createPortal(
@@ -1586,13 +1618,28 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             onLogin={() => openAuthModal('login')}
             expansions={expansions}
             onOpenExpansion={setOpenExpansion}
+            onRequested={handleExpansionRequested}
           />
         )}
 
         {/* ТЗ-132: тосты автозачёта/ошибок озвучки.
             ТЗ-134: portal в body — тот же transformed-ancestor, что и у читалки;
             иначе тост заперт в stacking context <main> под шапкой. */}
-        {toast && createPortal(<div className="lesson-toast">{toast}</div>, document.body)}
+        {toast && createPortal(
+          <div className="lesson-toast" style={typeof toast !== 'string' && toast.actionLabel ? { display: 'flex', alignItems: 'center', gap: 10 } : undefined}>
+            <span>{typeof toast === 'string' ? toast : toast.message}</span>
+            {typeof toast !== 'string' && toast.actionLabel && (
+              <button
+                type="button"
+                style={{ background: 'none', border: 'none', color: '#c8ff00', font: '700 12.5px Inter', cursor: 'pointer' }}
+                onClick={() => { const a = typeof toast !== 'string' ? toast.onAction : undefined; setToast(null); a?.() }}
+              >
+                {toast.actionLabel}
+              </button>
+            )}
+          </div>,
+          document.body,
+        )}
         {/* ТЗ-237 задача 6.2: тост первого сохранения с кнопкой «Открыть» (§2.5) */}
         {hlFirstToast && createPortal(
           <div className="lesson-toast" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

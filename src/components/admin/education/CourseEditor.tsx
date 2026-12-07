@@ -4,6 +4,7 @@ import EventsPreviewPanel from './EventsPreviewPanel'
 import LessonList from './LessonList'
 import MaterialsEditor from './MaterialsEditor'
 import ExpansionsPane from './ExpansionsPane' // ТЗ-259
+import ExpansionReportsTable from './ExpansionReportsTable' // ТЗ-263
 import NewsLinkPicker from './NewsLinkPicker'
 import StudentsPanel from './StudentsPanel'
 import SuggestionsPanel from './SuggestionsPanel'
@@ -64,6 +65,7 @@ const SUBTABS = [
   { key: 'news', label: 'Новости' },
   { key: 'students', label: 'Записавшиеся' },
   { key: 'expansions', label: 'Заказанные материалы' },
+  { key: 'reports', label: 'Жалобы' }, // ТЗ-263
 ] as const
 
 type SubTab = (typeof SUBTABS)[number]['key']
@@ -196,6 +198,9 @@ export default function CourseEditor({
           )}
           {tab === 'expansions' && (
             <ExpansionsPane courseId={course.id} toast={toast} />
+          )}
+          {tab === 'reports' && (
+            <ExpansionReportsTable courseId={course.id} />
           )}
           {tab === 'news' && (
             <NewsPane
