@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Loader2, Flag } from 'lucide-react'
 import { reportExpansion, trackExpansionOpen, type LessonExpansion } from '@/lib/educationApi'
@@ -45,8 +45,10 @@ function factcheckLabel(e: LessonExpansion): { text: string; color: string } {
 
 // ─── Модал материала (мокап экран 3) ─────────────────────────────────────────
 
-export function ExpansionModal({ expansion, onClose }: { expansion: LessonExpansion | null; onClose: () => void }) {
+export function ExpansionModal({ expansion, onClose, onToast }: { expansion: LessonExpansion | null; onClose: () => void; onToast?: (m: string) => void }) {
   const [reportOpen, setReportOpen] = useState(false)
+  const onToastRef = useRef(onToast)
+  onToastRef.current = onToast
   const [reportSent, setReportSent] = useState(false)
   const [reason, setReason] = useState('')
 
@@ -113,9 +115,15 @@ export function ExpansionModal({ expansion, onClose }: { expansion: LessonExpans
               <button
                 type="button"
                 onClick={() => {
-                  reportExpansion(expansion.id, reason.trim() || undefined)
+                  const r = reason.trim() || undefined
+                  reportExpansion(expansion.id, r)
                     .then(() => setReportSent(true))
-                    .catch(() => setReportSent(true))
+                    .catch((err: any) => {
+                      // Правка-1 ТЗ-259/2: сетевой сбой != «отправлено»;
+                      // 409 (уже жаловались) — семантически «отправлена»
+                      if (err?.status === 409) setReportSent(true)
+                      else onToastRef.current?.('Не удалось отправить — попробуйте позже')
+                    })
                 }}
               >
                 Отправить

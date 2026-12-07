@@ -597,7 +597,17 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
         .catch(() => { if (!cancelled) setHighlights([]) })
       // ТЗ-259: материалы «Детальнее» — общий слой (гостю отдастся только ready)
       fetchExpansions(lesson.id)
-        .then(d => { if (!cancelled) setExpansions(Array.isArray(d?.items) ? d.items : []) })
+        .then(d => {
+          if (cancelled) return
+          const items = Array.isArray(d?.items) ? d.items : []
+          setExpansions(items)
+          // Правка-1 ТЗ-259/3: пуш/письмо ведут на ?expansion=<id> — открываем модал
+          const expId = new URLSearchParams(window.location.search).get('expansion')
+          if (expId) {
+            const found = items.find((x: LessonExpansion) => x.id === expId)
+            if (found) setOpenExpansion(found)
+          }
+        })
         .catch(() => { if (!cancelled) setExpansions([]) })
     } catch {
       // тестовые моки educationApi без fetchHighlights — молча
@@ -1460,7 +1470,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
         {(expansions.length > 0 || (isLoggedIn && !!lesson.text_content)) && (
           <ExpansionsPanel items={expansions} onOpen={setOpenExpansion} />
         )}
-        <ExpansionModal expansion={openExpansion} onClose={() => setOpenExpansion(null)} />
+        <ExpansionModal expansion={openExpansion} onClose={() => setOpenExpansion(null)} onToast={showToast} />
 
         {/* ТЗ-127 Задача 6: навигация с номерами уроков; «Следующий» заблокирован
             (disabled + amber-подсказка), пока блокирующий тест не пройден —
