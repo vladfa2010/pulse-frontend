@@ -1,5 +1,7 @@
 import { motion } from 'framer-motion'
-import { X, Loader2 } from 'lucide-react'
+import { X, Loader2, Zap } from 'lucide-react'
+import { useNavigate } from 'react-router'
+import { logAnalyticsEvent } from '@/lib/analytics'
 
 interface TagProps {
   label: string
@@ -9,6 +11,14 @@ interface TagProps {
   enriching?: boolean
   /** Компактный размер (блок тегов в уроке, ТЗ-201) — ~35% меньше дефолта */
   small?: boolean
+  // ─── ТЗ-260: сигналы на пилюле облака (все опциональны — без них
+  // текущий вид; старые вызовы работают без правок) ───
+  /** Число непрочитанных — бейдж; 0/undefined — не рендерится */
+  unreadCount?: number
+  /** Каскад-маркер: клик → деталь каскада на /cascades */
+  hasCascade?: { clusterId: string } | null
+  /** Изменение цены за день: кольцо + суффикс; null/0 — скрыто */
+  changePct?: number | null
 }
 
 const typeColors: Record<string, string> = {
@@ -18,8 +28,17 @@ const typeColors: Record<string, string> = {
   trend: '#34D399',
 }
 
-export default function Tag({ label, type, onRemove, onClick, enriching, small }: TagProps) {
+export default function Tag({ label, type, onRemove, onClick, enriching, small, unreadCount, hasCascade, changePct }: TagProps) {
+  const navigate = useNavigate()
   const color = typeColors[type]
+
+  const showPct = changePct != null && changePct !== 0
+  const up = (changePct ?? 0) > 0
+  const pctColor = up ? 'rgba(52,211,153,.45)' : 'rgba(239,68,68,.45)'
+  const pctText = up ? 'var(--text-success, #34D399)' : 'var(--text-error, #EF4444)'
+  const pctSuffix = showPct
+    ? `${up ? '▲' : '▼'} ${Math.abs(changePct!).toFixed(1).replace('.', ',')}%`
+    : null
 
   return (
     <motion.div
@@ -31,7 +50,10 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small }
       className={`inline-flex items-center gap-2 ${small ? 'h-6 pl-2.5 pr-1.5 text-xs' : 'h-9 pl-3.5 pr-2 text-sm'} rounded-pill font-medium text-text-primary relative group`}
       style={{
         backgroundColor: '#161616',
-        border: `1px solid ${color}40`,
+        border: `1px solid ${showPct ? pctColor : `${color}40`}`,
+        ...(showPct && !small
+          ? { boxShadow: `0 0 0 1px ${pctColor.replace('.45', '.35')}, 0 0 14px ${pctColor.replace('.45', '.12')}` }
+          : {}),
       }}
     >
       {/* Colored dot */}
@@ -39,6 +61,23 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small }
         className={`${small ? 'w-1.5 h-1.5' : 'w-2 h-2'} rounded-full flex-shrink-0`}
         style={{ backgroundColor: color }}
       />
+
+      {/* ТЗ-260: каскад-маркер (молния) — порядок: точка → молния → лейбл */}
+      {hasCascade && (
+        <button
+          type="button"
+          title="По тегу идёт каскад"
+          onClick={(e) => {
+            e.stopPropagation()
+            logAnalyticsEvent('cascade_badge_click', { tag_name: label })
+            navigate(`/cascades?window=24h&cluster=${encodeURIComponent(hasCascade.clusterId)}`)
+          }}
+          className="flex items-center gap-0.5 rounded-full px-1.5 flex-shrink-0"
+          style={{ height: 22, background: 'rgba(52,211,153,.14)', border: '1px solid rgba(52,211,153,.4)', color: '#34D399' }}
+        >
+          <Zap size={12} strokeWidth={2.5} />
+        </button>
+      )}
 
       {/* Label */}
       <span
@@ -49,9 +88,43 @@ export default function Tag({ label, type, onRemove, onClick, enriching, small }
         {label}
       </span>
 
+      {/* ТЗ-260: % изменения за день (суффикс лейбла) */}
+      {pctSuffix && (
+        <span className="text-[11px] font-bold flex-shrink-0" style={{ color: pctText }}>
+          {pctSuffix}
+        </span>
+      )}
+
       {/* Enrichment indicator */}
       {enriching && (
         <Loader2 size={small ? 10 : 12} className="animate-spin flex-shrink-0" style={{ color: '#6B7280' }} />
+      )}
+
+      {/* ТЗ-260: бейдж непрочитанных */}
+      {(unreadCount ?? 0) > 0 && (
+        <button
+          type="button"
+          title="Непрочитанные по тегу"
+          onClick={(e) => {
+            e.stopPropagation()
+            logAnalyticsEvent('unread_badge_click', { tag_name: label })
+            navigate(`/feed?tag=${encodeURIComponent(label)}&unread=1`)
+          }}
+          className="inline-flex items-center justify-center flex-shrink-0"
+          style={{
+            minWidth: 22,
+            height: 22,
+            padding: '0 6px',
+            borderRadius: 9999,
+            background: '#00D4FF',
+            color: '#060606',
+            fontSize: 12,
+            fontWeight: 800,
+            boxShadow: '0 0 12px rgba(0,212,255,.35)',
+          }}
+        >
+          {unreadCount}
+        </button>
       )}
 
       {/* Remove button */}

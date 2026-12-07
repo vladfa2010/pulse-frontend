@@ -35,26 +35,48 @@ describe('feedParams', () => {
       expect(params.get('tag')).toBe('Сбербанк')
       expect(params.get('q')).toBe('дивиденды')
     })
+
+    // ТЗ-260 Задача 5: режим «только непрочитанные»
+    it('builds unread flag last (ТЗ-260)', () => {
+      const params = buildFeedParams('Сбербанк', null, true)
+      expect(params.toString()).toBe(
+        'tag=%D0%A1%D0%B1%D0%B5%D1%80%D0%B1%D0%B0%D0%BD%D0%BA&unread=1'
+      )
+    })
+
+    it('omits unread by default (back-compat)', () => {
+      expect(buildFeedParams('Сбербанк', null).get('unread')).toBeNull()
+    })
   })
 
   describe('parseFeedParams', () => {
     it('parses empty params', () => {
-      expect(parseFeedParams(new URLSearchParams())).toEqual({ tag: null, q: null })
+      expect(parseFeedParams(new URLSearchParams())).toEqual({ tag: null, q: null, unread: false })
     })
 
     it('parses tag and q', () => {
       const sp = new URLSearchParams('tag=Сбербанк&q=дивиденды')
-      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: 'дивиденды' })
+      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: 'дивиденды', unread: false })
     })
 
     it('normalizes empty strings to null', () => {
       const sp = new URLSearchParams('tag=&q=')
-      expect(parseFeedParams(sp)).toEqual({ tag: null, q: null })
+      expect(parseFeedParams(sp)).toEqual({ tag: null, q: null, unread: false })
     })
 
     it('trims whitespace', () => {
       const sp = new URLSearchParams('tag=  Сбербанк  &q=  дивиденды  ')
-      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: 'дивиденды' })
+      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: 'дивиденды', unread: false })
+    })
+
+    it('parses unread=1 (ТЗ-260)', () => {
+      const sp = new URLSearchParams('tag=Сбербанк&unread=1')
+      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: null, unread: true })
+    })
+
+    it('unread absent → false', () => {
+      const sp = new URLSearchParams('tag=Сбербанк')
+      expect(parseFeedParams(sp).unread).toBe(false)
     })
   })
 })

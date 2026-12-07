@@ -114,6 +114,8 @@ export default function NewsFeed() {
   // ТЗ-216: возврат фокуса в поле поиска после очистки крестиком
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [activeTagId, setActiveTagId] = useState<string | null>(null)
+  // ТЗ-260 Задача 5: режим «только непрочитанные» (?unread=1, только с тегом)
+  const [unreadOnly, setUnreadOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const location = useLocation()
   const navigate = useNavigate()
@@ -165,12 +167,14 @@ export default function NewsFeed() {
   // ─── Синхронизация URL → state (back/forward, открытие по ссылке) ─────
   useEffect(() => {
     if (!tagsLoaded) return
-    const { tag: nextTag, q: nextQ } = parseFeedParams(searchParams)
+    const { tag: nextTag, q: nextQ, unread: urlUnread } = parseFeedParams(searchParams)
     const matched = nextTag
       ? tags.find((t: TagItem) => t.tag_name === nextTag || t.tag_id === nextTag) || null
       : null
     setActiveTagId(matched ? matched.tag_id : null)
     setFilter(nextQ ?? '')
+    // Без тега unread игнорируется (главная лента не меняется — ТЗ-260)
+    setUnreadOnly(!!matched && urlUnread)
   }, [searchParams, tagsLoaded, tags])
 
   // ─── Fallback: чужой тег → подставляем как поисковый запрос q ─────────
@@ -185,12 +189,14 @@ export default function NewsFeed() {
   }, [searchParams, tagsLoaded, tags, setSearchParams])
 
   // ─── Запись q в URL внутри debounce (replace, не засоряет историю) ────
+  // unread сохраняем: иначе ребилд params срезал бы ?unread=1 (ТЗ-260).
   useEffect(() => {
     if (!isLoggedIn || !tagsLoaded) return
     const timer = setTimeout(() => {
       const currentTag = searchParams.get('tag')?.trim() || null
       const desiredQ = filter.trim() || null
-      const desiredParams = buildFeedParams(currentTag, desiredQ)
+      const keepUnread = searchParams.get('unread') === '1' && !!currentTag
+      const desiredParams = buildFeedParams(currentTag, desiredQ, keepUnread)
       if (desiredParams.toString() !== searchParams.toString()) {
         setSearchParams(desiredParams, { replace: true })
       }
@@ -208,14 +214,16 @@ export default function NewsFeed() {
       if (filter.trim()) {
         loadArticlesSearch(filter, activeTagId)
       } else {
-        loadArticles(activeTagId)
+        loadArticles(activeTagId, unreadOnly)
       }
     }, 600)
 
     return () => clearTimeout(timer)
-  }, [filter, activeTagId, isLoggedIn, tagsLoaded])
+  }, [filter, activeTagId, unreadOnly, isLoggedIn, tagsLoaded])
 
-  const loadArticles = (tagId: string | null) => {
+  // ТЗ-260 Задача 5: unreadOnly → авторизованная непрочитанная вариация
+  // /tags/:tagId (та же семантика «непрочитанное», что и на главной).
+  const loadArticles = (tagId: string | null, unread = false) => {
     setLoading(true)
     setSemantic(null)
     setSearchTotal(null)
@@ -223,7 +231,9 @@ export default function NewsFeed() {
     setSearchLessons(null)
     setExactLimit(20)
     const endpoint = tagId
-      ? `/news/tags/${encodeURIComponent(tagId)}`
+      ? unread
+        ? `/news/tags/${encodeURIComponent(tagId)}/unread`
+        : `/news/tags/${encodeURIComponent(tagId)}`
       : '/news?all=true'
     api.get(endpoint)
       .then(data => {
@@ -420,6 +430,39 @@ export default function NewsFeed() {
 
         {/* Tag enrichment card — показываем когда выбран тег */}
         {activeTagName && <TagEnrichment tagName={activeTagName} />}
+
+        {/* ТЗ-260 Задача 5: режим «только непрочитанные» — подзаголовок и чип-переключатель */}
+        {activeTagName && isLoggedIn && !filter.trim() && (
+          <div className="flex flex-wrap items-center gap-2 mt-1">
+            {unreadOnly && (
+              <span className="text-[12px]" style={{ color: '#6B7280' }}>
+                {articles.length} непрочитанных с прошлого визита
+              </span>
+            )}
+            <div className="flex items-center gap-1.5">
+              {([
+                ['Только непрочитанные', true],
+                ['Все', false],
+              ] as const).map(([label, mode]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() =>
+                    setSearchParams(buildFeedParams(activeTagName, null, mode), { replace: false })
+                  }
+                  className="px-3 py-1 rounded-full text-[11px] font-semibold transition-colors"
+                  style={{
+                    backgroundColor: unreadOnly === mode ? 'rgba(0,212,255,.12)' : '#161616',
+                    border: `1px solid ${unreadOnly === mode ? '#00D4FF' : '#222222'}`,
+                    color: unreadOnly === mode ? '#00D4FF' : '#9CA3AF',
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* News grid */}
         {loading ? (

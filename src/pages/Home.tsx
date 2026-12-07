@@ -300,6 +300,59 @@ export default function Home() {
       queryClient.invalidateQueries({ queryKey: ['historyNews'] })
     }
   }, [tagVersion, queryClient])
+
+  // ─── ТЗ-260 Задачи 3+6: сигналы облака тегов ───────────────────────────
+  // unreadByTag: null — «не загружено/недоступно» → облако рендерится как
+  // раньше (критерий 5, Правка 2). Ошибки любого источника — тихий fallback:
+  // каскад-маркер и кольцо просто скрыты, не логируем как аварию.
+  const [unreadByTag, setUnreadByTag] = useState<Record<string, number> | null>(null)
+  // Теги каскадов — в пространстве tag_id (slug, как matched_tags:
+  // portfolios.tag_id='bitcoin', tag_name='Bitcoin'), поэтому маппинг по
+  // tag.id, не по отображаемому label.
+  const [cascadeByTagId, setCascadeByTagId] = useState<Record<string, string>>({})
+  const [changePctByTag, setChangePctByTag] = useState<Record<string, number>>({})
+
+  useEffect(() => {
+    if (!isLoggedIn) return
+    let cancelled = false
+    // 1) Бейджи: непрочитанные по тегам (только авторизованные)
+    api.get('/user/tags/unread-counts')
+      .then(d => { if (!cancelled) setUnreadByTag(d?.counts ?? {}) })
+      .catch(() => { if (!cancelled) setUnreadByTag(null) })
+    // 2) Каскад-маркер: tag_id(slug) → clusterId; учитываем size>=5, при
+    // нескольких каскадах на тег — самый свежий по last_seen_at (Задача 6)
+    api.get('/market/cascades?window=24h')
+      .then(d => {
+        if (cancelled) return
+        const map: Record<string, string> = {}
+        const tsByTag: Record<string, string> = {}
+        for (const c of (d?.cascades ?? [])) {
+          if (c.size < 5 || !Array.isArray(c.tags)) continue
+          const ts = String(c.last_seen_at ?? '')
+          for (const t of c.tags) {
+            if (!(t in map) || ts > tsByTag[t]) {
+              map[t] = c.cluster_id
+              tsByTag[t] = ts
+            }
+          }
+        }
+        setCascadeByTagId(map)
+      })
+      .catch(() => { if (!cancelled) setCascadeByTagId({}) })
+    // 3) Кольцо цены: tag_id → changePct (503/пусто — легально, колец нет)
+    api.get('/market/watchlist-quotes')
+      .then(d => {
+        if (cancelled) return
+        const map: Record<string, number> = {}
+        for (const q of (d?.quotes ?? [])) {
+          if (typeof q?.changePct === 'number') map[q.tagId] = q.changePct
+        }
+        setChangePctByTag(map)
+      })
+      .catch(() => { if (!cancelled) setChangePctByTag({}) })
+    return () => { cancelled = true }
+  }, [isLoggedIn, tagVersion])
+
   const navigate = useNavigate()
   const [searchValue, setSearchValue] = useState('')
   const [isFocused, setIsFocused] = useState(false)
@@ -771,27 +824,61 @@ export default function Home() {
             >
               {/* Tag cloud — FULL WIDTH, counter не крадет место */}
               <div className="flex flex-wrap justify-center gap-2 w-full">
-                {selectedTags.map(tag => (
-                  <motion.div
-                    key={tag.id}
-                    initial={{ scale: 0.8, opacity: 0, y: 10 }}
-                    animate={{ scale: 1, opacity: 1, y: 0 }}
-                    exit={{ scale: 0.8, opacity: 0, x: -20 }}
-                    transition={{ type: 'spring', stiffness: 400, damping: 25 }}
-                    className={lastAddedTagId === tag.id ? 'tag-loading rounded-full' : 'rounded-full'}
-                  >
-                    <Tag
-                      label={tag.label}
-                      type={tag.type}
-                      onRemove={() => handleRemoveTag(tag.id)}
-                      onClick={() => {
-                        logAnalyticsEvent('select_content', { content_type: 'tag_feed', item_id: tag.id })
-                        navigate(`/feed?tag=${encodeURIComponent(tag.label)}`)
-                      }}
-                      enriching={!tag.enriched}
-                    />
-                  </motion.div>
-                ))}
+                {(() => {
+                  // ТЗ-260 Задача 3: сортировка. Активные (unread>0) вверху —
+                  // unread DESC, равные значения в исходном порядке portfolio
+                  // (Array.sort стабилен). Нет непрочитанных ни у одного тега
+                  // (или счётчики недоступны) — рендер ровно как раньше.
+                  const hasAnyUnread = !!unreadByTag && selectedTags.some(t => (unreadByTag[t.id] ?? 0) > 0)
+                  const sorted = hasAnyUnread
+                    ? [...selectedTags].sort((a, b) => (unreadByTag![b.id] ?? 0) - (unreadByTag![a.id] ?? 0))
+                    : selectedTags
+                  const active = hasAnyUnread ? sorted.filter(t => (unreadByTag![t.id] ?? 0) > 0) : sorted
+                  const zero = hasAnyUnread ? sorted.filter(t => (unreadByTag![t.id] ?? 0) <= 0) : []
+
+                  const pill = (tag: typeof selectedTags[number]) => (
+                    <motion.div
+                      key={tag.id}
+                      initial={{ scale: 0.8, opacity: 0, y: 10 }}
+                      animate={{ scale: 1, opacity: 1, y: 0 }}
+                      exit={{ scale: 0.8, opacity: 0, x: -20 }}
+                      transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+                      className={lastAddedTagId === tag.id ? 'tag-loading rounded-full' : 'rounded-full'}
+                    >
+                      <Tag
+                        label={tag.label}
+                        type={tag.type}
+                        onRemove={() => handleRemoveTag(tag.id)}
+                        onClick={() => {
+                          logAnalyticsEvent('select_content', { content_type: 'tag_feed', item_id: tag.id })
+                          navigate(`/feed?tag=${encodeURIComponent(tag.label)}`)
+                        }}
+                        enriching={!tag.enriched}
+                        unreadCount={unreadByTag?.[tag.id] ?? 0}
+                        hasCascade={cascadeByTagId[tag.id] ? { clusterId: cascadeByTagId[tag.id] } : null}
+                        changePct={changePctByTag[tag.id] ?? null}
+                      />
+                    </motion.div>
+                  )
+
+                  return (
+                    <>
+                      {active.map(pill)}
+                      {hasAnyUnread && zero.length > 0 && (
+                        <>
+                          <div className="w-full flex items-center gap-2 my-1">
+                            <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,.07)' }} />
+                            <span className="text-[11px]" style={{ color: '#6B7280' }}>без нового</span>
+                            <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,.07)' }} />
+                          </div>
+                          <div className="flex flex-wrap justify-center gap-2 w-full" style={{ opacity: 0.5 }}>
+                            {zero.map(pill)}
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )
+                })()}
               </div>
 
               {/* Tag counter — BELOW on separate row with decorative lines */}
