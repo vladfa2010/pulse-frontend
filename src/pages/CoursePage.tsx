@@ -923,33 +923,45 @@ export default function CoursePage() {
                     )}
                   </div>
 
-                  {/* Правый статус */}
-                  {isDripLocked ? (
-                    <span className="inline-flex items-center gap-[5px] text-[11px] text-[#FBBF24] flex-none">
-                      <Lock size={12} />
-                      откроется через {l.unlock_in_days ?? '?'} дн.
-                    </span>
-                  ) : isCompleted ? (
-                    <span className="text-[11px] flex-none" style={{ color: '#34D399' }}>
-                      пройден
-                    </span>
-                  ) : isCurrent ? (
-                    <span
-                      className="text-[10px] font-bold uppercase tracking-wide px-[9px] py-[3px] rounded-full flex-none"
-                      style={{ background: '#00D4FF', color: '#001018' }}
-                    >
-                      сейчас
-                    </span>
-                  ) : !enrolled && !l.is_free_preview ? (
-                    <Lock size={13} className="text-[#4B5563] flex-none" />
-                  ) : l.is_free_preview ? (
-                    <span
-                      className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full flex-none"
-                      style={{ color: '#34D399', border: '1px solid rgba(52,211,153,.3)' }}
-                    >
-                      превью
-                    </span>
-                  ) : null}
+                  {/* Правый статус + чип «дело» (ТЗ-257 Задача 2) */}
+                  <span className="flex items-center gap-1.5 flex-none">
+                    {isDripLocked ? (
+                      <span className="inline-flex items-center gap-[5px] text-[11px] text-[#FBBF24]">
+                        <Lock size={12} />
+                        откроется через {l.unlock_in_days ?? '?'} дн.
+                      </span>
+                    ) : isCompleted ? (
+                      <span className="text-[11px]" style={{ color: '#34D399' }}>
+                        пройден
+                      </span>
+                    ) : isCurrent ? (
+                      <span
+                        className="text-[10px] font-bold uppercase tracking-wide px-[9px] py-[3px] rounded-full"
+                        style={{ background: '#00D4FF', color: '#001018' }}
+                      >
+                        сейчас
+                      </span>
+                    ) : !enrolled && !l.is_free_preview ? (
+                      <Lock size={13} className="text-[#4B5563]" />
+                    ) : l.is_free_preview ? (
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full"
+                        style={{ color: '#34D399', border: '1px solid rgba(52,211,153,.3)' }}
+                      >
+                        превью
+                      </span>
+                    ) : null}
+                    {/* ТЗ-257 Задача 2: факт наличия блока дел — приглушённый
+                        чип (не акцентный, не конкурирует со статусами). */}
+                    {(l.todo_count ?? 0) > 0 && (
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full"
+                        style={{ color: '#9CA3AF', border: '1px solid rgba(255,255,255,.12)' }}
+                      >
+                        дело
+                      </span>
+                    )}
+                  </span>
                 </>
               )
 

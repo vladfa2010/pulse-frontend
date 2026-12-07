@@ -47,6 +47,8 @@ export interface PublicCourseLesson {
   unlock_in_days: number | null
   /** ТЗ-242: пройден ли урок (true только для записанных пользователей). */
   completed?: boolean
+  /** ТЗ-257 Задача 2: число дел блока урока; null/0 — блока нет (чип не рисуем). */
+  todo_count?: number | null
 }
 
 export interface PublicCourseCard {
