@@ -84,6 +84,8 @@ export interface Lesson {
   has_test?: boolean
   test_is_blocking?: boolean
   materials_count?: number
+  /** ТЗ-251 Задача 12: число дел в блоке урока (summary-ответ курса). */
+  todo_count?: number | null
 }
 
 export interface Material {

@@ -21,6 +21,10 @@ vi.mock('../api', () => ({
   saveTest: (...args: unknown[]) => saveTestMock(...args),
   deleteTest: (...args: unknown[]) => deleteTestMock(...args),
   deleteLesson: (...args: unknown[]) => deleteLessonMock(...args),
+  // ТЗ-251: TodoEditor в дереве LessonForm — GET блока при редактировании.
+  fetchLessonTodo: vi.fn().mockResolvedValue(null),
+  saveLessonTodo: vi.fn(),
+  deleteLessonTodo: vi.fn(),
 }))
 
 vi.mock('../RichTextField', () => ({

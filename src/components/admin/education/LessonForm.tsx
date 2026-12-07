@@ -3,6 +3,7 @@ import { toEmbedUrl, videoHostName } from '@/lib/videoEmbed'
 import { computeReadingMinutes } from '@/lib/readingTime'
 import TestEditor from './TestEditor'
 import type { TestEditorHandle } from './TestEditor'
+import TodoEditor from './TodoEditor' // ТЗ-251
 import MaterialsEditor from './MaterialsEditor'
 // ТЗ-137: TipTap-редактор грузится lazy-чанком (~180 КБ gzip) — только админка,
 // студенческие страницы его не тянут.
@@ -82,6 +83,7 @@ export default function LessonForm({
   onTestSaved,
   onTestDeleted,
   onLessonPatched,
+  onTodoChanged,
   toast,
 }: {
   course: CourseCard
@@ -100,6 +102,9 @@ export default function LessonForm({
   /** ТЗ-183: частичный успех единого «Сохранить» (урок записан, тест — нет):
       список патчим точечно, форма остаётся открытой (правки теста в полях). */
   onLessonPatched?: (saved: Lesson) => void
+  /** ТЗ-251 Задача 12: блок «Дела урока» сохранён — точечно обновить бейдж
+      «N дел» в списке уроков (без закрытия формы, паттерн ТЗ-162/183). */
+  onTodoChanged?: (lessonId: string, count: number) => void
   toast: (msg: string, type?: 'info' | 'error' | 'success') => void
 }) {
   const [title, setTitle] = useState(lesson?.title || '')
@@ -720,6 +725,16 @@ export default function LessonForm({
           onCancel={() => setShowTest(false)}
         />
       )}
+
+      {/* ТЗ-251 Задача 11: блок «Дела урока» — под контентом урока, рядом с
+          «Тест» (опционально, 0..1 на урок). Точечный PUT блока, форму урока
+          не закрывает (паттерн ТЗ-183). */}
+      <TodoEditor
+        course={course}
+        lesson={lesson}
+        toast={toast}
+        onChanged={onTodoChanged}
+      />
 
       {/* ТЗ-123: материалы урока — тот же MaterialsEditor с пропсом lessonId.
           Только для сохранённого урока: у несохраненного нет id для привязки. */}

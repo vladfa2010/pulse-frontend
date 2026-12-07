@@ -184,6 +184,8 @@ export interface LessonContent {
   } | null
   prev_lesson_id: string | null
   next_lesson_id: string | null
+  /** ТЗ-251: кумулятивные дела уроков 1..N текущего; нет/пусто — виджет не рендерится. */
+  todo?: LessonTodo | null
 }
 
 export function fetchLesson(lessonId: string): Promise<LessonContent> {
@@ -476,6 +478,8 @@ export interface MyCourse {
   /** ТЗ-105 v2: курс записан только через программу — фронт прячет из общего
    *  списка «Моих курсов» (он живёт в блоке «Мои программы»). */
   via_path?: boolean
+  /** ТЗ-251 Задача 9: самое горячее открытое дело курса; null — карточки нет. */
+  todo_next?: CourseTodoNext | null
 }
 
 // ТЗ-105 v2: «Мои программы» — записи на программы с прогрессом.
@@ -798,4 +802,97 @@ export function fetchReviewToday(): Promise<{ cards: ReviewCard[] }> {
 
 export function markReviewSeen(highlightId: string): Promise<{ ok: boolean }> {
   return api.post('/education/review/seen', { highlight_id: highlightId })
+}
+
+// ─── ТЗ-251: дела урока (TODO-лист курса) ───────────────────────────────────
+// Бэкенд (Задача 3–4 ТЗ-251) отдаёт делу ВЫЧИСЛЕННОЕ состояние — фронт чип
+// рисует как есть, сам дни не считает. Просрочка не сгорает и не вычитается
+// из прогресса: краснеет + индикатор зависания, дело всё равно надо сделать.
+
+export type LessonTodoStatus = 'done' | 'overdue' | 'running' | 'idle' | 'snoozed' | 'muted'
+
+export interface LessonTodoItem {
+  id: string
+  text: string
+  /** Срок в днях от момента прохождения урока-владельца (1..365). */
+  deadline_days: number
+  /** Урок-инструкция (id урока того же курса) или null. */
+  lesson_link_id?: string | null
+  /** Порядок внутри блока урока. */
+  position: number
+  /** Состояние считает сервер (done | overdue | running | idle | snoozed | muted). */
+  status: LessonTodoStatus
+  /** Просрочка в днях (floor(now − deadline)); только для status='overdue'. */
+  overdue_days?: number | null
+  /** Сколько дней осталось; только для status='running'. */
+  days_left?: number | null
+  /** Урок-владелец дела — для группировки виджета по урокам. */
+  lesson_position?: number | null
+  lesson_title?: string | null
+  /** Дней с момента прохождения урока-владельца (суффиксы заголовков групп:
+   *  «— пройден 8 дней назад»); null — урок ещё не пройден. */
+  lesson_passed_days?: number | null
+}
+
+export interface LessonTodo {
+  items: LessonTodoItem[]
+  progress: { done: number; total: number }
+}
+
+/** ТЗ-251 Задача 9: самое горячее открытое дело курса (null — открытых нет:
+ *  все закрыты / всё muted/snoozed). Живёт в агрегате /api/education/my. */
+export interface CourseTodoNext {
+  id: string
+  text: string
+  course_slug: string
+  course_title: string
+  /** Урок-владелец дела (маршрут /education/lesson/:lesson_slug). */
+  lesson_slug: string
+  done: number
+  total: number
+  status: LessonTodoStatus
+  days_left?: number | null
+  overdue_days?: number | null
+}
+
+/** ТЗ-251 Задача 10: открытое дело для виджета профиля «Действия из курсов». */
+export interface OpenTodoItem {
+  id: string
+  text: string
+  status: LessonTodoStatus
+  overdue_days?: number | null
+  days_left?: number | null
+  deadline_days?: number | null
+  /** Урок-владелец дела. */
+  lesson_id: string
+  lesson_position?: number | null
+  lesson_title?: string | null
+  course_slug: string
+  course_title: string
+}
+
+/** Все открытые дела по всем курсам студента (muted/snoozed бэк пропускает),
+ *  самое горячее первым. Пустой items — поверхность не рендерится. */
+export function fetchOpenTodoItems(): Promise<{ items: OpenTodoItem[] }> {
+  return api.get('/education/todo/open')
+}
+
+/** Отметить дело (идемпотентно; разрешено и для неактивных — правило 8 §1 ТЗ-251). */
+export function markTodoDone(itemId: string): Promise<{ ok: boolean }> {
+  return api.post(`/education/todo/${encodeURIComponent(itemId)}/done`, {})
+}
+
+/** Снять отметку (mute/snooze не трогаем). */
+export function unmarkTodoDone(itemId: string): Promise<{ ok: boolean }> {
+  return api.delete(`/education/todo/${encodeURIComponent(itemId)}/done`)
+}
+
+/** Отложить на 3 дня от now (повторный вызов продлевает ещё на 3 дня). */
+export function snoozeTodoItem(itemId: string): Promise<{ ok: boolean }> {
+  return api.post(`/education/todo/${encodeURIComponent(itemId)}/snooze`, {})
+}
+
+/** Toggle mute: пуши/главная/профиль дело больше не дожимают (обратимо). */
+export function muteTodoItem(itemId: string): Promise<{ ok: boolean }> {
+  return api.post(`/education/todo/${encodeURIComponent(itemId)}/mute`, {})
 }

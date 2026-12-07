@@ -10,6 +10,14 @@ import { KIND_LABEL } from './types'
 // Вкладка «Уроки»: список со стрелками ↑↓ (dnd намеренно не вводим — ТЗ-101),
 // счётчик «Открыто: N из M», пресет «Равномерно: каждые N дней после первых двух».
 
+// ТЗ-251 Задача 12: плюрализация бейджа дел — «1 дело / 2 дела / 5 дел»
+// (как pluralLessons в CourseEditor).
+function pluralDeals(n: number): string {
+  const m = n % 10
+  const h = n % 100
+  return m === 1 && h !== 11 ? 'дело' : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? 'дела' : 'дел'
+}
+
 export default function LessonList({
   course,
   onUpdated,
@@ -249,6 +257,14 @@ export default function LessonList({
           {(l.materials_count ?? 0) > 0 && (
             <OpenPill color={C.textSecondary}>{l.materials_count} мат.</OpenPill>
           )}
+          {/* ТЗ-251 Задача 12: бейдж наполненности делами (todo_count из
+              summary-ответа курса). null — старый бэк: бейдж не рисуем. */}
+          {l.todo_count != null &&
+            (l.todo_count > 0 ? (
+              <OpenPill color={C.accent}>{l.todo_count} {pluralDeals(l.todo_count)}</OpenPill>
+            ) : (
+              <OpenPill color="#4B5563">без дел</OpenPill>
+            ))}
           {(l.unlock_after_days || 0) > 0 && (
             <span
               style={{
@@ -361,6 +377,15 @@ export default function LessonList({
               lessons: course.lessons.some(l => l.id === saved.id)
                 ? course.lessons.map(l => (l.id === saved.id ? { ...l, ...saved } : l))
                 : [...course.lessons, saved],
+            })
+          }}
+          onTodoChanged={(lessonId, count) => {
+            // ТЗ-251 Задача 12: бейдж «N дел» обновлён точечно (без refetch).
+            onUpdated({
+              ...course,
+              lessons: course.lessons.map(l =>
+                l.id === lessonId ? { ...l, todo_count: count } : l,
+              ),
             })
           }}
         />

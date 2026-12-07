@@ -9,7 +9,7 @@ import {
   User, Shield, Calendar, LogOut, ArrowLeft, Trash2,
   CreditCard, Zap, Crown, Clock, Bell, MessageCircle, Link2,
   Unlink, Mail, Check, Sparkles, Tag, AlertTriangle, Lock,
-  Landmark, Database, Inbox, GraduationCap, Terminal, Star,
+  Landmark, Database, Inbox, GraduationCap, Terminal, Star, ListTodo,
 } from 'lucide-react'
 import { isPremiumUser, isInGrace, isExpiredPaidPlan } from '@/lib/subscription'
 import { fetchMyCourses, fetchHighlights } from '@/lib/educationApi' // ТЗ-237
@@ -20,6 +20,7 @@ import type { MyCourse } from '@/lib/educationApi'
 import { lastActivityLabel } from '@/lib/lastActivity'
 import NotificationMatrix from '@/components/NotificationMatrix'
 import { useChannelFeatures } from '@/hooks/useChannelFeatures'
+import ProfileTodoActions, { useOpenTodoActions } from '@/components/education/ProfileTodoActions' // ТЗ-251
 import BrokersTab from '@/pages/account/BrokersTab'
 import DataTab from '@/pages/account/DataTab'
 import SubmissionsTab from '@/pages/account/SubmissionsTab'
@@ -162,6 +163,26 @@ function Toggle({
         style={{ left: enabled ? '24px' : '2px' }}
       />
     </button>
+  )
+}
+
+/* ─── ТЗ-251 Задача 10: карточка «Действия из курсов» (профиль) ─── */
+function TodoActionsCard() {
+  const items = useOpenTodoActions()
+  if (!items || items.length === 0) return null
+  return (
+    <GlassCard accentColor="#00D4FF">
+      <div className="flex items-center gap-3 mb-4">
+        <div
+          className="w-9 h-9 rounded-lg flex items-center justify-center"
+          style={{ backgroundColor: 'rgba(0, 212, 255, 0.08)', border: '1px solid rgba(0, 212, 255, 0.15)' }}
+        >
+          <ListTodo size={18} style={{ color: '#00D4FF' }} />
+        </div>
+        <h2 className="text-base font-bold text-white">Действия из курсов</h2>
+      </div>
+      <ProfileTodoActions items={items} />
+    </GlassCard>
   )
 }
 
@@ -861,6 +882,11 @@ export default function Profile() {
                   )}
                 </GlassCard>
               )}
+
+              {/* ТЗ-251 Задача 10: «Действия из курсов» — все открытые дела по
+                  всем курсам (кроме muted/snoozed), самое горячее первым;
+                  пустой ответ — блок не рендерится (§6.4). */}
+              <TodoActionsCard />
 
               {/* ТЗ-237: «Мои заметки» — компактный блок (≤3 + «Все заметки (N)»);
                   скрыт, если заметок нет (7.2) */}

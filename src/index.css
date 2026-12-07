@@ -1556,6 +1556,69 @@ body.is-tv .phone-slideshow {
 .lesson-nav a{overflow-wrap:anywhere} /* ТЗ-133 Задача 2: длинные подписи не раздувают грид */
 .nav-note{font-size:12px;color:#F59E0B;display:flex;align-items:center;gap:8px}
 
+/* ─── ТЗ-251 Задача 7–8: виджет «Дела урока» (.todo-*) — перенос 1:1 мокапа v5 ─── */
+.todo-widget{margin-top:28px;border:1px solid rgba(0,212,255,.18);border-radius:16px;background:linear-gradient(180deg,rgba(0,212,255,.04),rgba(255,255,255,.01));padding:18px}
+.todo-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.todo-head .ic{width:26px;height:26px;border-radius:8px;background:rgba(0,212,255,.12);display:flex;align-items:center;justify-content:center;flex:none}
+.todo-head h4{font-size:14px;font-weight:700;flex:1;color:#fff}
+.todo-count{font-size:12px;color:#6B7280}
+.todo-chev{background:none;border:none;color:#9CA3AF;cursor:pointer;padding:2px;flex:none;border-radius:6px;display:flex;align-items:center;transition:color .15s}
+.todo-chev:hover{color:#00D4FF}
+.todo-chev svg{transition:transform .25s}
+.todo-widget.collapsed .todo-chev svg{transform:rotate(-90deg)}
+.todo-body{display:grid;grid-template-rows:1fr;transition:grid-template-rows .25s ease}
+.todo-inner{overflow:hidden;min-height:0}
+.todo-widget.collapsed .todo-body{grid-template-rows:0fr}
+.todo-bar{height:4px;border-radius:999px;background:rgba(255,255,255,.06);overflow:hidden;margin:10px 0 6px}
+.todo-bar i{display:block;height:100%;background:#00D4FF;border-radius:999px;transition:width .3s}
+.todo-hint{font-size:11px;color:#6B7280;margin-bottom:10px}
+.todo-grp{margin-top:14px}
+.todo-grph{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#9CA3AF;margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.todo-grph .gt{display:inline-flex;align-items:center;gap:8px}
+.todo-grph .done-ic{color:#00D4FF;flex:none;display:inline-flex}
+.todo-grph .dead{font-weight:500;text-transform:none;letter-spacing:0;color:#4B5563;white-space:nowrap}
+.todo-step{display:flex;gap:12px;padding:11px 12px;border-radius:12px;border:1px solid transparent;align-items:flex-start}
+.todo-step.next{background:rgba(0,212,255,.06);border-color:rgba(0,212,255,.25)}
+.todo-step.done{opacity:.55}
+.todo-chk{width:20px;height:20px;border-radius:6px;border:1.5px solid rgba(255,255,255,.25);flex:none;margin-top:1px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;background:transparent;padding:0}
+.todo-chk:hover{border-color:#00D4FF}
+.todo-chk.on{background:#00D4FF;border-color:#00D4FF}
+.todo-chk svg{display:none}
+.todo-chk.on svg{display:block}
+.todo-step .body{flex:1;min-width:0}
+.todo-step .t{font-size:13.5px;font-weight:500;line-height:1.4;color:#fff}
+.todo-step.done .t{text-decoration:line-through;text-decoration-color:rgba(255,255,255,.4)}
+.todo-step .d{font-size:11.5px;color:#6B7280;margin-top:3px;line-height:1.5}
+.todo-tag{font-size:10px;font-weight:700;letter-spacing:.05em;border-radius:5px;padding:2px 7px;flex:none;white-space:nowrap}
+.todo-tag.nudge{background:rgba(248,113,113,.12);color:#F87171}
+.todo-dl{font-size:10.5px;font-weight:600;border-radius:999px;padding:3px 9px;flex:none;white-space:nowrap}
+.todo-dl.ok{background:rgba(255,255,255,.05);color:#9CA3AF;border:1px solid rgba(255,255,255,.06)}
+.todo-dl.hot{background:rgba(200,255,0,.1);color:#c8ff00;border:1px solid rgba(200,255,0,.25)}
+.todo-dl.over{background:rgba(248,113,113,.1);color:#F87171;border:1px solid rgba(248,113,113,.3)}
+.todo-dl.idle{background:rgba(255,255,255,.04);color:#4B5563;border:1px dashed rgba(255,255,255,.12)}
+/* нейтральный вариант чипа открытого дела (>3 дней) — продолжение таблицы §6.2 */
+.todo-dl.neu{background:rgba(255,255,255,.05);color:#9CA3AF;border:1px solid rgba(255,255,255,.06)}
+.todo-cta{display:inline-flex;align-items:center;gap:5px;margin-top:6px;font-size:11.5px;color:#00D4FF;text-decoration:none;border:none;background:none;cursor:pointer;font-family:inherit;padding:0}
+.todo-cta:hover{text-decoration:underline}
+.todo-acts{display:flex;gap:14px;margin-top:8px;flex-wrap:wrap}
+.todo-acts button{background:none;border:none;color:#4B5563;font-size:11px;cursor:pointer;font-family:inherit;padding:0}
+.todo-acts button:hover{color:#00D4FF}
+.todo-acts button.off{color:#374151;cursor:default}
+.todo-acts button.off:hover{color:#374151}
+.todo-fin{margin-top:14px;border-radius:14px;padding:16px;text-align:center;background:rgba(200,255,0,.07);border:1px solid rgba(200,255,0,.3);animation:todo-fin-in .2s}
+.todo-fin .big{font-size:16px;font-weight:800;color:#c8ff00;margin-bottom:4px}
+.todo-fin .sm{font-size:12px;color:#9CA3AF}
+@keyframes todo-fin-in{from{opacity:0}to{opacity:1}}
+/* Мобилка (§6.2, критерий 13): чипы переносятся под текст — ровно под текст
+   чекбокса, отступ 32px (20px чекбокс + 12px gap). */
+@media(max-width:520px){
+  .todo-step{flex-wrap:wrap}
+  .todo-step .body{flex:1 1 calc(100% - 32px)}
+  .todo-tag,.todo-dl{margin-left:32px}
+  .todo-step .t{font-size:13px}
+  .todo-dl{padding:2px 7px;font-size:10px}
+}
+
 /* ТЗ-194: на мобильном (<768px) боковые отступы страницы урока компактнее —
    внешние контейнеры px-3 (LessonPage.tsx), внутренние паддинги карточек 16px
    вместо 18–28px. Десктоп и планшет (≥768px) — без изменений. */

@@ -36,6 +36,7 @@ import ReadMode from '@/components/education/ReadMode'
 import HighlightLayer from '@/components/education/HighlightLayer' // ТЗ-237
 import { fetchHighlights, resolveQuoteToken, type Highlight } from '@/lib/educationApi' // ТЗ-237
 import { SafeHtmlContent } from '@/components/education/SafeHtmlContent'
+import LessonTodoWidget from '@/components/education/LessonTodoWidget' // ТЗ-251
 import LessonChartBlock, { readChartBlockAttrs, type ChartBlockAttrs } from '@/components/education/LessonChartBlock'
 import TagSelectBlockView from '@/components/education/TagSelectBlockView'
 import CommunityTagsBlockView from '@/components/education/CommunityTagsBlockView'
@@ -1430,6 +1431,18 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             )}
             {completeError && <p className="text-[12px] text-[#F87171]">{completeError}</p>}
           </div>
+        )}
+
+        {/* ТЗ-251 Задача 7: кумулятивный виджет «Дела урока» — после контента
+            урока, перед навигацией. Дел нет (уроки 1..N без блоков) — не
+            рендерится (empty state, UX-6). */}
+        {lesson.todo && lesson.todo.items.length > 0 && (
+          <LessonTodoWidget
+            todo={lesson.todo}
+            courseSlug={lesson.course_slug}
+            program={lesson.program}
+            currentLessonPosition={lesson.position}
+          />
         )}
 
         {/* ТЗ-127 Задача 6: навигация с номерами уроков; «Следующий» заблокирован

@@ -36,6 +36,11 @@ self.addEventListener('push', (event) => {
     badge: '/icon-96x96.png',
     data,
     requireInteraction: false,
+    // ТЗ-251: action-кнопки пуша (Android Chrome). Бэкенд шлёт actions только
+    // в VAPID-пуш (FCM data-only их не несёт). iOS Safari actions игнорирует.
+    ...(Array.isArray(payload.actions) && payload.actions.length > 0
+      ? { actions: payload.actions }
+      : {}),
   }
 
   event.waitUntil(self.registration.showNotification(title, options))
@@ -82,6 +87,23 @@ function savePendingNav(path) {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
+
+  const d = event.notification.data || {}
+
+  // ТЗ-251: action-кнопка «Отложить на 3 дня» (Android Chrome). Сниз звоним в
+  // API самостоятельно — приложение может быть закрыто; навигация не нужна.
+  // Не await-им ответ ради скорости, ошибку глотаем (SW не может показать UI).
+  if (event.action === 'todo_snooze' && d.item_id) {
+    event.waitUntil(
+      fetch(`/api/education/todo/${encodeURIComponent(d.item_id)}/snooze`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }).catch(() => undefined),
+    )
+    return
+  }
 
   // Маппинг сверён с роутингом App.tsx (BrowserRouter, hash-роутов нет)
   // ТЗ-220: d.url первым (единый контракт диплинков), report_url — legacy ТЗ-191,

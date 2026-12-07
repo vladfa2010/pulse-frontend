@@ -261,6 +261,40 @@ export function deleteTest(lessonId: string): Promise<{ ok: boolean }> {
   return adminApi.delete(`${EDU}/lessons/${lessonId}/test`)
 }
 
+// ─── ТЗ-251: дела урока (lesson_todo_lists, 0..1 блок на урок) ─────────────
+
+/** Элемент блока дел (контракт items миграции lms_v15_todo). */
+export interface LessonTodoItemDraft {
+  id: string
+  text: string
+  deadline_days: number
+  /** Урок-инструкция (id урока того же курса) или null. */
+  lesson_link_id: string | null
+  position: number
+}
+
+export interface LessonTodoBlock {
+  id: string
+  lesson_id: string
+  items: LessonTodoItemDraft[]
+}
+
+/** GET — блок или null (блока нет). */
+export function fetchLessonTodo(lessonId: string): Promise<LessonTodoBlock | null> {
+  return adminApi.get(`${EDU}/lessons/${lessonId}/todo`)
+}
+
+/** PUT — создать/заменить блок целиком (валидация на бэке: ≤20, текст ≤120,
+ *  срок 1–365, lesson_link_id — урок того же курса, не сам урок). */
+export function saveLessonTodo(lessonId: string, items: LessonTodoItemDraft[]): Promise<{ ok: boolean }> {
+  return adminApi.put(`${EDU}/lessons/${lessonId}/todo`, { items })
+}
+
+/** DELETE — удалить блок (прогресс студентов по items каскадом на бэке). */
+export function deleteLessonTodo(lessonId: string): Promise<{ ok: boolean }> {
+  return adminApi.delete(`${EDU}/lessons/${lessonId}/todo`)
+}
+
 // ─── Материалы ──────────────────────────────────────────────────────────────
 
 export function fetchMaterials(courseId: string): Promise<Material[]> {

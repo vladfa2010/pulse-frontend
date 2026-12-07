@@ -27,7 +27,7 @@
  * все подсекции. Рельсы — CSS .row-scroll (паттерн NewsFeed ТЗ-214).
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Play, ArrowRight, CalendarDays } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
@@ -87,6 +87,86 @@ function relActivity(iso: string): string {
 
 // ─── Подсекция 1: «Продолжить обучение» (только авторизованный) ────────────
 
+/** Плюрализация «N дело/дела/дел» (§6.3 мета-строка карточки «Следующий шаг»). */
+function pluralDeals(n: number): string {
+  const m = n % 10
+  const h = n % 100
+  if (m === 1 && h !== 11) return 'дело'
+  if (m >= 2 && m <= 4 && (h < 10 || h >= 20)) return 'дела'
+  return 'дел'
+}
+
+/** Плюрализация «N день/дня/дней». */
+function pluralDays(n: number): string {
+  const m = Math.abs(n) % 10
+  const h = Math.abs(n) % 100
+  if (m === 1 && h !== 11) return 'день'
+  if (m >= 2 && m <= 4 && (h < 10 || h >= 20)) return 'дня'
+  return 'дней'
+}
+
+/** ТЗ-251 Задача 9: карточка-мотиватор «Следующий шаг» (мокап v5 §6.3) — самое
+ *  горячее открытое дело курса из todo_next, первой в рельсе «Продолжить
+ *  обучение». Акцентный pill — только у этой карточки (Задача 9.2). */
+function NextStepCard({ course }: { course: MyCourse }) {
+  const navigate = useNavigate()
+  const t = course.todo_next
+  if (!t) return null
+  const overdue = t.status === 'overdue'
+  const pct = t.total > 0 ? Math.round((t.done / t.total) * 100) : 0
+  // Чип остатка/просрочки цветом (§6.3). days_* может отсутствовать у старого
+  // бэка — fallback-метки без числа.
+  const chip = overdue
+    ? { text: t.overdue_days ? `просрочено на ${t.overdue_days} ${pluralDays(t.overdue_days)}` : 'просрочено', color: '#F87171' }
+    : t.status === 'running'
+      ? { text: t.days_left != null ? `осталось ${t.days_left} ${pluralDays(t.days_left)}` : 'в работе', color: t.days_left != null && t.days_left <= 3 ? '#c8ff00' : '#9CA3AF' }
+      : { text: 'после прохождения урока', color: '#4B5563' }
+  return (
+    <div className="relative">
+      <Link
+        to={`/education/lesson/${t.lesson_slug}`}
+        className="block rounded-2xl p-4 transition-all hover:brightness-125"
+        style={{ background: 'rgba(255,255,255,.02)', border: '1px solid rgba(0,212,255,.22)' }}
+      >
+        <div
+          className="text-[10px] font-extrabold uppercase tracking-[.1em] mb-2"
+          style={{ color: overdue ? '#F87171' : '#00D4FF' }}
+        >
+          Следующий шаг{overdue ? ' · просрочен' : ''}
+        </div>
+        <div className="text-[14.5px] font-semibold leading-[1.4] text-white mb-2.5 pr-14">
+          {t.text}
+        </div>
+        <div className="h-[3px] rounded-full overflow-hidden mb-2" style={{ background: 'rgba(255,255,255,.06)' }}>
+          <div className="h-full rounded-full" style={{ width: `${pct}%`, background: '#00D4FF' }} />
+        </div>
+        <div className="flex items-center flex-wrap gap-2 text-[11px] text-[#6B7280]">
+          <span>{t.course_title}</span>
+          <span>·</span>
+          <span>{t.done} из {t.total} {pluralDeals(t.total)}</span>
+          <span>·</span>
+          <span style={{ color: chip.color }}>{chip.text}</span>
+        </div>
+      </Link>
+      {/* CTA поверх карточки-Link: preventDefault + stopPropagation (тот же
+          паттерн, что у pill «Продолжить» ниже). Аналитика — home_todo_click. */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          logAnalyticsEvent('home_todo_click', { slug: t.course_slug })
+          navigate(`/education/lesson/${t.lesson_slug}`)
+        }}
+        className="absolute top-3.5 right-3.5 inline-flex items-center gap-1 rounded-full px-[11px] py-[5px] text-[11px] font-semibold text-black transition-all hover:brightness-110 max-[520px]:static max-[520px]:mt-2.5 max-[520px]:ml-auto"
+        style={{ background: '#00D4FF' }}
+      >
+        К делу →
+      </button>
+    </div>
+  )
+}
+
 function ContinueBlock() {
   const navigate = useNavigate()
   const [courses, setCourses] = useState<MyCourse[] | null>(null)
@@ -111,12 +191,32 @@ function ContinueBlock() {
     return () => { cancelled = true }
   }, [])
 
+  // ТЗ-251 Задача 9: карточка «Следующий шаг» — одна на блок, из самого
+  // горячего todo_next среди показанных курсов: просроченные первыми (дольше
+  // просрочка — горячее), затем running по ближайшему сроку, idle в конец.
+  const nextStepCourse = useMemo(() => {
+    if (!courses) return null
+    const rank = (t: NonNullable<MyCourse['todo_next']>): [number, number] =>
+      t.status === 'overdue' ? [0, -(t.overdue_days ?? 0)]
+        : t.status === 'running' ? [1, t.days_left ?? 999]
+          : [2, 0]
+    const sorted = courses
+      .filter(c => c.todo_next)
+      .sort((a, b) => {
+        const [ra, sa] = rank(a.todo_next!)
+        const [rb, sb] = rank(b.todo_next!)
+        return ra !== rb ? ra - rb : sa - sb
+      })
+    return sorted[0] ?? null
+  }, [courses])
+
   if (!courses || courses.length === 0) return null
 
   return (
     <section className={SECTION_CLASS}>
       <SectionHeader title="Продолжить обучение" linkTo="/education" linkLabel="Моё обучение" />
       <div className="row-scroll">
+        {nextStepCourse && <NextStepCard course={nextStepCourse} />}
         {courses.map(c => (
           <div key={c.slug} className="relative">
             <Link
@@ -160,8 +260,8 @@ function ContinueBlock() {
                 // ТЗ-234: resume (стоп-точка/первый пропуск) ?? next_lesson
                 navigate(`/education/lesson/${c.resume_lesson_id ?? c.next_lesson_id}`)
               }}
-              className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-black transition-all hover:brightness-110"
-              style={{ background: '#00D4FF' }}
+              className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all hover:brightness-110"
+              style={{ background: 'rgba(255,255,255,.08)', color: '#E5E7EB' /* ТЗ-251 Задача 9.2: нейтральный pill — акцентный только у «Следующий шаг» */ }}
             >
               <Play size={11} />
               Продолжить
