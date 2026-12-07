@@ -3,6 +3,7 @@ import { Hint } from '@/components/admin/Hint'
 import EventsPreviewPanel from './EventsPreviewPanel'
 import LessonList from './LessonList'
 import MaterialsEditor from './MaterialsEditor'
+import ExpansionsPane from './ExpansionsPane' // ТЗ-259
 import NewsLinkPicker from './NewsLinkPicker'
 import StudentsPanel from './StudentsPanel'
 import SuggestionsPanel from './SuggestionsPanel'
@@ -62,6 +63,7 @@ const SUBTABS = [
   { key: 'materials', label: 'Материалы' },
   { key: 'news', label: 'Новости' },
   { key: 'students', label: 'Записавшиеся' },
+  { key: 'expansions', label: 'Заказанные материалы' },
 ] as const
 
 type SubTab = (typeof SUBTABS)[number]['key']
@@ -191,6 +193,9 @@ export default function CourseEditor({
           )}
           {tab === 'materials' && (
             <MaterialsEditor course={course} onUpdated={onUpdated} toast={toast} />
+          )}
+          {tab === 'expansions' && (
+            <ExpansionsPane courseId={course.id} toast={toast} />
           )}
           {tab === 'news' && (
             <NewsPane

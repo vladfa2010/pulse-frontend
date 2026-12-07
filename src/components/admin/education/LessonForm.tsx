@@ -4,6 +4,7 @@ import { computeReadingMinutes } from '@/lib/readingTime'
 import TestEditor from './TestEditor'
 import type { TestEditorHandle } from './TestEditor'
 import TodoEditor from './TodoEditor' // ТЗ-251
+import { ExpansionAnchorsBanner } from './ExpansionsPane' // ТЗ-259
 import MaterialsEditor from './MaterialsEditor'
 // ТЗ-137: TipTap-редактор грузится lazy-чанком (~180 КБ gzip) — только админка,
 // студенческие страницы его не тянут.
@@ -735,6 +736,10 @@ export default function LessonForm({
         toast={toast}
         onChanged={onTodoChanged}
       />
+
+      {/* ТЗ-259: маркеры «Детальнее» — сколько материалов привязано к
+          фрагментам урока + предупреждение о каскадном удалении. */}
+      {lesson && <ExpansionAnchorsBanner lessonId={lesson.id} />}
 
       {/* ТЗ-123: материалы урока — тот же MaterialsEditor с пропсом lessonId.
           Только для сохранённого урока: у несохраненного нет id для привязки. */}
