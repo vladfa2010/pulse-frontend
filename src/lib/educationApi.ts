@@ -782,6 +782,7 @@ export interface LessonExpansion {
   body_md: string
   parent_expansion_id: string | null
   depth: number
+  lesson_id?: string | null
   status: 'generating' | 'ready' | 'failed' | 'hidden'
   factcheck_status: 'verified' | 'partial' | 'failed' | null
   factcheck_refs: { url: string; title: string; verdict: 'supports' | 'refutes' | 'unclear' }[]
@@ -839,6 +840,9 @@ export interface AdminExpansion {
   lesson_position: number
   lesson_title: string
   requested_by_email?: string | null
+  parent_expansion_id?: string | null
+  parent_title?: string | null
+  parent_exact_text?: string | null
 }
 
 export function fetchAdminExpansions(courseId: string): Promise<{ items: AdminExpansion[] }> {

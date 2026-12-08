@@ -78,12 +78,17 @@ export default function ExpansionsPane({ courseId, toast }: { courseId: string; 
         const editing = editingId === e.id
         return (
           <div key={e.id} style={{ borderBottom: `1px solid ${C.border}`, padding: '12px 0' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.4fr .8fr .6fr .6fr 1.6fr', gap: 12, alignItems: 'center', fontSize: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 1fr .8fr .6fr .6fr 1.4fr', gap: 12, alignItems: 'center', fontSize: 12 }}>
               <div>
                 <div style={{ color: C.textPrimary, fontStyle: 'italic' }}>«{e.exact_text.slice(0, 60)}{e.exact_text.length > 60 ? '…' : ''}»</div>
                 <div style={{ color: C.textMuted, fontSize: 11, marginTop: 2 }}>{e.title || '—'}</div>
               </div>
               <div style={{ color: C.textMuted }}>Урок {e.lesson_position} · {e.lesson_title}</div>
+              <div style={{ color: C.textMuted, fontSize: 11 }} title={e.parent_exact_text ? `«${e.parent_exact_text}»` : undefined}>
+                {e.parent_expansion_id
+                  ? (e.parent_title || (e.parent_exact_text ? `«${e.parent_exact_text.slice(0, 60)}»` : '—'))
+                  : '—'}
+              </div>
               <div style={{ color: st.color, fontWeight: 700 }}>{st.text}</div>
               <div style={{ color: C.textMuted }}>{e.requests_count}</div>
               <div style={{ color: C.textMuted }}>{e.opens_count || '—'}</div>

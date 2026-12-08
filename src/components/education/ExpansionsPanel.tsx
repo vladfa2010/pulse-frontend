@@ -68,6 +68,10 @@ export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onC
   const [hlItems, setHlItems] = useState<Highlight[]>([])
   const [miniToolbar, setMiniToolbar] = useState<{ x: number; y: number; exact: string; prefix: string; suffix: string; posHint: number } | null>(null)
 
+  // ТЗ-264 фикс ревью (Д-2): тот же класс бага, что блокер F1 ТЗ-237 —
+  // splitText первой обёртки протухает карту нод. Резолвим ВСЕ позиции
+  // ДО обёртки и оборачиваем с КОНЦА (по убыванию idx); вхождение ищем
+  // с учётом pos_hint/prefix как на уроке.
   const paintModalHighlights = useCallback((root: HTMLElement, items: Highlight[]) => {
     root.querySelectorAll('mark.edu-hl-modal').forEach(m => {
       const parent = m.parentNode
@@ -87,9 +91,25 @@ export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onC
       spans.push({ node, start: base, len: node.nodeValue!.length })
       base += node.nodeValue!.length
     }
-    for (const h of items) {
-      const idx = full.indexOf(h.exact_text)
-      if (idx < 0) continue
+    const resolveIdx = (h: Highlight): number => {
+      let from = 0
+      let occurrence = 0
+      for (;;) {
+        const idx = full.indexOf(h.exact_text, from)
+        if (idx === -1) return -1
+        if (h.pos_hint != null && occurrence !== h.pos_hint) { occurrence++; from = idx + 1; continue }
+        if (h.prefix) {
+          const before = full.slice(Math.max(0, idx - h.prefix.length), idx)
+          if (before !== h.prefix.slice(-before.length)) { occurrence++; from = idx + 1; continue }
+        }
+        return idx
+      }
+    }
+    const resolved = items
+      .map(h => ({ h, idx: resolveIdx(h) }))
+      .filter((x): x is { h: Highlight; idx: number } => x.idx !== -1)
+      .sort((a, b) => b.idx - a.idx)
+    for (const { h, idx } of resolved) {
       const end = idx + h.exact_text.length
       for (const sp of spans) {
         if (sp.start >= end) break
@@ -103,6 +123,7 @@ export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onC
         if (to < target.nodeValue!.length) target.splitText(to)
         const mark = document.createElement('mark')
         mark.className = 'edu-hl-modal'
+        mark.dataset.hlId = h.id
         target.parentNode?.replaceChild(mark, target)
         mark.appendChild(target)
       }
@@ -284,8 +305,9 @@ export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onC
             <StickyNote size={12} /> Заметка
           </button>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => {
-            navigator.clipboard?.writeText(window.location.href).catch(() => undefined)
-            onToastRef.current?.('Ссылка скопирована')
+            const url = `${window.location.origin}/education/lesson/${expansion.lesson_id ?? new URLSearchParams(window.location.search).get('lesson') ?? ''}?expansion=${expansion.id}`
+            navigator.clipboard?.writeText(url).catch(() => undefined)
+            onToastRef.current?.('Ссылка на материал скопирована')
             setMiniToolbar(null)
           }}>
             <Share2 size={12} /> Поделиться
