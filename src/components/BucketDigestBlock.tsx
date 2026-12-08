@@ -143,7 +143,7 @@ export default function BucketDigestBlock({ doneBucketKeys, onMarkBucketRead }: 
   return (
     <div ref={blockRef} className="max-w-[1200px] mx-auto px-6">
       <div
-        className="flex gap-3 overflow-x-auto pb-3 scrollbar-thin"
+        className="flex gap-3 overflow-x-auto pt-1.5 pb-3 scrollbar-thin"
         style={{ scrollbarWidth: 'thin' }}
       >
         {sorted.map((bucket) => (
