@@ -323,6 +323,12 @@ export default function Home() {
   })
   const unreadByTag: Record<string, number> | null = unreadQuery.data ?? null
 
+  // ПРАВКА-2 к ТЗ-260: гейт скелетона первого показа. Только авторизованный +
+  // счётчики ещё в полёте (у выключенного запроса гостя react-query v5
+  // держит isPending=true — гейт обязан включать isLoggedIn). Ошибка →
+  // data undefined → null → «как раньше» (критерий 5 ТЗ-260 сохраняется).
+  const showCountsSkeleton = isLoggedIn && unreadQuery.isPending
+
   // Каскад-маркер и кольцо цены — обычные эффекты (не счётчики). Теги
   // каскадов — в пространстве tag_id (slug, как matched_tags:
   // portfolios.tag_id='bitcoin', tag_name='Bitcoin'), поэтому маппинг по
@@ -837,7 +843,24 @@ export default function Home() {
               layout
               className="flex flex-col items-center gap-3 mt-6"
             >
-              {/* Tag cloud — FULL WIDTH, counter не крадет место */}
+              {/* ПРАВКА-2 к ТЗ-260: пока счётчики в полёте — скелетон вместо
+                  промежуточной «старой вёрстки»: облако показывается ОДИН раз,
+                  по финальным данным. Гейт включает isLoggedIn — у выключенного
+                  запроса (гость) react-query v5 держит isPending=true. */}
+              {showCountsSkeleton ? (
+                <div className="flex flex-wrap justify-center gap-2 w-full" aria-busy="true">
+                  {Array.from({ length: Math.min(selectedTags.length, 12) }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="rounded-full bg-white/5 animate-pulse"
+                      style={{
+                        height: 30,
+                        width: 90 + ((i * 37) % 61), // 90–150px, детерминированный «разброс»
+                      }}
+                    />
+                  ))}
+                </div>
+              ) : (
               <div className="flex flex-wrap justify-center gap-2 w-full">
                 {(() => {
                   // ТЗ-260 Задача 3: сортировка. Активные (unread>0) вверху —
@@ -896,6 +919,7 @@ export default function Home() {
                   )
                 })()}
               </div>
+              )}
 
               {/* Tag counter — BELOW on separate row with decorative lines */}
               {isLoggedIn && (
