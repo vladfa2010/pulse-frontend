@@ -108,7 +108,7 @@ export default function DailySummary() {
           />
 
           <AnimatePresence mode="wait">
-            {loading ? (
+            {loading && !data ? (
               <motion.div
                 key="loading"
                 initial={{ opacity: 0 }}
@@ -121,7 +121,7 @@ export default function DailySummary() {
                 <SkeletonLine width="85%" />
                 <SkeletonLine width="60%" />
               </motion.div>
-            ) : error ? (
+            ) : error && !data ? (
               <motion.div
                 key="error"
                 initial={{ opacity: 0 }}
@@ -143,6 +143,17 @@ export default function DailySummary() {
                 <p className="text-[#D1D5DB] text-[15px] leading-[1.75] whitespace-pre-wrap">
                   {data.summary}
                 </p>
+                {/* ТЗ-266 stale-while-revalidate: при живом data повторный запрос
+                    не прячет контент — только индикаторы (D1/D2/D3) */}
+                {loading && (
+                  <p className="text-xs text-[#6B7280] mt-3 flex items-center gap-1.5">
+                    <RefreshCw size={11} className="animate-spin" style={{ color: '#00D4FF' }} />
+                    Обновляем…
+                  </p>
+                )}
+                {error && (
+                  <p className="text-xs mt-3" style={{ color: '#EF4444' }}>{error}</p>
+                )}
                 {data.articles_count > 0 && (
                   <p className="text-xs text-[#4B5563] mt-4">
                     Основано на {data.articles_count} новостях за последние 12 часов

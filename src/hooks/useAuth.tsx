@@ -189,7 +189,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const data = await api.get('/user/tags')
       setPortfolio(data.tags || [])
     } catch {
-      setPortfolio([])
+      // ТЗ-266 (D4): сетевой сбой НЕ обнуляет портфель — иначе один failing
+      // /user/tags (напр. visibilitychange-рефетч) стирает теги на главной,
+      // selectedTags пустеет и саммари размонтируется, хотя теги живы на сервере
     }
   }, [])
 
