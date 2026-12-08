@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { RefreshCw, FileText, Sparkles } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -25,6 +25,10 @@ export default function GlobalSummary({ isPublic = false }: { isPublic?: boolean
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [hidden, setHidden] = useState(false)
+  // Реф на data для проверки в catch без добавления data в deps fetchSummary
+  // (иначе пересоздание колбэка на каждый setData уводило бы эффект в цикл)
+  const dataRef = useRef<SummaryData | null>(null)
+  dataRef.current = data
 
   const fetchSummary = useCallback(async (refresh = false) => {
     if (isPublic ? isLoggedIn : !isLoggedIn) return
@@ -37,8 +41,10 @@ export default function GlobalSummary({ isPublic = false }: { isPublic?: boolean
       setData(result)
     } catch (err: any) {
       if (isPublic) {
-        // Гостям блок скрываем молча — свежего кэша нет или сервер недоступен
-        setHidden(true)
+        // Гостям блок скрываем молча — свежего кэша нет или сервер недоступен.
+        // ТЗ-266 (минор ревью): только без показанного контента — ошибка
+        // рефетча не должна прятать блок при живом кэше (дух критерия 8)
+        if (!dataRef.current) setHidden(true)
       } else if (err?.status === 429) {
         setError('Обновить обзор можно раз в 5 минут')
       } else {
