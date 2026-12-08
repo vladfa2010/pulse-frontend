@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Loader2, Flag } from 'lucide-react'
-import { reportExpansion, trackExpansionOpen, type LessonExpansion } from '@/lib/educationApi'
+import { X, Loader2, Flag, Highlighter, StickyNote, Share2, HelpCircle, ArrowLeft } from 'lucide-react'
+import {
+  reportExpansion, trackExpansionOpen, requestChildExpansion,
+  fetchExpansionHighlights, createHighlight, type LessonExpansion, type Highlight,
+} from '@/lib/educationApi'
 
 // ─── Мини markdown-рендер (без зависимостей; эскейп первым — XSS невозможен) ─
 
@@ -45,34 +48,172 @@ function factcheckLabel(e: LessonExpansion): { text: string; color: string } {
 
 // ─── Модал материала (мокап экран 3) ─────────────────────────────────────────
 
-export function ExpansionModal({ expansion, onClose, onToast }: { expansion: LessonExpansion | null; onClose: () => void; onToast?: (m: string) => void }) {
+// ТЗ-264: навигация по дереву — стек открытых материалов; под-материал
+// открывается в том же модале с «← Назад» и крошкой родителя.
+export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onChildRequested }: {
+  expansion: LessonExpansion | null
+  stack?: LessonExpansion[]
+  onBack?: () => void
+  onClose: () => void
+  onToast?: (m: string) => void
+  onChildRequested?: (e: LessonExpansion) => void
+}) {
   const [reportOpen, setReportOpen] = useState(false)
-  const onToastRef = useRef(onToast)
-  onToastRef.current = onToast
   const [reportSent, setReportSent] = useState(false)
   const [reason, setReason] = useState('')
+  const onToastRef = useRef(onToast)
+  onToastRef.current = onToast
+  // ─── ТЗ-264: выделения внутри материала (лёгкий контур, не HighlightLayer) ───
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  const [hlItems, setHlItems] = useState<Highlight[]>([])
+  const [miniToolbar, setMiniToolbar] = useState<{ x: number; y: number; exact: string; prefix: string; suffix: string; posHint: number } | null>(null)
+
+  const paintModalHighlights = useCallback((root: HTMLElement, items: Highlight[]) => {
+    root.querySelectorAll('mark.edu-hl-modal').forEach(m => {
+      const parent = m.parentNode
+      if (!parent) return
+      while (m.firstChild) parent.insertBefore(m.firstChild, m)
+      parent.removeChild(m)
+      parent.normalize()
+    })
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    const nodes: Text[] = []
+    let n: Node | null
+    while ((n = walker.nextNode())) nodes.push(n as Text)
+    const full = nodes.map(x => x.nodeValue).join('')
+    let base = 0
+    const spans: { node: Text; start: number; len: number }[] = []
+    for (const node of nodes) {
+      spans.push({ node, start: base, len: node.nodeValue!.length })
+      base += node.nodeValue!.length
+    }
+    for (const h of items) {
+      const idx = full.indexOf(h.exact_text)
+      if (idx < 0) continue
+      const end = idx + h.exact_text.length
+      for (const sp of spans) {
+        if (sp.start >= end) break
+        if (sp.start + sp.len <= idx) continue
+        const localFrom = Math.max(0, idx - sp.start)
+        const localTo = Math.min(sp.len, end - sp.start)
+        if (localTo <= localFrom) continue
+        let target: Text = sp.node
+        if (localFrom > 0) target = target.splitText(localFrom)
+        const to = localTo - localFrom
+        if (to < target.nodeValue!.length) target.splitText(to)
+        const mark = document.createElement('mark')
+        mark.className = 'edu-hl-modal'
+        target.parentNode?.replaceChild(mark, target)
+        mark.appendChild(target)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     if (!expansion) return
     setReportOpen(false)
     setReportSent(false)
     setReason('')
+    setMiniToolbar(null)
     trackExpansionOpen(expansion.id).catch(() => undefined)
+    fetchExpansionHighlights(expansion.id)
+      .then(d => {
+        const items = Array.isArray(d?.items) ? d.items : []
+        setHlItems(items)
+        if (bodyRef.current && items.length > 0) paintModalHighlights(bodyRef.current, items)
+      })
+      .catch(() => setHlItems([]))
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [expansion, onClose])
+  }, [expansion, onClose, paintModalHighlights])
+
+  // selectionchange внутри тела модала → мини-тулбар
+  useEffect(() => {
+    if (!expansion) return
+    let t: number | undefined
+    const onChange = () => {
+      window.clearTimeout(t)
+      t = window.setTimeout(() => {
+        const sel = window.getSelection()
+        const body = bodyRef.current
+        if (!sel || sel.isCollapsed || !body || !body.contains(sel.anchorNode)) { setMiniToolbar(null); return }
+        const text = sel.toString().trim()
+        if (!text) { setMiniToolbar(null); return }
+        const range = sel.getRangeAt(0)
+        const pre = document.createRange()
+        pre.selectNodeContents(body)
+        pre.setEnd(range.startContainer, range.startOffset)
+        const rect = range.getBoundingClientRect()
+        setMiniToolbar({
+          x: Math.min(Math.max(8, rect.left), window.innerWidth - 8 - 300),
+          y: Math.max(8, rect.top - 46),
+          exact: text,
+          prefix: pre.toString().slice(-64),
+          suffix: '',
+          posHint: pre.toString().split(text).length - 1,
+        })
+      }, 150)
+    }
+    document.addEventListener('selectionchange', onChange)
+    return () => { document.removeEventListener('selectionchange', onChange); window.clearTimeout(t) }
+  }, [expansion])
+
+  const doHighlight = (withNote: boolean) => {
+    if (!expansion || !miniToolbar) return
+    createHighlight({
+      lesson_id: '', expansion_id: expansion.id,
+      exact_text: miniToolbar.exact, prefix: miniToolbar.prefix, suffix: miniToolbar.suffix, pos_hint: miniToolbar.posHint,
+      note: withNote ? ' ' : null,
+    })
+      .then(h => {
+        const next = [...hlItems, h]
+        setHlItems(next)
+        if (bodyRef.current) paintModalHighlights(bodyRef.current, next)
+        onToastRef.current?.(withNote ? 'Заметка сохранена' : 'Выделение сохранено')
+      })
+      .catch(() => onToastRef.current?.('Не удалось сохранить'))
+      .finally(() => setMiniToolbar(null))
+  }
+
+  const doChildRequest = () => {
+    if (!expansion || !miniToolbar) return
+    const t = miniToolbar
+    setMiniToolbar(null)
+    requestChildExpansion(expansion.id, { exact_text: t.exact, prefix: t.prefix, suffix: t.suffix, pos_hint: t.posHint })
+      .then(({ expansion: child }) => {
+        onChildRequested?.(child)
+        onToastRef.current?.('Материал собирается — пришлём уведомление')
+      })
+      .catch((err: any) => {
+        if (err?.status === 403) onToastRef.current?.('Дальше не копаем')
+        else if (err?.status === 400) onToastRef.current?.('Фрагмент не найден в материале')
+        else if (err?.status === 429) onToastRef.current?.('Лимит: на бесплатном тарифе — один запрос в сутки')
+        else onToastRef.current?.('Не удалось создать запрос')
+      })
+  }
 
   if (!expansion) return null
   const fc = factcheckLabel(expansion)
   const bodyMd = expansion.body_md
+  const parent = stack && stack.length > 0 ? stack[stack.length - 1] : null
+  const canDig = expansion.depth < 2
 
   return createPortal(
     <div className="exp-modal-overlay" onClick={onClose}>
       <div className="exp-modal" onClick={(e) => e.stopPropagation()}>
         <div className="exp-modal-head">
-          <span className="exp-modal-kicker">Детальнее по выделению</span>
-          <button type="button" className="exp-modal-close" onClick={onClose} aria-label="Закрыть"><X size={18} /></button>
+          <span className="exp-modal-kicker">
+            {parent ? `‹ ${parent.title.slice(0, 40)}${parent.title.length > 40 ? '…' : ''}` : 'Детальнее по выделению'}
+          </span>
+          <span style={{ display: 'flex', gap: 8 }}>
+            {parent && (
+              <button type="button" className="exp-modal-close" onClick={onBack} aria-label="Назад" title="Назад к родителю">
+                <ArrowLeft size={18} />
+              </button>
+            )}
+            <button type="button" className="exp-modal-close" onClick={onClose} aria-label="Закрыть"><X size={18} /></button>
+          </span>
         </div>
         <h2 className="exp-modal-title">{expansion.title || 'Материал собирается…'}</h2>
         {expansion.status === 'generating' ? (
@@ -83,7 +224,7 @@ export function ExpansionModal({ expansion, onClose, onToast }: { expansion: Les
         ) : (
           <>
             {bodyMd && (
-              <div className="exp-modal-body" dangerouslySetInnerHTML={{ __html: renderExpansionMd(bodyMd) }} />
+              <div className="exp-modal-body" ref={bodyRef} dangerouslySetInnerHTML={{ __html: renderExpansionMd(bodyMd) }} />
             )}
             {expansion.factcheck_refs.length > 0 && (
               <div className="exp-sources">
@@ -119,8 +260,6 @@ export function ExpansionModal({ expansion, onClose, onToast }: { expansion: Les
                   reportExpansion(expansion.id, r)
                     .then(() => setReportSent(true))
                     .catch((err: any) => {
-                      // Правка-1 ТЗ-259/2: сетевой сбой != «отправлено»;
-                      // 409 (уже жаловались) — семантически «отправлена»
                       if (err?.status === 409) setReportSent(true)
                       else onToastRef.current?.('Не удалось отправить — попробуйте позже')
                     })
@@ -136,8 +275,57 @@ export function ExpansionModal({ expansion, onClose, onToast }: { expansion: Les
           )}
         </div>
       </div>
+      {miniToolbar && createPortal(
+        <div className="exp-mini-toolbar" style={{ position: 'fixed', left: miniToolbar.x, top: miniToolbar.y, zIndex: 420 }}>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => doHighlight(false)}>
+            <Highlighter size={12} /> Выделить
+          </button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => doHighlight(true)}>
+            <StickyNote size={12} /> Заметка
+          </button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => {
+            navigator.clipboard?.writeText(window.location.href).catch(() => undefined)
+            onToastRef.current?.('Ссылка скопирована')
+            setMiniToolbar(null)
+          }}>
+            <Share2 size={12} /> Поделиться
+          </button>
+          {canDig && miniToolbar.exact.length >= 20 && (
+            <button type="button" className="exp-dig" onMouseDown={(e) => e.preventDefault()} onClick={doChildRequest}>
+              <HelpCircle size={12} /> Детальнее<span className="exp-ai">ИИ</span>
+            </button>
+          )}
+        </div>,
+        document.body,
+      )}
     </div>,
     document.body,
+  )
+}
+
+function ExpCard({ e, onOpen }: { e: LessonExpansion; onOpen: (e: LessonExpansion) => void }) {
+  const fc = factcheckLabel(e)
+  if (e.status === 'generating') {
+    return (
+      <div className="exp-card exp-card-generating">
+        <div className="exp-card-title">{e.title || 'Собирается…'}</div>
+        <div className="exp-card-quote">«{e.exact_text.slice(0, 80)}{e.exact_text.length > 80 ? '…' : ''}»</div>
+        <div className="exp-card-meta">
+          <Loader2 size={12} className="animate-spin" style={{ color: '#c8ff00' }} />
+          <span>фактчек идёт · обычно 5–15 минут</span>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <button type="button" className="exp-card" onClick={() => onOpen(e)}>
+      <div className="exp-card-title">{e.title}</div>
+      <div className="exp-card-quote">«{e.exact_text.slice(0, 80)}{e.exact_text.length > 80 ? '…' : ''}»</div>
+      <div className="exp-card-meta">
+        <span style={{ color: fc.color }}>{fc.text}</span>
+        <span>открыли {e.opens_count} раз</span>
+      </div>
+    </button>
   )
 }
 
@@ -146,8 +334,18 @@ export function ExpansionModal({ expansion, onClose, onToast }: { expansion: Les
 export function ExpansionsPanel({
   items, onOpen,
 }: { items: LessonExpansion[]; onOpen: (e: LessonExpansion) => void }) {
-  const ready = useMemo(() => items.filter(i => i.status === 'ready'), [items])
-  const generating = useMemo(() => items.filter(i => i.status === 'generating'), [items])
+  const rootsReady = useMemo(() => items.filter(i => i.status === 'ready' && !i.parent_expansion_id), [items])
+  const rootsGen = useMemo(() => items.filter(i => i.status === 'generating' && !i.parent_expansion_id), [items])
+  const childrenOf = useMemo(() => {
+    const map = new Map<string, LessonExpansion[]>()
+    for (const i of items) {
+      if (!i.parent_expansion_id) continue
+      const list = map.get(i.parent_expansion_id) ?? []
+      list.push(i)
+      map.set(i.parent_expansion_id, list)
+    }
+    return map
+  }, [items])
   const total = items.length
 
   return (
@@ -160,27 +358,24 @@ export function ExpansionsPanel({
         </div>
       ) : (
         <div className="exp-list">
-          {ready.map(e => {
-            const fc = factcheckLabel(e)
-            return (
-              <button key={e.id} type="button" className="exp-card" onClick={() => onOpen(e)}>
-                <div className="exp-card-title">{e.title}</div>
-                <div className="exp-card-quote">«{e.exact_text.slice(0, 80)}{e.exact_text.length > 80 ? '…' : ''}»</div>
-                <div className="exp-card-meta">
-                  <span style={{ color: fc.color }}>{fc.text}</span>
-                  <span>открыли {e.opens_count} раз</span>
+          {rootsReady.map(e => (
+            <div key={e.id}>
+              <ExpCard e={e} onOpen={onOpen} />
+              {(childrenOf.get(e.id) ?? []).map(c => (
+                <div key={c.id} className="exp-child">
+                  <ExpCard e={c} onOpen={onOpen} />
                 </div>
-              </button>
-            )
-          })}
-          {generating.map(e => (
-            <div key={e.id} className="exp-card exp-card-generating">
-              <div className="exp-card-title">{e.title || 'Собирается…'}</div>
-              <div className="exp-card-quote">«{e.exact_text.slice(0, 80)}{e.exact_text.length > 80 ? '…' : ''}»</div>
-              <div className="exp-card-meta">
-                <Loader2 size={12} className="animate-spin" style={{ color: '#c8ff00' }} />
-                <span>фактчек идёт · обычно 5–15 минут</span>
-              </div>
+              ))}
+            </div>
+          ))}
+          {rootsGen.map(e => (
+            <div key={e.id}>
+              <ExpCard e={e} onOpen={onOpen} />
+              {(childrenOf.get(e.id) ?? []).map(c => (
+                <div key={c.id} className="exp-child">
+                  <ExpCard e={c} onOpen={onOpen} />
+                </div>
+              ))}
             </div>
           ))}
         </div>

@@ -2159,3 +2159,12 @@ button.exp-card:hover { border-color: rgba(200,255,0,.35); }
 /* ТЗ-263: pending-маркер «собирается» — полупрозрачный + пульс */
 mark.edu-exp-pending { opacity: .45; animation: exp-pulse 2s ease-in-out infinite; }
 @keyframes exp-pulse { 0%, 100% { opacity: .45; } 50% { opacity: .75; } }
+
+/* ТЗ-264: вложенность детей + мини-тулбар модала + выделения в материале */
+.exp-child { margin-left: 28px; margin-top: 8px; position: relative; }
+.exp-child::before { content: ''; position: absolute; left: -16px; top: -8px; bottom: 50%; width: 12px; border-left: 1px dashed rgba(200,255,0,.3); border-bottom: 1px dashed rgba(200,255,0,.3); border-bottom-left-radius: 6px; }
+.exp-mini-toolbar { display: flex; gap: 2px; background: #16181d; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.exp-mini-toolbar button { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; color: #D1D5DB; font: 600 11.5px Inter; padding: 5px 8px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.exp-mini-toolbar button:hover { background: rgba(255,255,255,.06); }
+.exp-mini-toolbar .exp-dig { color: #c8ff00; }
+mark.edu-hl-modal { background: rgba(200,255,0,.16); border-bottom: 1px solid rgba(200,255,0,.5); color: inherit; border-radius: 2px; padding-bottom: 1px; }

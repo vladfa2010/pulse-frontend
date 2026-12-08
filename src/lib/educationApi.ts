@@ -726,6 +726,8 @@ export function fetchSharedLesson(token: string): Promise<SharedLessonData> {
 export interface Highlight {
   id: string
   lesson_id: string
+  expansion_id?: string | null
+  expansion_title?: string | null
   lesson_title: string
   course_id: string
   course_slug: string
@@ -750,6 +752,7 @@ export function fetchHighlights(params: { lesson_id?: string; course_id?: string
 
 export function createHighlight(body: {
   lesson_id: string
+  expansion_id?: string
   exact_text: string
   prefix?: string | null
   suffix?: string | null
@@ -777,6 +780,8 @@ export interface LessonExpansion {
   pos_hint: number | null
   title: string
   body_md: string
+  parent_expansion_id: string | null
+  depth: number
   status: 'generating' | 'ready' | 'failed' | 'hidden'
   factcheck_status: 'verified' | 'partial' | 'failed' | null
   factcheck_refs: { url: string; title: string; verdict: 'supports' | 'refutes' | 'unclear' }[]
@@ -796,6 +801,17 @@ export function requestExpansion(
 
 export function fetchExpansions(lessonId: string): Promise<{ items: LessonExpansion[] }> {
   return api.get(`/education/lessons/${encodeURIComponent(lessonId)}/expansions`)
+}
+
+export function requestChildExpansion(
+  parentId: string,
+  body: { exact_text: string; prefix?: string | null; suffix?: string | null; pos_hint?: number | null },
+): Promise<{ expansion: LessonExpansion; deduplicated: boolean }> {
+  return api.post(`/education/expansions/${encodeURIComponent(parentId)}/expansions`, body)
+}
+
+export function fetchExpansionHighlights(expansionId: string): Promise<{ items: Highlight[] }> {
+  return api.get(`/education/expansions/${encodeURIComponent(expansionId)}/highlights`)
 }
 
 export function trackExpansionOpen(id: string): Promise<{ ok: boolean }> {

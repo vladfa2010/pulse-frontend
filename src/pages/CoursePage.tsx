@@ -1034,12 +1034,24 @@ export default function CoursePage() {
                         >
                           <span className="bar" />
                           <Link
-                            to={`/education/lesson/${n.lesson_id}?hl=${n.id}`}
+                            to={n.expansion_id
+                              ? `/education/lesson/${n.lesson_id}?expansion=${n.expansion_id}`
+                              : `/education/lesson/${n.lesson_id}?hl=${n.id}`}
                             className="hl-note-link"
                             onClick={(e) => { if (deletingIds.has(n.id)) e.preventDefault() }}
                           >
+                            {n.expansion_id && (
+                              <span style={{
+                                display: 'inline-block', marginBottom: 4, padding: '1px 7px',
+                                borderRadius: 9999, fontSize: 10, fontWeight: 700,
+                                background: 'rgba(200,255,0,.12)', border: '1px solid rgba(200,255,0,.35)',
+                                color: '#c8ff00',
+                              }}>
+                                из материала{n.expansion_title ? ` · ${n.expansion_title.slice(0, 40)}` : ''}
+                              </span>
+                            )}
                             <span className="q">{n.exact_text}</span>
-                            {n.note && (
+                            {n.note && n.note.trim() && (
                               <span className="n">📝 <span>{n.note}</span></span>
                             )}
                           </Link>

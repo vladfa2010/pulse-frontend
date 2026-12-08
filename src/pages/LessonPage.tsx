@@ -573,6 +573,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
   const [highlights, setHighlights] = useState<Highlight[]>([])
   const [expansions, setExpansions] = useState<LessonExpansion[]>([]) // ТЗ-259
   const [openExpansion, setOpenExpansion] = useState<LessonExpansion | null>(null) // ТЗ-259
+  const [expansionStack, setExpansionStack] = useState<LessonExpansion[]>([]) // ТЗ-264: стек модала
   const [normalContentEl, setNormalContentEl] = useState<HTMLElement | null>(null)
   const [readerContentEl, setReaderContentEl] = useState<HTMLElement | null>(null)
   const [hlCoach, setHlCoach] = useState(false)
@@ -1502,7 +1503,25 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
         {(expansions.length > 0 || (isLoggedIn && !!lesson.text_content)) && (
           <ExpansionsPanel items={expansions} onOpen={setOpenExpansion} />
         )}
-        <ExpansionModal expansion={openExpansion} onClose={() => setOpenExpansion(null)} onToast={showToast} />
+        <ExpansionModal
+          expansion={openExpansion}
+          stack={expansionStack}
+          onBack={() => {
+            setExpansionStack(prev => {
+              const next = prev.slice(0, -1)
+              const parent = next[next.length - 1] ?? null
+              setOpenExpansion(parent)
+              return next
+            })
+          }}
+          onClose={() => { setOpenExpansion(null); setExpansionStack([]) }}
+          onToast={showToast}
+          onChildRequested={(child) => {
+            setExpansionStack(prev => [...prev, ...(openExpansion ? [openExpansion] : [])])
+            setOpenExpansion(child)
+            setExpansions(prev => prev.some(x => x.id === child.id) ? prev : [...prev, child])
+          }}
+        />
 
         {/* ТЗ-127 Задача 6: навигация с номерами уроков; «Следующий» заблокирован
             (disabled + amber-подсказка), пока блокирующий тест не пройден —
