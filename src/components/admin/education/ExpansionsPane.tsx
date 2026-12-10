@@ -146,7 +146,7 @@ function ViewModal({ expansion, onClose }: { expansion: AdminExpansion; onClose:
           <div style={{ fontSize: 16, fontWeight: 800, color: '#fff' }}>{expansion.title || 'Материал'}</div>
           <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', color: '#9CA3AF', cursor: 'pointer' }} aria-label="Закрыть"><X size={18} /></button>
         </div>
-        <div className="exp-modal-body" dangerouslySetInnerHTML={{ __html: renderExpansionMd(expansion.body_md || '(пусто)') }} />
+        <div className="exp-modal-body" dangerouslySetInnerHTML={{ __html: renderExpansionMd(expansion.body_md || '') }} />
         <div style={{ marginTop: 12, fontSize: 10.5, color: '#6B7280', textAlign: 'center' }}>
           Материал не является инвестиционной рекомендацией.
         </div>
