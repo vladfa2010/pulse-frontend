@@ -177,6 +177,24 @@ cd android
 
 Удалите дублирующий файл `config 2.xml` в `android/app/src/main/res/xml/`.
 
+### Локальная сборка на macOS зависает на 0% CPU (`vite build` / `tsc` / `gradlew clean`)
+
+Проект лежит на Desktop под iCloud Drive. iCloud вытесняет старые файлы в облако
+(`compressed,dataless`), включая конфликтные дубликаты `* 2.*` и старые `dist/` /
+`android/app/build/`. Чтение такого файла блокирует процесс намертво.
+
+Диагностика: `lsof -p <PID>` покажет открытый dataless-файл; поиск:
+`find src public android/app/src -flags +dataless`.
+
+Лечение (без скачивания содержимого): переместить мешающий файл/каталог **внутри
+того же iCloud-контейнера** атомарным `fs.renameSync` в карантин вне `src/` и `dist/`
+(вынос за пределы iCloud или `mv` пытается скачать dataless-файл и тоже зависает):
+
+```bash
+node -e 'require("fs").renameSync("dist", "../.icloud-quarantine/dist-" + Date.now())'
+# аналогично для android/app/build, android/.gradle и untracked-дублей "* 2.tsx" в src/
+```
+
 ---
 
 ## Нативный шеринг
@@ -229,6 +247,21 @@ const handleShare = async () => {
 3. Только потом запускай `npm run build` и `./gradlew assembleDebug`.
 
 Футер приложения показывает версию из `package.json`, поэтому оба источника должны совпадать.
+
+### Публикация релиза (GitHub Actions)
+
+Workflow `.github/workflows/android-release.yml` запускается при **каждом пуше в `main`**:
+собирает web с `VITE_TOPICS_ENABLED=true`, выполняет `cap sync android` и `assembleDebug`,
+создаёт/обновляет GitHub Release `v<package.json.version>` с артефактом `PULSE-debug.apk`
+(`allowUpdates: true`, `replacesArtifacts: true`).
+
+Поэтому:
+- **Обычный push фич без bump версии** перезаписывает APK внутри старого релиза, но
+  `versionName`/`versionCode` не меняются — автообновление у пользователей **не сработает**.
+- **Для выкатки обновления пользователям:** bump версии (п. 1–2 выше) → коммит
+  `release: vX.Y.Z (versionCode N)` → `git push origin main` (+ тег `vX.Y.Z`) → дождаться
+  завершения Action → проверить `GET https://pulse.inside-trade.ru/api/app/version`
+  (кэш бэкенда 30 с).
 
 ## Отличия Android-версии от web
 
