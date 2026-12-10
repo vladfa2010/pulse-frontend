@@ -87,15 +87,20 @@ export function verdictColor(label?: string, score?: number): string {
  * ТЗ-269: переводит техническую ошибку job'а (SDK/сеть/env) в понятный текст.
  * Осмысленные русские сообщения пайплайна (экстрактор, длина текста) оставляет.
  */
+const TRANSIENT_ERROR_PATTERN =
+  /timed out|timeout|fetch failed|Connection error|ECONNRESET|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|socket hang up|\b5\d{2}\b|\b429\b/i
+const TECHNICAL_ERROR_PATTERN =
+  /API_KEY|Invalid Authentication|timed out|timeout|fetch failed|Connection error|ECONNRESET|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|socket hang up|\b5\d{2}\b|\b429\b/i
+
 export function friendlyFactCheckJobError(raw?: string | null): string {
   const msg = (raw || '').trim()
   if (!msg) {
     return 'Проверку не удалось завершить из-за технической ошибки. Попробуйте повторить позже.'
   }
-  if (/^[а-яё]/i.test(msg) && !/API_KEY|Invalid Authentication|timed out|fetch failed/i.test(msg)) {
+  if (/^[а-яё]/i.test(msg) && !TECHNICAL_ERROR_PATTERN.test(msg)) {
     return msg
   }
-  if (/timed out|timeout|fetch failed|Connection error|ECONNRESET|5\d\d|429/i.test(msg)) {
+  if (TRANSIENT_ERROR_PATTERN.test(msg)) {
     return 'Сервис проверки временно перегружен. Попробуйте повторить через несколько минут.'
   }
   return 'Технический сбой сервиса проверки. Попробуйте повторить позже.'

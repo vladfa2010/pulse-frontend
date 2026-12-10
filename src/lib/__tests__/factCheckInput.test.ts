@@ -107,4 +107,17 @@ describe('ТЗ-269: friendlyFactCheckJobError', () => {
     expect(friendlyFactCheckJobError('429 Too Many Requests')).toContain('через несколько минут')
     expect(friendlyFactCheckJobError('fetch failed')).toContain('через несколько минут')
   })
+  it('5xx/429 внутри других чисел не дают ложного «перегружен»', () => {
+    expect(friendlyFactCheckJobError('1500ms elapsed')).toContain('Технический сбой')
+    expect(friendlyFactCheckJobError('error 15429')).toContain('Технический сбой')
+    expect(friendlyFactCheckJobError('code 5000')).toContain('Технический сбой')
+    expect(friendlyFactCheckJobError('500 Internal Server Error')).toContain('через несколько минут')
+  })
+  it('DNS/socket-ошибки → повторить через несколько минут; русский текст с tech-хвостом → техсбой', () => {
+    expect(friendlyFactCheckJobError('getaddrinfo ENOTFOUND api.kimi.com')).toContain('через несколько минут')
+    expect(friendlyFactCheckJobError('connect ECONNREFUSED 127.0.0.1:443')).toContain('через несколько минут')
+    expect(friendlyFactCheckJobError('EAI_AGAIN api.kimi.com')).toContain('через несколько минут')
+    expect(friendlyFactCheckJobError('socket hang up')).toContain('через несколько минут')
+    expect(friendlyFactCheckJobError('Ошибка Kimi: 401 Invalid Authentication')).toContain('Технический сбой')
+  })
 })
