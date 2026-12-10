@@ -177,22 +177,27 @@ cd android
 
 Удалите дублирующий файл `config 2.xml` в `android/app/src/main/res/xml/`.
 
-### Локальная сборка на macOS зависает на 0% CPU (`vite build` / `tsc` / `gradlew clean`)
+### Локальная сборка на macOS зависает на 0% CPU (`vite build` / `tsc` / `cap sync` / `gradlew`)
 
 Проект лежит на Desktop под iCloud Drive. iCloud вытесняет старые файлы в облако
-(`compressed,dataless`), включая конфликтные дубликаты `* 2.*` и старые `dist/` /
-`android/app/build/`. Чтение такого файла блокирует процесс намертво.
+(`compressed,dataless`), включая конфликтные дубликаты `* 2.*` и старые каталоги
+сборки. Чтение такого файла блокирует процесс намертво. Точки, где это ловилось
+(2026-12-11): `src/**/* 2.tsx` (`tsc`), `dist/` (`vite build`),
+`android/app/src/main/assets/public/` (`cap sync`), `android/app/build/`,
+`android/.gradle/`, `node_modules/@capacitor/**/build/` (`gradlew`).
 
 Диагностика: `lsof -p <PID>` покажет открытый dataless-файл; поиск:
 `find src public android/app/src -flags +dataless`.
 
 Лечение (без скачивания содержимого): переместить мешающий файл/каталог **внутри
-того же iCloud-контейнера** атомарным `fs.renameSync` в карантин вне `src/` и `dist/`
-(вынос за пределы iCloud или `mv` пытается скачать dataless-файл и тоже зависает):
+того же iCloud-контейнера** атомарным `fs.renameSync` в карантин вне `src/`, `dist/`
+и `android/` (вынос за пределы iCloud или `mv` пытается скачать dataless-файл и
+тоже зависает). При повторных зависаниях Gradle надёжнее всего переместить в
+карантин весь `node_modules` и выполнить `npm ci` (~16 с):
 
 ```bash
-node -e 'require("fs").renameSync("dist", "../.icloud-quarantine/dist-" + Date.now())'
-# аналогично для android/app/build, android/.gradle и untracked-дублей "* 2.tsx" в src/
+node -e 'const f=require("fs"),p=require("path"),q=p.resolve("..",".icloud-quarantine"),s=Date.now();f.mkdirSync(q,{recursive:true});for(const d of ["dist","node_modules","android/app/build","android/.gradle","android/app/src/main/assets/public"])if(f.existsSync(d))f.renameSync(d,p.join(q,d.replace(/\//g,"_")+"-"+s))'
+npm ci
 ```
 
 ---
