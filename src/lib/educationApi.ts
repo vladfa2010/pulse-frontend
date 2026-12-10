@@ -843,10 +843,25 @@ export interface AdminExpansion {
   parent_expansion_id?: string | null
   parent_title?: string | null
   parent_exact_text?: string | null
+  course_id?: string | null
+  course_title?: string | null
+  seen_at?: string | null
 }
 
-export function fetchAdminExpansions(courseId: string): Promise<{ items: AdminExpansion[] }> {
+export function fetchAdminExpansions(courseId: string): Promise<{ items: AdminExpansion[]; unseen_count: number }> {
   return api.get(`/admin/education/courses/${encodeURIComponent(courseId)}/expansions`)
+}
+
+export function fetchAdminExpansionsAll(): Promise<{ items: AdminExpansion[]; unseen_count: number }> {
+  return api.get('/admin/education/expansions')
+}
+
+export function fetchAdminExpansionsUnseenCount(): Promise<{ unseen_count: number }> {
+  return api.get('/admin/education/expansions/unseen-count')
+}
+
+export function markExpansionSeen(id: string): Promise<{ ok: boolean }> {
+  return api.post(`/admin/education/expansions/${encodeURIComponent(id)}/seen`, {})
 }
 
 export function saveAdminExpansion(

@@ -8,8 +8,10 @@ import ModerationPanel from '@/components/admin/education/ModerationPanel'
 import StatsPanel from '@/components/admin/education/StatsPanel'
 import FilesPanel from '@/components/admin/education/FilesPanel'
 import ExpansionReportsTable from '@/components/admin/education/ExpansionReportsTable' // ТЗ-263
+import ExpansionsPane from '@/components/admin/education/ExpansionsPane' // ТЗ-269
 import PathSection from '@/components/admin/education/PathSection'
 import { archiveCourse, fetchCourse, fetchCourses, publishCourse, restoreCourse } from '@/components/admin/education/api'
+import { fetchAdminExpansionsUnseenCount } from '@/lib/educationApi'
 import SeoStatusBlock from '@/components/admin/education/SeoStatusBlock'
 import MatchSettingsBlock from '@/components/admin/education/MatchSettingsBlock'
 import { C } from '@/components/admin/education/ui'
@@ -19,7 +21,7 @@ import type { CourseCard, CourseListItem } from '@/components/admin/education/ty
 // ТЗ-102: под-вкладка «На проверке (N)» — очередь модерации UGC; счётчик pending
 // поднимаем наверх в Admin.tsx (бейдж на самом табе).
 
-type EduSubTab = 'courses' | 'moderation' | 'stats' | 'files' | 'reports' // ТЗ-263: жалобы на «Детальнее»
+type EduSubTab = 'courses' | 'moderation' | 'stats' | 'files' | 'reports' | 'materials' // ТЗ-263 жалобы; ТЗ-269 материалы
 
 export default function EducationTab({
   onModerationCount,
@@ -38,6 +40,14 @@ export default function EducationTab({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [card, setCard] = useState<CourseCard | null>(null)
   const [moderationCount, setModerationCount] = useState(0)
+  const [materialsUnseen, setMaterialsUnseen] = useState(0)
+
+  // ТЗ-269: лёгкий счётчик непросмотренных материалов для пилюли «Материалы»
+  useEffect(() => {
+    fetchAdminExpansionsUnseenCount()
+      .then(d => setMaterialsUnseen(Number(d?.unseen_count) || 0))
+      .catch(() => {})
+  }, [])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -79,6 +89,13 @@ export default function EducationTab({
     }
   }
 
+  // ТЗ-269: переход из глобальной витрины «Материалы» — сначала под-вкладка
+  // «Курсы» (редактор рендерится только там), затем открытие курса.
+  const openCourseFromMaterials = (id: string) => {
+    setSubTab('courses')
+    openEditor(id)
+  }
+
   const closeEditor = () => {
     setEditingId(null)
     setCard(null)
@@ -118,6 +135,7 @@ export default function EducationTab({
             { id: 'stats', label: 'Статистика', count: 0 },
             { id: 'files', label: 'Файлы', count: 0 },
             { id: 'reports', label: 'Жалобы', count: 0 },
+            { id: 'materials', label: 'Материалы', count: materialsUnseen },
           ] as { id: EduSubTab; label: string; count: number }[]
         ).map(t => {
           const on = subTab === t.id
@@ -237,6 +255,14 @@ export default function EducationTab({
         <div style={{ padding: '0 4px' }}>
           <ExpansionReportsTable onOpenCourse={openEditor} />
         </div>
+      )}
+      {subTab === 'materials' && (
+        <ExpansionsPane
+          courseId={null}
+          onOpenCourse={openCourseFromMaterials}
+          onSeen={() => setMaterialsUnseen(n => Math.max(0, n - 1))}
+          toast={toast}
+        />
       )}
     </div>
   )

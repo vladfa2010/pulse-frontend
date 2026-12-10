@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Pencil, EyeOff, Eye, Trash2, Loader2, BookOpen, X } from 'lucide-react'
 import { renderExpansionMd } from '@/components/education/ExpansionsPanel'
 import {
-  fetchAdminExpansions, saveAdminExpansion, deleteAdminExpansion, fetchExpansionAnchors,
+  fetchAdminExpansions, fetchAdminExpansionsAll, markExpansionSeen,
+  saveAdminExpansion, deleteAdminExpansion, fetchExpansionAnchors,
   type AdminExpansion,
 } from '@/lib/educationApi'
 import { Btn, C } from './ui'
@@ -23,7 +24,14 @@ function statusOf(e: AdminExpansion): { text: string; color: string } {
 // ТЗ-259 Задача 6 (фронт): вкладка «Заказанные материалы» (мокап экран 4).
 // List+form дисциплина (ТЗ-175/183): редактор с key по id, сохранение
 // под-сущности не закрывает список.
-export default function ExpansionsPane({ courseId, toast }: { courseId: string; toast: (m: string) => void }) {
+// ТЗ-269: courseId === null — глобальная витрина «Материалы» с колонкой «Курс»
+// и per-admin меткой просмотра (● до открытия «Смотреть» или «Править»).
+export default function ExpansionsPane({ courseId, onOpenCourse, onSeen, toast }: {
+  courseId: string | null
+  onOpenCourse?: (id: string) => void
+  onSeen?: (id: string) => void
+  toast: (m: string) => void
+}) {
   const [items, setItems] = useState<AdminExpansion[] | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -31,12 +39,24 @@ export default function ExpansionsPane({ courseId, toast }: { courseId: string; 
   const [viewing, setViewing] = useState<AdminExpansion | null>(null)
 
   const reload = useCallback(() => {
-    fetchAdminExpansions(courseId)
+    const req = courseId ? fetchAdminExpansions(courseId) : fetchAdminExpansionsAll()
+    req
       .then(d => setItems(Array.isArray(d?.items) ? d.items : []))
       .catch(() => setItems([]))
   }, [courseId])
 
   useEffect(reload, [reload])
+
+  // Отметка best-effort: только для ещё не просмотренных, чтобы повторное
+  // открытие не спамило POST и не уменьшало счётчик дважды.
+  const markSeen = (e: AdminExpansion) => {
+    if (e.seen_at) return
+    const seenAt = new Date().toISOString()
+    setItems(prev => prev ? prev.map(x => (x.id === e.id ? { ...x, seen_at: seenAt } : x)) : prev)
+    setViewing(prev => (prev && prev.id === e.id ? { ...prev, seen_at: seenAt } : prev))
+    markExpansionSeen(e.id).catch(() => {})
+    onSeen?.(e.id)
+  }
 
   const patch = async (id: string, p: { title?: string; body_md?: string; status?: 'hidden' | 'ready' }) => {
     setBusy(true)
@@ -80,9 +100,12 @@ export default function ExpansionsPane({ courseId, toast }: { courseId: string; 
         const editing = editingId === e.id
         return (
           <div key={e.id} style={{ borderBottom: `1px solid ${C.border}`, padding: '12px 0' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 1fr .8fr .6fr .6fr 1.4fr', gap: 12, alignItems: 'center', fontSize: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: courseId ? '2fr 1.2fr 1fr .8fr .6fr .6fr 1.4fr' : '2fr 1.2fr 1fr 1.2fr .8fr .6fr .6fr 1.4fr', gap: 12, alignItems: 'center', fontSize: 12 }}>
               <div>
-                <div style={{ color: C.textPrimary, fontStyle: 'italic' }}>«{e.exact_text.slice(0, 60)}{e.exact_text.length > 60 ? '…' : ''}»</div>
+                <div style={{ color: C.textPrimary, fontStyle: 'italic' }}>
+                  {!e.seen_at && <span title="Не просмотрено" style={{ color: C.accent, fontStyle: 'normal', marginRight: 6 }}>●</span>}
+                  «{e.exact_text.slice(0, 60)}{e.exact_text.length > 60 ? '…' : ''}»
+                </div>
                 <div style={{ color: C.textMuted, fontSize: 11, marginTop: 2 }}>{e.title || '—'}</div>
               </div>
               <div style={{ color: C.textMuted }}>Урок {e.lesson_position} · {e.lesson_title}</div>
@@ -91,15 +114,34 @@ export default function ExpansionsPane({ courseId, toast }: { courseId: string; 
                   ? (e.parent_title || (e.parent_exact_text ? `«${e.parent_exact_text.slice(0, 60)}»` : '—'))
                   : '—'}
               </div>
+              {!courseId && (
+                <div style={{ fontSize: 11 }}>
+                  {e.course_id ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCourse?.(e.course_id!)}
+                      style={{ background: 'none', border: 'none', padding: 0, color: C.accent, cursor: 'pointer', textAlign: 'left', font: 'inherit' }}
+                      title="Открыть редактор курса"
+                    >
+                      {e.course_title || '—'}
+                    </button>
+                  ) : (
+                    <span style={{ color: C.textMuted }}>{e.course_title || '—'}</span>
+                  )}
+                </div>
+              )}
               <div style={{ color: st.color, fontWeight: 700 }}>{st.text}</div>
               <div style={{ color: C.textMuted }}>{e.requests_count}</div>
               <div style={{ color: C.textMuted }}>{e.opens_count || '—'}</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {e.status !== 'generating' && (
-                  <Btn onClick={() => setEditingId(editing ? null : e.id)}><Pencil size={11} /> Править</Btn>
+                  <Btn onClick={() => {
+                    if (!editing) markSeen(e)
+                    setEditingId(editing ? null : e.id)
+                  }}><Pencil size={11} /> Править</Btn>
                 )}
                 {(e.status === 'ready' || e.status === 'hidden') && !!e.body_md && (
-                  <Btn onClick={() => setViewing(e)}><BookOpen size={11} /> Смотреть</Btn>
+                  <Btn onClick={() => { markSeen(e); setViewing(e) }}><BookOpen size={11} /> Смотреть</Btn>
                 )}
                 {e.status === 'hidden'
                   ? <Btn onClick={() => patch(e.id, { status: 'ready' })} disabled={busy}><Eye size={11} /> Показать</Btn>
