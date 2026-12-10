@@ -170,6 +170,7 @@ describe('ТЗ-270: handleKeyDown поискового инпута на гла�
   })
   afterEach(() => {
     cleanup()
+    document.body.classList.remove('is-tv')
     vi.unstubAllGlobals()
     vi.clearAllMocks()
   })
@@ -224,5 +225,42 @@ describe('ТЗ-270: handleKeyDown поискового инпута на гла�
 
     fireEvent.keyDown(getSearchInput(), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByText('Сбербанк')).toBeNull())
+  })
+
+  it('TV (is-tv) + пустой инпут в фокусе (popularTags скрыты) → стрелки НЕ вызывают preventDefault', async () => {
+    document.body.classList.add('is-tv')
+    searchMock.mockResolvedValue({ tags: [] })
+    renderHome()
+    await focusSearchInput()
+    // Поле пустое — dropdown не рендерится, хотя popularTags непуст
+    expect(getSearchInput().value).toBe('')
+
+    expect(pressKey(getSearchInput(), 'ArrowDown').defaultPrevented).toBe(false)
+    expect(pressKey(getSearchInput(), 'ArrowUp').defaultPrevented).toBe(false)
+  })
+
+  it('TV (is-tv) + 1–2 символа (список popularTags открыт) → стрелки листают список (preventDefault)', async () => {
+    document.body.classList.add('is-tv')
+    searchMock.mockResolvedValue({ tags: [] })
+    renderHome()
+    const input = await focusSearchInput()
+    fireEvent.change(input, { target: { value: 'sb' } })
+    const first = await screen.findByText('Сбербанк')
+    const firstBtn = first.closest('button')!
+
+    const down = pressKey(getSearchInput(), 'ArrowDown')
+    expect(down.defaultPrevented).toBe(true)
+    await waitFor(() => expect(firstBtn.style.backgroundColor).toBe('rgb(26, 26, 26)'))
+  })
+
+  it('не-TV (веб) + 1–2 символа → поведение прежнее, preventDefault вызывается', async () => {
+    searchMock.mockResolvedValue({ tags: [] })
+    renderHome()
+    const input = await focusSearchInput()
+    fireEvent.change(input, { target: { value: 'sb' } })
+    await screen.findByText('Сбербанк')
+
+    expect(pressKey(getSearchInput(), 'ArrowDown').defaultPrevented).toBe(true)
+    expect(pressKey(getSearchInput(), 'ArrowUp').defaultPrevented).toBe(true)
   })
 })

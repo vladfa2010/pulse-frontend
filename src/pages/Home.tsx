@@ -591,15 +591,21 @@ export default function Home() {
   }, [isLoggedIn, canAddTag, searchValue, searchResults, selectedTags, addTag, openAuthModal])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    // ТЗ-270: preventDefault только при открытых подсказках — иначе на Android TV
-    // SpatNav не может увести фокус с поисковой пилюли по стрелкам вверх/вниз.
+    // ТЗ-270: на Android TV (body.is-tv) стрелки перехватываются только когда
+    // dropdown реально виден (фокус + непустой ввод + есть пункты). При пустом
+    // поле filteredSuggestions содержит popularTags, но список скрыт — без
+    // проверки видимости SpatNav запирал фокус на пилюле. На остальных
+    // платформах поведение прежнее (по filteredSuggestions.length).
+    const isTV = typeof document !== 'undefined' && document.body.classList.contains('is-tv')
+    const suggestionsVisible = isFocused && searchValue.length > 0 && filteredSuggestions.length > 0
+    const handleArrows = isTV ? suggestionsVisible : filteredSuggestions.length > 0
     if (e.key === 'ArrowDown') {
-      if (filteredSuggestions.length > 0) {
+      if (handleArrows) {
         e.preventDefault()
         setActiveIndex(prev => (prev + 1) % filteredSuggestions.length)
       }
     } else if (e.key === 'ArrowUp') {
-      if (filteredSuggestions.length > 0) {
+      if (handleArrows) {
         e.preventDefault()
         setActiveIndex(prev => (prev - 1 + filteredSuggestions.length) % filteredSuggestions.length)
       }
