@@ -46,19 +46,38 @@ function sortBuckets(buckets: BucketPayload[]): BucketPayload[] {
   return [...buckets].sort((a, b) => PERIOD_ORDER.indexOf(a.key) - PERIOD_ORDER.indexOf(b.key))
 }
 
-function fmtTime(iso: string): string {
-  const d = new Date(iso)
-  return d.toLocaleString('ru-RU', {
+function fmtHM(iso: string, endOfRange = false): string {
+  return new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'Europe/Moscow',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: endOfRange ? 'h24' : 'h23',
+  }).format(new Date(iso))
+}
+
+function mskDateKey(iso: string | Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(
+    typeof iso === 'string' ? new Date(iso) : iso,
+  )
+}
+
+function dayLabel(iso: string): 'сегодня' | 'вчера' {
+  return mskDateKey(iso) === mskDateKey(new Date()) ? 'сегодня' : 'вчера'
+}
+
+export function fmtRange(startIso: string, endIso: string): string {
+  return `${fmtHM(startIso)} – ${fmtHM(endIso, true)} · ${dayLabel(startIso)}`
+}
+
+export function fmtDateTime(iso: string): string {
+  const parts = new Intl.DateTimeFormat('ru-RU', {
     timeZone: 'Europe/Moscow',
     day: '2-digit',
     month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function fmtRange(startIso: string, endIso: string): string {
-  return `${fmtTime(startIso)} — ${fmtTime(endIso)}`
+    year: 'numeric',
+  }).formatToParts(new Date(iso))
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${part('day')}.${part('month')}.${part('year')}, ${fmtHM(iso)}`
 }
 
 function sortTopNews(list: BucketTopNews[]): BucketTopNews[] {
@@ -486,7 +505,7 @@ function BucketContent({
           <div className="text-text-muted" style={{ fontSize: 12 }}>
             {bucket.range_start
               ? fmtRange(bucket.range_start, bucket.range_end)
-              : `до ${fmtTime(bucket.range_end)} · ${bucket.count} новостей`}
+              : `до ${fmtDateTime(bucket.range_end)} · ${bucket.count} новостей`}
           </div>
         </div>
       </div>
