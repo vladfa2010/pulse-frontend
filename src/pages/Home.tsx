@@ -249,14 +249,30 @@ export default function Home() {
       throw new Error('Не удалось отметить бакет прочитанным')
     }
   }, [queryClient])
-  const markAllBucketsRead = useCallback((keys: string[]) => {
-    // ТЗ-230: «Прочитать всё» помечает все бакеты, чтобы блок исчез
+  const markAllBucketsRead = useCallback(async (keys: string[]) => {
+    // ТЗ-230: «Прочитать всё» помечает все бакеты, чтобы блок исчез.
+    // ТЗ-235: помечаем и на бэкенде — иначе после перезагрузки пилюли
+    // возвращались (doneBucketKeys — локальный useState).
     setDoneBucketKeys((prev) => {
       const next = new Set(prev)
       keys.forEach((k) => next.add(k))
       return next
     })
-  }, [])
+    const results = await Promise.allSettled(
+      keys.map((k) => api.post(`/news/buckets/${k}/read`, {})),
+    )
+    results.forEach((r, i) => {
+      if (r.status === 'rejected') {
+        console.warn(`[Home] бакет ${keys[i]} не помечен прочитанным`, r.reason)
+      }
+    })
+    // Откат не нужен: неуспешные ключи остаются в doneBucketKeys — ручная
+    // кнопка «Отметить прочитанными» даст повторную попытку.
+    queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
+    queryClient.invalidateQueries({ queryKey: ['historyNews'] })
+    queryClient.invalidateQueries({ queryKey: ['unreadNewsCount'] })
+    queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
+  }, [queryClient])
 
   // ТЗ-134 (липкая CTA): сентинелы-обёртки вокруг первой кнопки регистрации
   // и «Индекса настроения» — границы жизни липкой плашки.
@@ -1029,7 +1045,7 @@ export default function Home() {
       {/* ТЗ-46: старт по hasToken, чтобы не ждать /user/tags; zero-tags гейт внутри.
           Осознанный tradeoff: при протухшем токене улетит пакет параллельных 401,
           первый вызовет clearAuth → hasToken=false → размонтирование. */}
-      {hasToken && <UnreadNewsCarousel doneBucketKeys={doneBucketKeys} onMarkAllRead={markAllBucketsRead} />}
+      {hasToken && <UnreadNewsCarousel onMarkAllRead={markAllBucketsRead} />}
 
       {/* ═══ ПОКА ВАС НЕ БЫЛО (бакеты под каруселью непрочитанных) ═══ */}
       {hasToken && <BucketDigestBlock doneBucketKeys={doneBucketKeys} onMarkBucketRead={markBucketRead} />}

@@ -25,11 +25,9 @@ async function markNewsAsRead(newsId: string): Promise<void> {
 }
 
 export default function UnreadNewsCarousel({
-  doneBucketKeys,
   onMarkAllRead,
 }: {
-  doneBucketKeys: Set<string>
-  onMarkAllRead?: (keys: string[]) => void
+  onMarkAllRead?: (keys: string[]) => Promise<void>
 }) {
   const { portfolio, isLoading: isAuthLoading } = useAuth()
   const tagsMap = useMemo(() => new Map(portfolio.map((t: any) => [t.tag_id, t.tag_name])), [portfolio])
@@ -266,10 +264,11 @@ export default function UnreadNewsCarousel({
     visibilityTimers.current.forEach(t => clearTimeout(t))
     visibilityTimers.current.clear()
 
-    // 2. id → readSet, все карточки → marked; ТЗ-230: сообщаем Home, что все бакеты прочитаны
+    // 2. id → readSet, все карточки → marked; ТЗ-230/235: сообщаем Home, что все
+    // бакеты прочитаны — Home шлёт POST на каждый ключ (синк с бэкендом)
     snapshot.forEach(a => readSet.current.add(a.id))
     setMarkedIds(new Set(snapshot.map(a => a.id)))
-    onMarkAllRead?.(buckets.map((b) => b.key))
+    const bucketsRequest = onMarkAllRead?.(buckets.map((b) => b.key))
 
     // 3. Запрос на бэкенд — сразу, параллельно анимации
     const request = api.post('/news/read-all', {}).catch(() => {
@@ -310,7 +309,7 @@ export default function UnreadNewsCarousel({
       setFadingIds(new Set())
     }, totalDuration + 100)
 
-    await request
+    await Promise.all([request, bucketsRequest ?? Promise.resolve()])
     setIsMarkingAll(false)
   }, [isMarkingAll, allArticles, buckets, queryClient, onMarkAllRead])
 
@@ -331,9 +330,9 @@ export default function UnreadNewsCarousel({
 
   // ─── Empty ────────────────────────────────────────────────────────────
   // ТЗ-230: карусель 1 — только живые карточки; бакеты переехали в блок ниже.
-  // Показываем empty state, если нет живых карточек И нет активных бакетов.
-  const hasActiveBuckets = buckets.some((b) => !doneBucketKeys.has(b.key))
-  if (articles.length === 0 && !hasActiveBuckets) {
+  // ТЗ-236: плашка показывается всегда при пустой карусели — иначе при активных
+  // пилюлях бакетов оставалось пустое место вместо «Всё прочитано!».
+  if (articles.length === 0) {
     return (
       <div className="max-w-[1200px] mx-auto px-6 py-5">
         <div className="flex items-center gap-2 mb-2">
@@ -343,7 +342,6 @@ export default function UnreadNewsCarousel({
       </div>
     )
   }
-  if (articles.length === 0) return null
 
   // ─── Cards с анимацией появления ─────────────────────────────────────
   return (
