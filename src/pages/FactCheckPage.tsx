@@ -69,6 +69,7 @@ function toListItem(raw: any): FactCheckListItem {
     extracted_text: raw.extracted_text ?? null,
     status: raw.status || 'queued',
     result: raw.result || null,
+    error_message: raw.error_message ?? null,
     created_at: raw.created_at || new Date().toISOString(),
   }
 }

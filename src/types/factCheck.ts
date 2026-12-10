@@ -85,5 +85,6 @@ export interface FactCheckListItem {
   extracted_text?: string | null
   status: FactCheckRequestStatus | string
   result?: FactCheckResultV4 | null
+  error_message?: string | null
   created_at: string
 }

@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useState, useRef } from 'react'
-import { X, Link2, Lock, ShieldCheck, ShieldAlert, ShieldOff, Trash2 } from 'lucide-react'
+import { X, Link2, Lock, ShieldCheck, ShieldAlert, ShieldOff, Trash2, AlertCircle } from 'lucide-react'
 import { api, adminApi } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/hooks/useToast'
@@ -19,7 +19,7 @@ import { ResultTabs } from './ResultTabs'
 import ShareFactCheckButton from './ShareFactCheckButton'
 import DeleteFactCheckConfirmModal from '@/components/admin/DeleteFactCheckConfirmModal'
 import type { FactCheckListItem, FactCheckResultV4 } from '@/types/factCheck'
-import { verdictColor } from '@/lib/factCheckInput'
+import { verdictColor, friendlyFactCheckJobError } from '@/lib/factCheckInput'
 
 interface Props {
   item: FactCheckListItem | null
@@ -89,8 +89,9 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
 
   if (!item) return null
 
-  // ТЗ-245: GET вернул 404 — проверка/новость не найдены
-  if (notFound) {
+  // ТЗ-245/ТЗ-269: экран «не найдена» — только если показывать нечего;
+  // при наличии результата в карточке (устаревший deeplink) рендерим его.
+  if (notFound && !item?.result) {
     return (
       <div
         ref={overlayRef}
@@ -264,14 +265,42 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
           </div>
         )}
 
-        {/* Результат */}
+        {/* Результат / состояние выполнения / диагноз провала (ТЗ-269) */}
         {result ? (
           <ResultTabs result={result} />
+        ) : detail.status === 'queued' || detail.status === 'in_progress' ? (
+          <p className="text-sm py-4" style={{ color: '#6B7280' }}>
+            Проверка ещё выполняется — результат появится в «Моих проверках».
+          </p>
+        ) : detail.status === 'failed' || detail.error_message ? (
+          <div
+            className="rounded-xl p-4 mb-2"
+            style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.18)' }}
+          >
+            <div className="flex items-center gap-2 mb-1.5">
+              <AlertCircle size={15} style={{ color: '#EF4444' }} />
+              <p className="text-sm font-semibold" style={{ color: '#F87171' }}>
+                Проверка не удалась
+              </p>
+            </div>
+            <p className="text-[13px] leading-relaxed" style={{ color: '#9CA3AF' }}>
+              {friendlyFactCheckJobError(detail.error_message)}
+            </p>
+            {detail.error_message &&
+              friendlyFactCheckJobError(detail.error_message) !== detail.error_message.trim() && (
+                <details className="mt-2">
+                  <summary className="text-[11px] cursor-pointer select-none" style={{ color: '#6B7280' }}>
+                    Технические детали
+                  </summary>
+                  <p className="text-[11px] mt-1 break-words" style={{ color: '#6B7280' }}>
+                    {detail.error_message.slice(0, 500)}
+                  </p>
+                </details>
+              )}
+          </div>
         ) : (
           <p className="text-sm py-4" style={{ color: '#6B7280' }}>
-            {detail.status === 'queued' || detail.status === 'in_progress'
-              ? 'Проверка ещё выполняется — результат появится в «Моих проверках».'
-              : 'Результат недоступен.'}
+            Результат недоступен.
           </p>
         )}
       </div>

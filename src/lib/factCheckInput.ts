@@ -83,6 +83,24 @@ export function verdictColor(label?: string, score?: number): string {
   return '#6B7280'
 }
 
+/**
+ * ТЗ-269: переводит техническую ошибку job'а (SDK/сеть/env) в понятный текст.
+ * Осмысленные русские сообщения пайплайна (экстрактор, длина текста) оставляет.
+ */
+export function friendlyFactCheckJobError(raw?: string | null): string {
+  const msg = (raw || '').trim()
+  if (!msg) {
+    return 'Проверку не удалось завершить из-за технической ошибки. Попробуйте повторить позже.'
+  }
+  if (/^[а-яё]/i.test(msg) && !/API_KEY|Invalid Authentication|timed out|fetch failed/i.test(msg)) {
+    return msg
+  }
+  if (/timed out|timeout|fetch failed|Connection error|ECONNRESET|5\d\d|429/i.test(msg)) {
+    return 'Сервис проверки временно перегружен. Попробуйте повторить через несколько минут.'
+  }
+  return 'Технический сбой сервиса проверки. Попробуйте повторить позже.'
+}
+
 /** «14 июн» — короткая дата для карточек. Невалидная дата → пустая строка. */
 export function formatFactCheckDate(iso: string): string {
   const d = new Date(iso)

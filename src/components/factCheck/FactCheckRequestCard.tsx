@@ -6,7 +6,7 @@
  * сниппет, дата + достоверность.
  */
 
-import { Link2, FileText, Image as ImageIcon, Newspaper, Lock, ShieldCheck, ShieldAlert, ShieldOff } from 'lucide-react'
+import { Link2, FileText, Image as ImageIcon, Newspaper, Lock, ShieldCheck, ShieldAlert, ShieldOff, X } from 'lucide-react'
 import type { FactCheckListItem } from '@/types/factCheck'
 import { INPUT_TYPE_LABELS, verdictColor, formatFactCheckDate } from '@/lib/factCheckInput'
 
@@ -67,6 +67,14 @@ export function FactCheckRequestCard({ item, showLock = false, onClick }: Props)
           >
             <span className="factcheck-pulse-dot" />
             Проверяется
+          </span>
+        ) : item.status === 'failed' ? (
+          <span
+            className="flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-full"
+            style={{ color: '#EF4444', background: 'rgba(239,68,68,0.12)' }}
+          >
+            <X size={12} />
+            Не удалось
           </span>
         ) : item.result?.assessment ? (
           <span

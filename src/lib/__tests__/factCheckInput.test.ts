@@ -5,6 +5,7 @@ import {
   fileValidationError,
   verdictColor,
   formatFactCheckDate,
+  friendlyFactCheckJobError,
   MAX_FILE_SIZE_BYTES,
 } from '../factCheckInput'
 
@@ -85,4 +86,25 @@ describe('formatFactCheckDate', () => {
     expect(formatFactCheckDate('2026-06-14T12:00:00Z')).toContain('14'))
   it('невалидная дата → пустая строка', () =>
     expect(formatFactCheckDate('not-a-date')).toBe(''))
+})
+
+describe('ТЗ-269: friendlyFactCheckJobError', () => {
+  it('пустая ошибка → дефолтный технический текст', () => {
+    expect(friendlyFactCheckJobError(null)).toContain('технической ошибки')
+    expect(friendlyFactCheckJobError('')).toContain('технической ошибки')
+  })
+  it('осмысленное русское сообщение пайплайна сохраняется', () => {
+    expect(friendlyFactCheckJobError('По ссылке не статья (не HTML-страница)')).toBe(
+      'По ссылке не статья (не HTML-страница)',
+    )
+  })
+  it('env/401/403 → нейтральный технический сбой без раскрытия внутренних имён', () => {
+    expect(friendlyFactCheckJobError('KIMI_API_KEY not configured')).toContain('Технический сбой')
+    expect(friendlyFactCheckJobError('401 Invalid Authentication')).toContain('Технический сбой')
+  })
+  it('таймаут/сеть/429 → совет повторить через несколько минут', () => {
+    expect(friendlyFactCheckJobError('Request timed out')).toContain('через несколько минут')
+    expect(friendlyFactCheckJobError('429 Too Many Requests')).toContain('через несколько минут')
+    expect(friendlyFactCheckJobError('fetch failed')).toContain('через несколько минут')
+  })
 })
