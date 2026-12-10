@@ -262,6 +262,11 @@ export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onC
         <div className="exp-disclaimer">
           Материал собран ИИ-агентом и проверен по первоисточникам. Проверяйте цифры по ссылкам перед торговыми решениями.
         </div>
+        {/* ТЗ-267 Задача 3: постоянный дисклеймер (осознанное дублирование со
+            строкой в body_md по ТЗ-263 ред.2 — гарантия даже при правке тела) */}
+        <div style={{ marginTop: 6, fontSize: 10.5, color: '#6B7280', textAlign: 'center' }}>
+          Материал не является инвестиционной рекомендацией.
+        </div>
         <div className="exp-modal-foot">
           <span style={{ color: fc.color, fontSize: 12, fontWeight: 600 }}>Фактчек: {fc.text}</span>
           {reportSent ? (

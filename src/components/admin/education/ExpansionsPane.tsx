@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pencil, EyeOff, Eye, Trash2, Loader2 } from 'lucide-react'
+import { Pencil, EyeOff, Eye, Trash2, Loader2, BookOpen, X } from 'lucide-react'
+import { renderExpansionMd } from '@/components/education/ExpansionsPanel'
 import {
   fetchAdminExpansions, saveAdminExpansion, deleteAdminExpansion, fetchExpansionAnchors,
   type AdminExpansion,
@@ -27,6 +28,7 @@ export default function ExpansionsPane({ courseId, toast }: { courseId: string; 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [viewing, setViewing] = useState<AdminExpansion | null>(null)
 
   const reload = useCallback(() => {
     fetchAdminExpansions(courseId)
@@ -96,6 +98,9 @@ export default function ExpansionsPane({ courseId, toast }: { courseId: string; 
                 {e.status !== 'generating' && (
                   <Btn onClick={() => setEditingId(editing ? null : e.id)}><Pencil size={11} /> Править</Btn>
                 )}
+                {(e.status === 'ready' || e.status === 'hidden') && !!e.body_md && (
+                  <Btn onClick={() => setViewing(e)}><BookOpen size={11} /> Смотреть</Btn>
+                )}
                 {e.status === 'hidden'
                   ? <Btn onClick={() => patch(e.id, { status: 'ready' })} disabled={busy}><Eye size={11} /> Показать</Btn>
                   : e.status !== 'generating' && <Btn onClick={() => patch(e.id, { status: 'hidden' })} disabled={busy}><EyeOff size={11} /> Скрыть</Btn>}
@@ -120,6 +125,32 @@ export default function ExpansionsPane({ courseId, toast }: { courseId: string; 
           </div>
         )
       })}
+      {viewing && <ViewModal expansion={viewing} onClose={() => setViewing(null)} />}
+    </div>
+  )
+}
+
+// ТЗ-267 Задача 1: read-only просмотр материала тем же рендерером, что у ученика
+function ViewModal({ expansion, onClose }: { expansion: AdminExpansion; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.7)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+      onClick={onClose}>
+      <div style={{ width: '100%', maxWidth: 640, maxHeight: '85vh', overflowY: 'auto', background: '#0d0f12', border: '1px solid rgba(255,255,255,.1)', borderRadius: 16, padding: '20px 24px' }}
+        onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div style={{ fontSize: 16, fontWeight: 800, color: '#fff' }}>{expansion.title || 'Материал'}</div>
+          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', color: '#9CA3AF', cursor: 'pointer' }} aria-label="Закрыть"><X size={18} /></button>
+        </div>
+        <div className="exp-modal-body" dangerouslySetInnerHTML={{ __html: renderExpansionMd(expansion.body_md || '(пусто)') }} />
+        <div style={{ marginTop: 12, fontSize: 10.5, color: '#6B7280', textAlign: 'center' }}>
+          Материал не является инвестиционной рекомендацией.
+        </div>
+      </div>
     </div>
   )
 }
