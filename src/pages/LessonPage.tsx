@@ -333,7 +333,6 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
   // ТЗ-184: флаг автозаписи (auto_enrolled из ответа test/complete)
   const [autoEnrolled, setAutoEnrolled] = useState(false)
   const toastTimerRef = useRef<number | undefined>(undefined)
-  const testRef = useRef<HTMLDivElement | null>(null)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const autoFiredRef = useRef(false)
 
@@ -774,24 +773,15 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
     }
   }, [isLoggedIn, openAuthModal, showToast])
 
-  const scrollToTest = useCallback(() => {
-    // Небольшая задержка — читалка успевает закрыться, страница отскроллится.
-    window.setTimeout(
-      () => testRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-      120,
-    )
-  }, [])
-
   // ТЗ-132 Задача 4: автозачёт урока за чтение/прослушивание/скролл.
-  // Вилка: без теста — completeLesson; с тестом — CTA к тесту (бэк вернул бы
-  // 422 без test_score). Гостю/непройденному доступу не предлагаем.
+  // Вилка: без теста — completeLesson; с тестом — только тост (автоскролл
+  // выключен в ТЗ-270 от 2026-12-10: страница докручивала до конца чтения).
   const autoComplete = useCallback(
     (source: 'read' | 'listen' | 'scroll') => {
       if (!lesson.has_full_access || completed || autoFiredRef.current) return
       autoFiredRef.current = true
       if (hasTest) {
         showToast(source === 'listen' ? 'Прослушано до конца — теперь тест' : 'Конспект прочитан — теперь тест')
-        scrollToTest()
         return
       }
       completeLesson(lesson.id)
@@ -801,7 +791,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
         })
       showToast(source === 'listen' ? 'Конспект прослушан — урок засчитан ✓' : 'Урок засчитан ✓')
     },
-    [completed, hasTest, lesson.id, lesson.has_full_access, reload, scrollToTest, showToast],
+    [completed, hasTest, lesson.id, lesson.has_full_access, reload, showToast],
   )
 
   // ТЗ-132 Задача 2: озвучка конспекта («Слушать»).
@@ -880,14 +870,13 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
     if (hasTest) {
       setReadOpen(false)
       showToast('Конспект прочитан — теперь тест')
-      scrollToTest()
       return
     }
     completeLesson(lesson.id).then(reload).catch(() => undefined)
     setRmDone(true)
     // ТЗ-149: глобальный тост при открытой читалке не показываем —
     // ReadMode сам рисует .rm-note «Урок засчитан» (~3 с) по факту completed
-  }, [completed, hasTest, lesson.id, lesson.has_full_access, reload, scrollToTest, showToast])
+  }, [completed, hasTest, lesson.id, lesson.has_full_access, reload, showToast])
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#0a0a0a' }}>
@@ -1363,7 +1352,6 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             выбранных после проверки, «Попробовать ещё». */}
         {hasTest && !testPassedNow && (
           <motion.div
-            ref={testRef}
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.15, ease: easeOutExpo }}
