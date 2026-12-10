@@ -591,14 +591,16 @@ export default function Home() {
   }, [isLoggedIn, canAddTag, searchValue, searchResults, selectedTags, addTag, openAuthModal])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    // ТЗ-270: preventDefault только при открытых подсказках — иначе на Android TV
+    // SpatNav не может увести фокус с поисковой пилюли по стрелкам вверх/вниз.
     if (e.key === 'ArrowDown') {
-      e.preventDefault()
       if (filteredSuggestions.length > 0) {
+        e.preventDefault()
         setActiveIndex(prev => (prev + 1) % filteredSuggestions.length)
       }
     } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
       if (filteredSuggestions.length > 0) {
+        e.preventDefault()
         setActiveIndex(prev => (prev - 1 + filteredSuggestions.length) % filteredSuggestions.length)
       }
     } else if (e.key === 'Enter') {
