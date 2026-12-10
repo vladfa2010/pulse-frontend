@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { LogOut, Menu, X, Volume2, VolumeX } from 'lucide-react'
@@ -203,6 +203,8 @@ export default function Navbar() {
   const { isMuted, toggle } = useSoundToggle()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const location = useLocation()
+  const burgerBtnRef = useRef<HTMLButtonElement>(null)
+  const menuOverlayRef = useRef<HTMLDivElement>(null)
 
   // Блокируем скролл страницы под открытым мобильным меню: без этого жест
   // прокручивал контент ПОД оверлеем (overflow-y-auto у самого меню есть,
@@ -213,6 +215,22 @@ export default function Navbar() {
     document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = prev
+    }
+  }, [isMenuOpen])
+
+  // ТЗ-272 (только Android TV): при открытии бургер-меню фокус уходит на первый
+  // пункт оверлея, при закрытии — возвращается на кнопку бургера. На вебе и
+  // телефоне оверлей остаётся немодальным, фокус принудительно не двигается.
+  useEffect(() => {
+    if (!isMenuOpen || !document.body.classList.contains('is-tv')) return
+    const raf = requestAnimationFrame(() => {
+      menuOverlayRef.current?.querySelector<HTMLElement>('.focusable')?.focus({ preventScroll: true })
+    })
+    return () => {
+      cancelAnimationFrame(raf)
+      if (document.body.classList.contains('is-tv')) {
+        burgerBtnRef.current?.focus({ preventScroll: true })
+      }
     }
   }, [isMenuOpen])
 
@@ -356,6 +374,7 @@ export default function Navbar() {
 
             {/* Mobile menu button */}
             <button
+              ref={burgerBtnRef}
               onClick={() => setIsMenuOpen(prev => !prev)}
               className="focusable xl:hidden p-2 text-text-secondary hover:text-text-primary transition-colors"
               aria-label={isMenuOpen ? 'Закрыть меню' : 'Открыть меню'}
@@ -369,6 +388,8 @@ export default function Navbar() {
       {/* Mobile menu overlay */}
       {isMenuOpen && (
         <div
+          ref={menuOverlayRef}
+          data-spatial-scope="burger-menu"
           className="xl:hidden fixed inset-x-0 bottom-0 z-40 flex flex-col px-6 py-6 overflow-y-auto overscroll-contain"
           style={{
             top: navHeight,

@@ -11,6 +11,7 @@ import { useAuth } from './hooks/useAuth'
 import { useAppUpdate } from './hooks/useAppUpdate'
 import { useAnalyticsPageTracking } from './hooks/useAnalyticsPageTracking'
 import { useBackButton } from './hooks/useBackButton'
+import { useSpatialNavigation } from './hooks/useSpatialNavigation' // ТЗ-272: JS D-pad только на Android TV
 import { useSseNews } from './hooks/useSseNews'
 import { useSoundToggle } from './hooks/useSoundToggle'
 import { useUnreadBadge } from './hooks/useUnreadBadge'
@@ -148,6 +149,7 @@ function AppRoutes() {
 
 export default function App() {
   useBackButton()
+  useSpatialNavigation()
   useAnalyticsPageTracking()
   const navigate = useNavigate()
   const { initError, retryInit, isLoading } = useAuth()

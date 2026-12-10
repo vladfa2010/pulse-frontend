@@ -239,6 +239,19 @@ const handleShare = async () => {
 
 ---
 
+## Android TV: D-pad навигация (ТЗ-272)
+
+На Android TV навигация пультом работает через **собственный JS-движок** `src/hooks/useSpatialNavigation.ts` (подключён в `App.tsx`).
+
+- **Жёсткий гейт:** `Capacitor.isNativePlatform()` + `await detectTV()` + `document.body.classList.contains('is-tv')` (класс ставится `applyPlatformClasses()`; хук следит за ним через `MutationObserver`). На вебе, Android-телефоне и планшете обработчик `keydown` **не регистрируется вообще**.
+- **Алгоритм:** слушает `ArrowUp/Down/Left/Right` на `document` в **bubble-фазе** и выходит при `e.defaultPrevented` (поэтому открытый dropdown автокомплита поиска остаётся за обработчиком инпута, ТЗ-270). Кандидаты — видимые `.focusable` внутри активного скоупа (контейнер верхней модалки из `modalStack` → видимый `[data-spatial-scope]` → `body`). Выбор: `primary + secondary * 1.2 − overlap * 200` (secondary — от clamp-спана текущего элемента; strict gate 20px → soft 2px). Кандидата нет → `preventDefault` не вызывается, страница скроллится на краю.
+- **Горизонтальные карусели:** дотягиваются существующим `useFocusScroll` (движок их не скроллит сам).
+- **Модалки и бургер-меню:** `useModalFocusTrap` передаёт контейнер в `pushModal(id, container)`; оверлей бургер-меню имеет `data-spatial-scope="burger-menu"`, на ТВ при открытии фокусирует первый пункт, при закрытии возвращает на кнопку бургера.
+- **Нативный fallback:** `MainActivity.enableSpatialNavigation()` (скрытый API WebView) оставлен как best-effort для старых WebView — логика на него не заводится.
+- **Тест:** `npx vitest run src/pages/__tests__/spatialnav.tz272.test.tsx`.
+
+---
+
 ## Автообновление
 
 Приложение умеет само скачивать и устанавливать новые APK из GitHub Releases. Подробнее см. [`AUTO_UPDATE.md`](./AUTO_UPDATE.md).

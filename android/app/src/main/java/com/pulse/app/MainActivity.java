@@ -22,8 +22,11 @@ public class MainActivity extends BridgeActivity {
         enableSpatialNavigation();
     }
 
-    // Скрытый API WebView: включаем spatial navigation для Android TV (пульт).
-    // Метод недоступен в compileSdk, поэтому вызываем через reflection.
+    // ТЗ-272: основная D-pad навигация на Android TV — собственный JS-движок
+    // (src/hooks/useSpatialNavigation.ts, гейт body.is-tv). Этот скрытый API
+    // WebView оставлен как дешёвый best-effort fallback для старых WebView:
+    // на современных WebView метода может не быть или он скроллит вместо
+    // перемещения фокуса — никакая логика на его результат не заводится.
     private void enableSpatialNavigation() {
         try {
             WebSettings settings = getBridge().getWebView().getSettings();

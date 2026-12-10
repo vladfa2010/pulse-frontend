@@ -34,7 +34,7 @@ export function useModalFocusTrap({ open, containerRef, onClose }: UseModalFocus
     const modalId = Symbol('modal')
     modalIdRef.current = modalId
     restoreRef.current = document.activeElement
-    pushModal(modalId)
+    pushModal(modalId, containerRef.current)
 
     // Фокус первого элемента: [data-autofocus] в приоритете, иначе первый
     // focusable. rAF — панель/анимация смонтированы к моменту фокуса.
