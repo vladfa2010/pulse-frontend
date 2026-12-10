@@ -171,6 +171,9 @@ describe('ТЗ-243: payload сохранения', () => {
   it('при создании тоже шлёт duration_manual', async () => {
     createLessonMock.mockResolvedValue({ id: 'l2', position: 2, already_created: false })
     const { durationInput, onSaved } = setupCreate()
+    // ТЗ-268: без названия handleSave уходит в тост валидации и createLesson
+    // не вызывается — тест был влит красным 02.12 (8 дней маскировался)
+    fireEvent.change(screen.getByPlaceholderText('Например: Дивидендные ловушки'), { target: { value: 'Новый урок' } })
     fireEvent.change(durationInput, { target: { value: '30' } })
     fireEvent.click(screen.getByText('Добавить урок'))
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
