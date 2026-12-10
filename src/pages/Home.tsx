@@ -67,6 +67,7 @@ import HomeCoursesSection from '@/components/education/HomeCoursesSection' // Т
 import HomeTileReveal from '@/components/HomeTileReveal'
 import HomeScrollStack from '@/components/home/HomeScrollStack'
 import TodayCalendarCard from '@/components/home/TodayCalendarCard'
+import WeekOverviewWidget from '@/components/home/WeekOverviewWidget' // ТЗ-198: виджет «Неделя сверху»
 import HeroAnimation from '@/components/HeroAnimation'
 import FreezeTagsBanner from '@/components/FreezeTagsBanner'
 import MarketPulseMini from '@/components/heatmap/MarketPulseMini'
@@ -1039,6 +1040,15 @@ export default function Home() {
       )}
       {!isLoggedIn && <GlobalSummary isPublic />}
 
+      {/* ТЗ-198: виджет «Неделя сверху» сразу после «Пульс рынка» */}
+      {!isLoggedIn && (
+        <div className="max-w-[760px] mx-auto px-6 pt-6 pb-2 w-full">
+          <LazyRender>
+            <WeekOverviewWidget />
+          </LazyRender>
+        </div>
+      )}
+
       {/* Дубль CTA после ИИ-саммари — конверсионная точка на прочитанном инсайте */}
       <div ref={registerCtaRef}>{!isLoggedIn && <RegisterCta />}</div>
 
@@ -1071,6 +1081,15 @@ export default function Home() {
 
       {/* ═══════ AI GLOBAL SUMMARY ═══════ */}
       {isLoggedIn && <GlobalSummary />}
+
+      {/* ТЗ-198: виджет «Неделя сверху» сразу после «Пульс рынка» */}
+      {isLoggedIn && (
+        <div className="max-w-[760px] mx-auto px-6 pt-6 pb-2 w-full">
+          <LazyRender>
+            <WeekOverviewWidget />
+          </LazyRender>
+        </div>
+      )}
 
       {/* ═══ ОБЩАЯ ЛЕНТА (все новости без фильтра тегов) ═══ */}
       {/* Только авторизованным: гостю вместо неё — демо-лента (ТЗ-59) */}

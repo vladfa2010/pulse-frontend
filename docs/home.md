@@ -47,6 +47,8 @@ FreezeTagsBanner (при условиях) → Hero (приветствие «{g
 
 Гостевые блоки (демо-лента, объём информации, суперсила, второй hero, ScrollStack, TileReveal) авторизованный не видит вообще.
 
+**Виджет «Неделя сверху» (`WeekOverviewWidget`, ТЗ-198):** рендерится сразу после `GlobalSummary` («Пульс рынка») и у гостя, и у авторизованного (ленивая обёртка `LazyRender`, колонка 760px). Четыре состояния: `guest` (публичный `/reports/weekly/platform-summary`, CTA и клики по блокам → `AuthModal('register')` поверх главной), `user-live` (`/reports/weekly/current`, AI-строка из `/user/summary`, CTA → `/reports/weekly?src=widget`), `user-done` (`{snapshot_id}` → архивный снапшот без live-пилюли), `upsell` (403 → «Смотреть тарифы» → `/pricing`). Клики по дням/настроению/тональности/тегу ведут в отчёт с `?src=widget` и hash-якорем (`#days`, `#mood`, `#tonality`, `#<tagId>`). Аналитика: `week_widget_view` (≥50% viewport), `week_widget_block_click`. Спека визуала — `DESIGN_SYSTEM.md` §14.7.
+
 ## RegisterCta и стиль кнопки «Бесплатная регистрация»
 
 Компонент `RegisterCta` (`Home.tsx`), один экземпляр — после ИИ-саммари. Кнопка: поверхность `#0E0E0E`, белый текст, pill, размер на 50% крупнее базового (`px-[30px] py-[15px] text-[21px] font-medium`). Обернута в `BorderGlow` (`src/components/BorderGlow.tsx`, порт reactbits MIT): светящаяся рамка из палитры cyan/зелёный/фиолет следует за курсором, при появлении во вьюпорте (IntersectionObserver, порог 0.6) свечение пробегает по рамке; пробег повторяется при каждом возврате на экран. Клик → `openAuthModal('register')` (аналитика `open_auth_modal`).

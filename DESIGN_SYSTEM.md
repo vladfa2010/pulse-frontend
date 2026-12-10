@@ -1526,6 +1526,20 @@ One-shot кольцо по клику (keyframes в `Navbar.tsx`): `pulseRingCya
 
 Иконка `Lock` 14px; ссылка — `--accent-primary`. Применение: AI-саммари по тегу без тарифной фичи.
 
+### 14.7 Виджет «Неделя сверху» (.wk-widget, ТЗ-198)
+
+Миниатюра недельного отчёта на главной (после «Пульс рынка»), конверсия в полный разбор. Мокап-норматив: `мокап-home-widget/index.html`, реализация `src/components/home/WeekOverviewWidget.tsx` + `.css`.
+
+- **Карточка:** `bg-surface`, `border-subtle`, `radius 12px`, `padding 14px 16px`, `::before` — highlight-линия 1px (`transparent → accent → transparent`, opacity .6); колонка `max-width: 760px`. Ритм между блоками — ровно 10px.
+- **Шапка (.wk-head):** `flex-wrap`, gap 8px; иконка 16px (`BarChart3` user / `Users` guest) + title 15px/600 + `.wk-live` (`margin-left:auto`, градиентная пилюля 11.5px/600, точка 7px + `wkLivePulse 1.6s`; в итоговом режиме снимается).
+- **KPI (.wk-kpis, только user-live):** `bg-primary`, radius 12, padding 8/12.
+- **Триггер (.wk-trigger):** `rgba(245,158,11,.05)`, бордер `rgba(245,158,11,.3)`, `border-left 3px warning`, radius 12, padding 6/10, иконка `Zap`.
+- **Мини-вариант AI-плашки (.wk-ai, отклонение от §14.3):** `radius 12px` (не 16), `padding 8px 12px` (не 16/20), `font-size 13px` (не 14), `border-color rgba(0,212,255,0.14)` (не 0.18), без blur; иконка `Brain` 14px, обрезка текста с `…`.
+- **Триптих (.wk-pair):** три равные панели (`flex:1; min-width:0`) «Дни недели» / «Настроение недели · накопительно» (SVG 58px step-after) / «Тональность недели» (7 stacked-колонок); hover — `border-color: --border-active`, `easeOutExpo`.
+- **Теги (.wk-row):** grid `128px / 1fr / 74px`, двойные бары 8px (cur — градиент accent, prev — `#2A2A2E`), пилюля §4.2; CTA §12.1 вправо (`.wk-cta-row`), без пояснительных подписей.
+- **Мобильный:** <640px триптих в колонку, grid `104px/1fr/66px`, CTA во всю ширину; <420px скрывается `prev` в счётчике, grid `96px/1fr/56px`.
+- **Анимация:** рост баров/кривой — только первый показ за сессию (`sessionStorage['pulse:week-widget-animated']`).
+
 ---
 
 ## 15. Спеки экранов

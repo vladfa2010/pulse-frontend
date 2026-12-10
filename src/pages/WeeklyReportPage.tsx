@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   ArrowDown,
   ArrowUp,
@@ -37,6 +37,7 @@ import {
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { api } from '@/lib/api'
+import { logAnalyticsEvent } from '@/lib/analytics'
 import WeekStrip, { type WeekStripItem } from '@/components/weekly/WeekStrip'
 import TagCloud from '@/components/weekly/TagCloud'
 import {
@@ -369,7 +370,7 @@ function DaysCard({ content, weekStart, live, elapsedDays }: {
   const peak = Math.max(...dates.map((d) => counts.get(d) ?? 0))
 
   return (
-    <div className="rounded-2xl p-5" style={cardStyle}>
+    <div id="days" className="rounded-2xl p-5 scroll-mt-6" style={cardStyle}>
       <h3 className="text-[15px] font-semibold mb-0.5">Динамика по дням</h3>
       <div className="text-[12px] text-text-muted mb-4">
         {live ? `Идёт день ${elapsedDays ?? elapsed} · заполнены прошедшие дни` : `Всего ${dates.reduce((s, d) => s + (counts.get(d) ?? 0), 0)} ${pluralNews(dates.reduce((s, d) => s + (counts.get(d) ?? 0), 0))}`}
@@ -419,7 +420,7 @@ function SentimentCard({ content, live }: { content: WeeklyReportContent; live: 
   const ratio = sentimentRatio(s.positive, s.negative)
 
   return (
-    <div className="rounded-2xl p-5" style={cardStyle}>
+    <div id="tonality" className="rounded-2xl p-5 scroll-mt-6" style={cardStyle}>
       <h3 className="text-[15px] font-semibold mb-0.5">Тональность недели</h3>
       <div className="text-[12px] text-text-muted mb-4">
         {!live && stats && posDelta !== null && (
@@ -476,13 +477,15 @@ function SourcesCard({ content }: { content: WeeklyReportContent }) {
 
 // ─── Секция тега ────────────────────────────────────────────────────────────
 
-function TagSection({ tag, live, scope, k, tagTypes, ai }: {
+function TagSection({ tag, live, scope, k, tagTypes, ai, moodAnchor }: {
   tag: WeeklyReportTagSummary
   live: boolean
   scope: WeeklyScope
   k: string | null
   tagTypes: Map<string, string>
   ai: { perTag: Array<{ tagId: string; summary: string | null }> } | null
+  /** ТЗ-198: первый блок графика — точка входа якоря #mood из виджета */
+  moodAnchor?: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   const color = tagColor(tagTypes, tag.tagId)
@@ -519,7 +522,7 @@ function TagSection({ tag, live, scope, k, tagTypes, ai }: {
   return (
     // ТЗ-195: id = tagId — якорь для облака тегов; scroll-mt-6 (24px), чтобы
     // секция не прилипала к верху вьюпорта после плавного скролла
-    <section id={tag.tagId} className="rounded-2xl px-5 py-[18px] mb-3 scroll-mt-6" style={cardStyle}>
+    <section id={tag.tagId} data-tag-anchor={tag.tagId} className="rounded-2xl px-5 py-[18px] mb-3 scroll-mt-6" style={cardStyle}>
       <h4 className="text-[15px] font-semibold flex items-center gap-2 mb-3">
         <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: color }} />
         {tag.tagName}
@@ -533,7 +536,9 @@ function TagSection({ tag, live, scope, k, tagTypes, ai }: {
       )}
       {showPremiumLock && <PremiumLock />}
 
-      <WeekChartBlock scope={scope} tagId={tag.tagId} k={k} live={live} onEventClick={scrollToArticle} onSentimentClick={scrollToNewsById} />
+      <div id={moodAnchor ? 'mood' : undefined} className={moodAnchor ? 'scroll-mt-6' : undefined}>
+        <WeekChartBlock scope={scope} tagId={tag.tagId} k={k} live={live} onEventClick={scrollToArticle} onSentimentClick={scrollToNewsById} />
+      </div>
 
       {shown.map((a, i) => {
         const cls = sentimentClass(a.sentiment)
@@ -637,6 +642,7 @@ function AheadBlock({ scope, k }: { scope: WeeklyScope; k: string | null }) {
 export default function WeeklyReportPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
   const { isLoggedIn, isLoading: isAuthLoading, portfolio } = useAuth()
   const { open: openAuthModal } = useAuthModal()
 
@@ -645,6 +651,8 @@ export default function WeeklyReportPage() {
   const [searchParams] = useSearchParams()
   const magicKRef = useRef<string | null>(searchParams.get('k'))
   const magicK = magicKRef.current
+  // ТЗ-198: источник перехода (?src=widget) для аналитики страницы
+  const source = searchParams.get('src') || 'direct'
 
   const live = !id
   // Архив по magic-link открывается без сессии; live — сессия only
@@ -653,12 +661,15 @@ export default function WeeklyReportPage() {
   // Гость без токена: AuthModal вместо 401-«Отчёт не найден».
   // Без isAuthLoading модалка вспыхивает у залогиненного: isLoggedIn=false на
   // время проверки токена, а после isLoggedIn=true её никто не закрывает.
+  // ТЗ-198: сохраняем query (?src=) и hash (#якорь) в returnUrl — после логина
+  // пользователь вернётся к тому же разделу отчёта.
   useEffect(() => {
     if (isAuthLoading) return
     if (!isLoggedIn && !(id && magicK)) {
-      openAuthModal('login', { returnUrl: id ? `/reports/weekly/${id}` : '/reports/weekly' })
+      const base = id ? `/reports/weekly/${id}` : '/reports/weekly'
+      openAuthModal('login', { returnUrl: `${base}${location.search}${location.hash}` })
     }
-  }, [isAuthLoading, isLoggedIn, id, magicK, openAuthModal])
+  }, [isAuthLoading, isLoggedIn, id, magicK, openAuthModal, location.search, location.hash])
 
   // ТЗ-123: view-событие в пайплайн админских алертов (только сессия;
   // гость по magic-link не шлёт — эндпоинт авторизационный)
@@ -698,6 +709,77 @@ export default function WeeklyReportPage() {
 
   // Live-блок «Итоги дня · AI» — из существующего /api/user/summary (кэш той фичи)
   const dailySummaryQ = useUserDailySummary(live && isLoggedIn)
+
+  // ── ТЗ-198: готовность контента, якорный скролл и аналитика страницы ──────
+  const liveData = liveQ.data && !isSnapshotRedirect(liveQ.data) ? liveQ.data : null
+  const readyContent = live ? liveData?.content ?? null : archiveQ.data?.content ?? null
+  const readyWeekStart = live ? liveData?.week_start ?? null : archiveQ.data?.week_start ?? null
+  const contentReady = Boolean(
+    canView && !redirectId && readyContent && Array.isArray(readyContent.tagSummaries) && readyContent.tagSummaries.length > 0 && readyWeekStart,
+  )
+
+  const openedRef = useRef(false)
+  useEffect(() => {
+    if (!contentReady || openedRef.current) return
+    openedRef.current = true
+    logAnalyticsEvent('weekly_report_open', { source, mode: live ? 'live' : 'archive' })
+  }, [contentReady, source, live])
+
+  // Нативный скролл к hash не работает на асинхронном контенте — скроллим после загрузки.
+  useEffect(() => {
+    if (!contentReady) return
+    const hash = location.hash.replace(/^#/, '')
+    if (!hash) return
+    let cancelled = false
+    const jump = () => {
+      if (cancelled) return
+      document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    const t1 = window.setTimeout(jump, 100)
+    // Повтор после дорисовки графиков/шрифтов, если высота страницы изменилась
+    const t2 = window.setTimeout(jump, 500)
+    return () => { cancelled = true; window.clearTimeout(t1); window.clearTimeout(t2) }
+  }, [contentReady, location.hash, id])
+
+  const depthFiredRef = useRef<Set<number>>(new Set())
+  useEffect(() => { depthFiredRef.current = new Set() }, [id])
+  useEffect(() => {
+    if (!contentReady) return
+    const onScroll = () => {
+      const doc = document.documentElement
+      const max = doc.scrollHeight - window.innerHeight
+      if (max <= 0) return
+      const pct = (window.scrollY / max) * 100
+      for (const mark of [25, 50, 75, 100]) {
+        if (pct >= mark && !depthFiredRef.current.has(mark)) {
+          depthFiredRef.current.add(mark)
+          logAnalyticsEvent('weekly_report_scroll_depth', { source, depth: mark })
+        }
+      }
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    onScroll()
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [contentReady, source])
+
+  const tagViewFiredRef = useRef<Set<string>>(new Set())
+  useEffect(() => { tagViewFiredRef.current = new Set() }, [id])
+  useEffect(() => {
+    if (!contentReady || typeof IntersectionObserver === 'undefined') return
+    const seen = tagViewFiredRef.current
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue
+        const tagId = (entry.target as HTMLElement).dataset.tagAnchor
+        if (tagId && !seen.has(tagId)) {
+          seen.add(tagId)
+          logAnalyticsEvent('weekly_report_tag_anchor_view', { source, tag_id: tagId })
+        }
+      }
+    }, { threshold: 0.25 })
+    document.querySelectorAll<HTMLElement>('[data-tag-anchor]').forEach(el => observer.observe(el))
+    return () => observer.disconnect()
+  }, [contentReady, source])
 
   if (!canView) {
     return (
@@ -884,7 +966,7 @@ export default function WeeklyReportPage() {
         </div>
 
         {/* Секции по тегам */}
-        {content.tagSummaries.map((tag) => (
+        {content.tagSummaries.map((tag, idx) => (
           <TagSection
             key={tag.tagId}
             tag={tag}
@@ -893,6 +975,7 @@ export default function WeeklyReportPage() {
             k={magicK}
             tagTypes={tagTypes}
             ai={ai}
+            moodAnchor={idx === 0}
           />
         ))}
 

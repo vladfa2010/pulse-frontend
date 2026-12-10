@@ -74,6 +74,31 @@ export interface WeeklyStatsDayRow {
   count: number
 }
 
+/** ТЗ-198: дневная разбивка тональности */
+export interface WeeklyStatsDayTonRow {
+  date: string
+  positive: number
+  neutral: number
+  negative: number
+}
+
+/** ТЗ-198: накопительная кривая настроения недели (row-level, без задвоения мультитегов) */
+export interface WeeklyMood {
+  points: { t: string; cum: number }[]
+  final: number
+}
+
+/** ТЗ-198: гостевая сводка платформы (GET /reports/weekly/platform-summary) */
+export interface PlatformWeeklySummary {
+  elapsedDays: number
+  topTags: { tag_id: string; name: string; type: string; current: number; prev: number }[]
+  perDay: WeeklyStatsDayRow[]
+  perDayTon: WeeklyStatsDayTonRow[]
+  sentiment: { positive: number; negative: number; neutral: number }
+  mood: WeeklyMood | null
+  marketPulse: string | null
+}
+
 export interface WeeklyStats {
   perTag: WeeklyStatsTagRow[]
   /** 7 дней от week_start; в live — только прошедшие будни */
@@ -95,6 +120,9 @@ export interface WeeklyStats {
   }
   /** Только live: сколько будних дней недели уже прошло */
   elapsedDays?: number
+  /** ТЗ-198: live-поля виджета «Неделя сверху» */
+  perDayTon?: WeeklyStatsDayTonRow[]
+  mood?: WeeklyMood | null
 }
 
 export interface WeeklyReportContent {
@@ -141,6 +169,9 @@ export type WeeklyLivePayload =
       pace: { elapsed_total: number; prev_same_weekdays_total: number }
       content: WeeklyReportContent | null
       ai: WeeklyAISummaries | null
+      /** ТЗ-198: поля виджета «Неделя сверху» */
+      perDayTon?: WeeklyStatsDayTonRow[]
+      mood?: WeeklyMood | null
     }
 
 export function isSnapshotRedirect(payload: WeeklyLivePayload): payload is { snapshot_id: string } {
@@ -201,6 +232,17 @@ export function useWeeklyCurrent(enabled: boolean) {
   return useQuery<WeeklyLivePayload>({
     queryKey: ['reports', 'weekly', 'current'],
     queryFn: () => api.get('/reports/weekly/current'),
+    staleTime: LIVE_STALE_MS,
+    enabled,
+    retry: false,
+  })
+}
+
+/** ТЗ-198: публичная сводка платформы для гостевого виджета (кэш 5 мин на клиенте) */
+export function usePlatformWeeklySummary(enabled: boolean) {
+  return useQuery<PlatformWeeklySummary>({
+    queryKey: ['reports', 'weekly', 'platform-summary'],
+    queryFn: () => api.get('/reports/weekly/platform-summary'),
     staleTime: LIVE_STALE_MS,
     enabled,
     retry: false,
