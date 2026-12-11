@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useState, useRef } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useLocation } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { X, Link2, Lock, ShieldCheck, ShieldAlert, ShieldOff, Trash2, AlertCircle, Newspaper } from 'lucide-react'
 import { api, adminApi } from '@/lib/api'
@@ -48,11 +48,14 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
   const overlayRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   const seenForRef = useRef<string | null>(null)
 
-  // ТЗ-271 (Android TV): фокус внутри модалки, возврат на элемент-источник при закрытии
-  useModalFocusTrap({ open: !!item, containerRef: panelRef })
+  // ТЗ-271 (Android TV): фокус внутри модалки, возврат на элемент-источник при закрытии.
+  // open включаем только когда detail смонтирован — иначе в modalStack попадал null
+  // и SpatNav выпускал D-pad-фокус на страницу под оверлеем.
+  useModalFocusTrap({ open: !!item && !!detail, containerRef: panelRef })
 
   // При смене карточки сбрасываем и подгружаем полную запись
   useEffect(() => {
@@ -92,11 +95,13 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
   useEffect(() => {
     if (!item) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      // Слушаем window: кнопка Back на Android TV диспатчит синтетический Escape
+      // на window (useBackButton), до document он не всплывает.
+      if (e.key === 'Escape' && !showDeleteConfirm) onClose()
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [item, onClose])
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [item, onClose, showDeleteConfirm])
 
   // ТЗ-271: просмотр результата/диагноза провала новости из любого входа
   // гасит плашку в «Непрочитанном» (однократно на news_id, без цикла рендера).
@@ -213,7 +218,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
               {detail.kind === 'news' && (
                 <span
                   className="text-xs px-2.5 py-1 rounded-full font-normal"
-                  style={{ color: '#6B7280', background: 'rgba(255,255,255,0.06)' }}
+                  style={{ color: '#9CA3AF', background: 'rgba(255,255,255,0.06)' }}
                 >
                   Новость PULSE
                 </span>
@@ -227,7 +232,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
                 href={link}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1 text-xs mt-1 hover:opacity-80"
+                className="focusable flex items-center gap-1 text-xs mt-1 hover:opacity-80"
                 style={{ color: '#60A5FA' }}
               >
                 <Link2 size={12} />
@@ -273,7 +278,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
             className="mb-4 rounded-xl px-4 py-3"
             style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}
           >
-            <summary className="focusable text-xs cursor-pointer select-none" style={{ color: '#6B7280' }}>
+            <summary tabIndex={0} className="focusable text-xs cursor-pointer select-none" style={{ color: '#9CA3AF' }}>
               Проверяемый текст
             </summary>
             <p
@@ -320,10 +325,10 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
             {detail.error_message &&
               friendlyFactCheckJobError(detail.error_message) !== detail.error_message.trim() && (
                 <details className="mt-2">
-                  <summary className="focusable text-[11px] cursor-pointer select-none" style={{ color: '#6B7280' }}>
+                  <summary tabIndex={0} className="focusable text-[11px] cursor-pointer select-none" style={{ color: '#9CA3AF' }}>
                     Технические детали
                   </summary>
-                  <p className="text-[11px] mt-1 break-words" style={{ color: '#6B7280' }}>
+                  <p className="text-[11px] mt-1 break-words" style={{ color: '#9CA3AF' }}>
                     {detail.error_message.slice(0, 500)}
                   </p>
                 </details>
@@ -341,7 +346,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
             onClick={() => {
               const target = (detail as { slug?: string | null }).slug || detail.id
               onClose()
-              navigate(`/news/${target}`)
+              navigate(`/news/${target}`, { state: { background: location } })
             }}
             className="focusable mt-4 flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-medium transition-colors hover:bg-white/5"
             style={{ background: 'transparent', color: '#D1D5DB', border: '1px solid #333' }}

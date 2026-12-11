@@ -140,6 +140,13 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
   const activeAnimationsRef = useRef<Array<() => void>>([]);
   const sweepDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Колбэки в ref: инлайн-функции родителя не должны пересоздавать runSweep
+  // и повторно запускать пробег по тому же sweepSignal после снятия lock.
+  const onSweepStartRef = useRef(onSweepStart);
+  onSweepStartRef.current = onSweepStart;
+  const onSweepEndRef = useRef(onSweepEnd);
+  onSweepEndRef.current = onSweepEnd;
+  const lastSweepSignalRef = useRef<number | undefined>(undefined);
   const [cursorAngle, setCursorAngle] = useState(45);
   const [edgeProximity, setEdgeProximity] = useState(0);
   const [sweepActive, setSweepActive] = useState(false);
@@ -216,7 +223,7 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
         setSweepActive(false);
         return;
       }
-      onSweepStart?.();
+      onSweepStartRef.current?.();
       setSweepActive(true);
       setCursorAngle(angleStart);
 
@@ -233,7 +240,7 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
           onEnd: () => {
             activeAnimationsRef.current = [];
             setSweepActive(false);
-            onSweepEnd?.();
+            onSweepEndRef.current?.();
             // Небольшой запас после последнего кадра, чтобы не перезапустить мгновенно
             lockTimerRef.current = setTimeout(() => {
               sweepLockRef.current = false;
@@ -251,7 +258,7 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
     } else {
       startPhases();
     }
-  }, [animated, sweepDelay, sweepAngleEnd, sweepScale, onSweepStart, onSweepEnd]);
+  }, [animated, sweepDelay, sweepAngleEnd, sweepScale]);
 
   // ТЗ-271: отмена всех таймеров и rAF при размонтировании.
   useEffect(() => {
@@ -279,10 +286,11 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
     return () => observer.disconnect();
   }, [animated, runSweep, sweepSignal]);
 
-  // ТЗ-71: внешний триггер — каждое изменение sweepSignal запускает пробег.
-  // runSweep сам защищён предохранителями (hover, lock).
+  // ТЗ-71: внешний триггер — каждое НОВОЕ значение sweepSignal запускает пробег
+  // строго один раз (ре-рендеры родителя с тем же сигналом его не повторяют).
   useEffect(() => {
-    if (!sweepSignal) return; // 0/undefined — не запускать на маунте
+    if (!sweepSignal || lastSweepSignalRef.current === sweepSignal) return;
+    lastSweepSignalRef.current = sweepSignal;
     runSweep();
   }, [sweepSignal, runSweep]);
 

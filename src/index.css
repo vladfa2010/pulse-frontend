@@ -1489,6 +1489,13 @@ body.is-tv .fc-plate .fc-title {
 body.is-tv .fc-plate .fc-body {
   padding: 14px;
 }
+/* На ТВ общий padding трека 10px обрезал бы гало BorderGlow (glowRadius 16px) */
+body.is-tv .scroll-container:has(.fc-plate) {
+  padding-top: 20px;
+  padding-bottom: 20px;
+  margin-top: -8px;
+  margin-bottom: -16px;
+}
 
 /* PhoneSlideshow (скриншоты приложения, единственное использование —
    DownloadPage) на ТВ скрыт: галерея телефона на 10-foot экране не нужна */

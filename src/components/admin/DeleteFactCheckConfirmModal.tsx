@@ -1,5 +1,7 @@
+import { useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Trash2 } from 'lucide-react'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface Props {
   onConfirm: () => void
@@ -14,6 +16,9 @@ interface Props {
  * фактчека живёт на z-[100] (правка-1 к ТЗ-210 — удаление из неё).
  */
 export default function DeleteFactCheckConfirmModal({ onConfirm, onCancel, isLoading, error }: Props) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  useModalFocusTrap({ open: true, containerRef: panelRef, onClose: isLoading ? undefined : onCancel })
+
   return createPortal(
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center"
@@ -21,6 +26,7 @@ export default function DeleteFactCheckConfirmModal({ onConfirm, onCancel, isLoa
       onClick={onCancel}
     >
       <div
+        ref={panelRef}
         className="rounded-xl border w-full mx-4 overflow-hidden"
         style={{ backgroundColor: '#111111', borderColor: '#222222', maxWidth: 480 }}
         onClick={e => e.stopPropagation()}
@@ -55,7 +61,7 @@ export default function DeleteFactCheckConfirmModal({ onConfirm, onCancel, isLoa
           <button
             onClick={onCancel}
             disabled={isLoading}
-            className="px-4 py-2 rounded-lg text-sm transition-colors hover:bg-[#222222] disabled:opacity-50"
+            className="focusable px-4 py-2 rounded-lg text-sm transition-colors hover:bg-[#222222] disabled:opacity-50"
             style={{ color: '#9CA3AF' }}
           >
             Отмена
@@ -63,7 +69,7 @@ export default function DeleteFactCheckConfirmModal({ onConfirm, onCancel, isLoa
           <button
             onClick={onConfirm}
             disabled={isLoading}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="focusable flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ backgroundColor: '#EF4444', color: '#FFFFFF' }}
           >
             {isLoading ? (

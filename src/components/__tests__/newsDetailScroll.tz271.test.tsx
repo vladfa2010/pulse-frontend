@@ -121,11 +121,21 @@ describe('NewsDetailModal: scrollToFactCheck (ТЗ-271)', () => {
       expect(st.background?.pathname).toBe('/')
     })
 
-    // Догрузка «Материалов по теме» сдвигает блок — повторный scrollIntoView
+    // Догрузка «Материалов по теме» сдвигает блок — одна мгновенная коррекция
     act(() => {
       resolveMaterials?.({ lessons: [], courses: [{ slug: 'c1', title: 'Курс', type: 'mini', size: 'short', price: 0, lessons_count: 3 }] })
     })
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(2))
+    expect((Element.prototype.scrollIntoView as any).mock.calls[1][0]).toEqual({ behavior: 'auto', block: 'start' })
+
+    // После загрузки материалов новый 900-мс таймер НЕ ставится — третьего рывка нет
+    vi.useFakeTimers()
+    try {
+      act(() => { vi.advanceTimersByTime(2500) })
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('без scrollToFactCheck в state прокидки нет (обычный клик по новости)', async () => {

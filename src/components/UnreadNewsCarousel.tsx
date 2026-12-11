@@ -91,7 +91,13 @@ export default function UnreadNewsCarousel({
   const dismissedFcRef = useRef<Set<string>>(new Set())
   const playedFcRef = useRef<Set<string>>(new Set())
   const firstPlateRef = useRef<HTMLDivElement | null>(null)
-  const [sweepSignal, setSweepSignal] = useState(0)
+  const plateElsRef = useRef<Map<string, HTMLDivElement>>(new Map())
+  const trackRef = useRef<HTMLDivElement>(null)
+  const markAllBtnRef = useRef<HTMLButtonElement>(null)
+  const sweepSeqRef = useRef(0)
+  // Сигнал пробега привязан к ключу конкретной первой checked-плашки — при смене
+  // первой плашки (напр. после закрытия failed) чужой сигнал не наследуется.
+  const [sweepTarget, setSweepTarget] = useState<{ key: string; signal: number } | null>(null)
   const [reducedMotion, setReducedMotion] = useState(false)
   const [failedItem, setFailedItem] = useState<FactCheckListItem | null>(null)
   // Пока failed-модалка открыта (и 50 мс после закрытия на возврат TV-фокуса)
@@ -110,11 +116,10 @@ export default function UnreadNewsCarousel({
 
   const factcheckPending = useMemo(() => {
     const raw = data?.pages[0]?.factcheck_pending || []
-    const articleIds = new Set(allArticles.map(a => a.id))
     const seenIds = new Set<string>()
     const list: PendingFactCheck[] = []
     for (const p of raw) {
-      if (dismissedFcRef.current.has(p.news_id) || articleIds.has(p.news_id) || seenIds.has(p.news_id)) continue
+      if (dismissedFcRef.current.has(p.news_id) || seenIds.has(p.news_id)) continue
       seenIds.add(p.news_id)
       list.push(p)
     }
@@ -122,7 +127,7 @@ export default function UnreadNewsCarousel({
       list.unshift(pinnedFailed)
     }
     return list
-  }, [data, allArticles, pinnedFailed])
+  }, [data, pinnedFailed])
 
   const removePlateFromCache = useCallback((newsId: string) => {
     dismissedFcRef.current.add(newsId)
@@ -158,6 +163,9 @@ export default function UnreadNewsCarousel({
     // нет в allArticles (напр. на стр. 2 или у юзера без тегов).
     api.post(`/news/${fc.news_id}/read`, {}).catch(() => {})
     removePlateFromCache(fc.news_id)
+    // Новость под плашкой могла быть непрочитанной — уточняем счётчики одним запросом по клику.
+    queryClient.invalidateQueries({ queryKey: ['unreadNewsCount'] })
+    queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     markFactCheckSeenKeepalive(fc.news_id).catch(() => {
       dismissedFcRef.current.delete(fc.news_id)
       queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
@@ -189,6 +197,25 @@ export default function UnreadNewsCarousel({
     // Ждём unmount модалки и срабатывание useModalFocusTrap (возврат фокуса
     // на ещё живую плашку на Android TV), и только потом убираем плашку.
     window.setTimeout(() => {
+      const plateEl = plateElsRef.current.get(fc.news_id)
+      const active = document.activeElement
+      // Если фокус вернулся на сгорающую плашку — передаём его соседнему элементу,
+      // иначе после удаления DOM-узла фокус упал бы на <body> и D-pad прыгнул в шапку.
+      if (plateEl && (active === plateEl || plateEl.contains(active))) {
+        const section = trackRef.current?.closest('section')
+        const nextPlate = Array.from(trackRef.current?.querySelectorAll<HTMLElement>('.fc-plate') ?? [])
+          .find(el => el !== plateEl)
+        const nextCard = trackRef.current?.querySelector<HTMLElement>('[data-news-id] .focusable')
+        // Если сгорает последний элемент карусели, секция заменится на «Всё прочитано!»
+        // и размонтируется — переносим фокус на следующий блок страницы (как D-pad Вниз).
+        const outside = Array.from(document.querySelectorAll<HTMLElement>('.focusable'))
+          .filter(el => !section?.contains(el) && el !== plateEl && !el.hasAttribute('disabled'))
+        const afterSection = section
+          ? outside.find(el => (section.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+          : undefined
+        const target = nextPlate ?? nextCard ?? afterSection ?? outside[0] ?? markAllBtnRef.current
+        target?.focus({ preventScroll: true })
+      }
       if (failedSeenFailedRef.current) {
         dismissedFcRef.current.delete(fc.news_id)
         queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
@@ -199,24 +226,28 @@ export default function UnreadNewsCarousel({
     }, 50)
   }, [pinnedFailed, queryClient, removePlateFromCache])
 
-  // Автопробег — только у первой плашки при входе во вьюпорт (≥60%), один раз.
-  const firstPlateKey = factcheckPending[0]
-    ? `${factcheckPending[0].news_id}:${factcheckPending[0].ordered_at}`
-    : null
+  // Автопробег — только у первой checked-плашки при входе во вьюпорт (≥60%), один раз.
+  const firstPlate = factcheckPending[0]
+  const firstPlateKey = firstPlate ? `${firstPlate.news_id}:${firstPlate.ordered_at}` : null
+  const firstPlateChecked = firstPlate?.status === 'checked'
   useEffect(() => {
     const el = firstPlateRef.current
-    if (!el || !firstPlateKey || reducedMotion || playedFcRef.current.has(firstPlateKey)) return
+    if (!el || !firstPlateKey || !firstPlateChecked || reducedMotion || playedFcRef.current.has(firstPlateKey)) return
     const io = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
           io.disconnect()
-          setSweepSignal(s => s + 1)
+          setSweepTarget({ key: firstPlateKey, signal: ++sweepSeqRef.current })
         }
       }
     }, { threshold: 0.6 })
     io.observe(el)
     return () => io.disconnect()
-  }, [firstPlateKey, reducedMotion])
+  }, [firstPlateKey, firstPlateChecked, reducedMotion])
+
+  const handleFirstSweepStart = useCallback(() => {
+    if (firstPlateKey) playedFcRef.current.add(firstPlateKey)
+  }, [firstPlateKey])
 
   // Стабильные ambient-стили для карточек Carousel 1
   const ambientStyles = useAmbientStyles(articles)
@@ -481,7 +512,12 @@ export default function UnreadNewsCarousel({
   // ТЗ-236: плашка показывается всегда при пустой карусели — иначе при активных
   // пилюлях бакетов оставалось пустое место вместо «Всё прочитано!».
   // ТЗ-271: если новостей 0, но есть плашки фактчека — рендерим карусель с плашками.
-  if (articles.length === 0 && factcheckPending.length === 0) {
+  // ТЗ-271: если новость есть в выдаче и у неё есть плашка — рендерим плашку,
+  // а дублирующую обычную карточку скрываем.
+  const plateNewsIds = new Set(factcheckPending.map(p => p.news_id))
+  const visibleArticles = articles.filter(item => !plateNewsIds.has(item.id))
+
+  if (visibleArticles.length === 0 && factcheckPending.length === 0) {
     return (
       <div className="max-w-[1200px] mx-auto px-6 py-5">
         <div className="flex items-center gap-2 mb-2">
@@ -493,20 +529,20 @@ export default function UnreadNewsCarousel({
   }
 
   // ─── Cards с анимацией появления ─────────────────────────────────────
-  const plateNewsIds = new Set(factcheckPending.map(p => p.news_id))
-
   return (
     <>
     <NewsCarousel
+      ref={trackRef}
       title="Это вы ещё не видели"
       accentColor="#6B7280"
       hideArrowsOnMobile
-      trackClassName="pt-5 pb-5 -mt-2 -mb-4"
+      trackClassName={factcheckPending.length > 0 ? 'pt-5 pb-5 -mt-2 -mb-4' : 'pb-1'}
       headerAction={
         <button
+          ref={markAllBtnRef}
           onClick={markAllAsRead}
           disabled={isMarkingAll}
-          className="flex items-center gap-1.5 h-7 sm:h-6 px-3 sm:px-2.5 mr-0 sm:mr-2 rounded-full border transition-colors
+          className="focusable flex items-center gap-1.5 h-7 sm:h-6 px-3 sm:px-2.5 mr-0 sm:mr-2 rounded-full border transition-colors
             whitespace-nowrap flex-shrink-0
             bg-[#00D4FF]/10 hover:bg-[#00D4FF]/25 border-[#00D4FF]/30 disabled:opacity-50"
           title="Отметить все новости прочитанными"
@@ -526,54 +562,35 @@ export default function UnreadNewsCarousel({
       }
     >
       {/* ТЗ-271: плашки готовых проверок — вне auto-read observer (без data-news-id
-          и cardRefs), первыми в треке. Автопробег BorderGlow — только у первой. */}
+          и cardRefs), первыми в треке. Автопробег BorderGlow — только у первой
+          checked-плашки, у остальных статичная рамка + hover. */}
       {factcheckPending.map((fc, idx) => {
         const isChecked = fc.status === 'checked'
-        const color = isChecked ? verdictColor(fc.label ?? undefined, fc.score ?? undefined) : '#F87171'
+        const verdict = isChecked ? verdictColor(fc.label ?? undefined, fc.score ?? undefined) : '#F87171'
+        // WCAG AA для мелкого текста: #EF4444 и #6B7280 на тёмной подложке < 4.5:1
+        const textColor = verdict === '#EF4444' ? '#F87171' : verdict === '#6B7280' ? '#9CA3AF' : verdict
+        const badgeBg = !isChecked
+          ? 'rgba(239,68,68,0.12)'
+          : verdict === '#6B7280' ? 'rgba(255,255,255,0.08)' : `${verdict}1F`
         const VerdictIcon = fc.label === 'Высокая' ? ShieldCheck : fc.label === 'Критическая' ? ShieldOff : ShieldAlert
         const plateKey = `${fc.news_id}:${fc.ordered_at}`
+        const isFirstChecked = isChecked && idx === 0
+        const plateSignal = isFirstChecked && !reducedMotion && sweepTarget?.key === plateKey ? sweepTarget.signal : 0
         const openPlate = () => isChecked ? handleCheckedPlateClick(fc) : handleFailedPlateClick(fc)
-        const inner = (
-          <div
-            className="fc-body flex flex-col justify-between w-full h-full p-4 text-left rounded-xl"
-            style={{
-              background: isChecked ? '#161616' : 'rgba(239,68,68,0.05)',
-              border: isChecked ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(239,68,68,0.28)',
-            }}
-          >
-            <div className="flex flex-col gap-2 min-h-0">
-              <span
-                className="fc-badge self-start inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap"
-                style={{ color, background: isChecked ? `${color}1F` : 'rgba(239,68,68,0.12)' }}
-              >
-                {isChecked ? <VerdictIcon size={12} /> : <X size={12} />}
-                {isChecked
-                  ? (fc.score != null ? `Проверка готова · ${fc.score}/100` : 'Проверка готова')
-                  : 'Не удалось'}
-              </span>
-              <p className="fc-title text-[15px] font-semibold leading-snug text-white line-clamp-3">
-                {fc.title}
-              </p>
-            </div>
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/5">
-              {isChecked && fc.label ? (
-                <span className="fc-verdict text-xs font-medium truncate" style={{ color }}>
-                  {fc.label} достоверность
-                </span>
-              ) : <span />}
-              <span className="fc-cta text-[11px] text-text-muted whitespace-nowrap ml-auto">
-                {isChecked ? 'Смотреть вердикт →' : 'Подробнее о сбое →'}
-              </span>
-            </div>
-          </div>
-        )
+        const ariaLabel = isChecked
+          ? `Проверка готова${fc.label ? `: ${fc.label}` : ''}${fc.score != null ? `, ${fc.score}/100` : ''} — ${fc.title}`
+          : `Проверка не удалась: ${fc.title}`
         return (
           <div
             key={plateKey}
-            ref={idx === 0 ? firstPlateRef : undefined}
+            ref={el => {
+              if (el) plateElsRef.current.set(fc.news_id, el)
+              else plateElsRef.current.delete(fc.news_id)
+              if (idx === 0) firstPlateRef.current = el
+            }}
             role="button"
             tabIndex={0}
-            aria-label={isChecked ? `Проверка готова: ${fc.title}` : `Проверка не удалась: ${fc.title}`}
+            aria-label={ariaLabel}
             onClick={openPlate}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -583,30 +600,57 @@ export default function UnreadNewsCarousel({
             }}
             className="fc-plate focusable relative flex-shrink-0 carousel-item w-[85vw] sm:w-[425px] h-[225px] cursor-pointer rounded-xl"
           >
-            {isChecked && idx === 0 ? (
-              <BorderGlow
-                animated
-                sweepSignal={reducedMotion ? 0 : sweepSignal}
-                onSweepStart={() => { playedFcRef.current.add(plateKey) }}
-                sweepDelay={1000}
-                sweepAngleEnd={740}
-                sweepScale={3.08}
-                backgroundColor="#0E0E0E"
-                borderRadius={12}
-                glowRadius={16}
-                glowIntensity={1.2}
-                className="flex-shrink-0 w-full h-full"
-                contentClassName="overflow-hidden h-full w-full"
+            <BorderGlow
+              animated={isFirstChecked && !reducedMotion}
+              sweepSignal={plateSignal}
+              onSweepStart={idx === 0 ? handleFirstSweepStart : undefined}
+              sweepDelay={1000}
+              sweepAngleEnd={740}
+              sweepScale={3.08}
+              backgroundColor="#0E0E0E"
+              borderRadius={12}
+              glowRadius={16}
+              glowIntensity={1.2}
+              className="flex-shrink-0 w-full h-full"
+              contentClassName="overflow-hidden h-full w-full"
+            >
+              <div
+                className="fc-body flex flex-col justify-between w-full h-full p-4 text-left rounded-[11px]"
+                style={{
+                  background: isChecked ? '#161616' : 'rgba(239,68,68,0.08)',
+                  border: '1px solid transparent',
+                }}
               >
-                {inner}
-              </BorderGlow>
-            ) : (
-              inner
-            )}
+                <div className="flex flex-col gap-2 min-h-0">
+                  <span
+                    className="fc-badge self-start inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap"
+                    style={{ color: textColor, background: badgeBg }}
+                  >
+                    {isChecked ? <VerdictIcon size={12} /> : <X size={12} />}
+                    {isChecked
+                      ? (fc.score != null ? `Проверка готова · ${fc.score}/100` : 'Проверка готова')
+                      : 'Не удалось'}
+                  </span>
+                  <p className="fc-title text-[15px] font-semibold leading-snug text-white line-clamp-3">
+                    {fc.title}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/5">
+                  {isChecked && fc.label ? (
+                    <span className="fc-verdict text-xs font-medium truncate" style={{ color: textColor }}>
+                      {fc.label} достоверность
+                    </span>
+                  ) : <span />}
+                  <span className="fc-cta text-[11px] whitespace-nowrap ml-auto" style={{ color: '#9CA3AF' }}>
+                    {isChecked ? 'Смотреть вердикт →' : 'Подробнее о сбое →'}
+                  </span>
+                </div>
+              </div>
+            </BorderGlow>
           </div>
         )
       })}
-      {articles.filter(item => !plateNewsIds.has(item.id)).map((item, i) => {
+      {visibleArticles.map((item, i) => {
         const isFading = fadingIds.has(item.id)
         const isMarked = markedIds.has(item.id)
         return (

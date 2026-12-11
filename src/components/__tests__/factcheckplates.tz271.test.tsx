@@ -16,6 +16,7 @@ import { FactCheckDetailModal } from '@/components/factCheck/FactCheckDetailModa
 import { fetchUnreadNews, type PendingFactCheck } from '@/lib/unreadNews'
 import { api } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
+import { getTopModalContainer } from '@/lib/modalStack'
 import type { FactCheckListItem } from '@/types/factCheck'
 
 const borderGlowCalls = vi.fn()
@@ -55,13 +56,19 @@ vi.mock('@/components/BorderGlow', () => ({
 class IOStub {
   static instances: IOStub[] = []
   cb: IntersectionObserverCallback
+  target: Element | null = null
+  disconnected = false
   constructor(cb: IntersectionObserverCallback) {
     this.cb = cb
     IOStub.instances.push(this)
   }
-  observe() {}
+  observe(el: Element) { this.target = el }
   unobserve() {}
-  disconnect() {}
+  disconnect() { this.disconnected = true }
+  trigger(ratio: number) {
+    if (!this.target || this.disconnected) return
+    this.cb([{ target: this.target, isIntersecting: ratio > 0, intersectionRatio: ratio } as IntersectionObserverEntry], this as any)
+  }
 }
 
 const checkedPlate: PendingFactCheck = {
@@ -146,6 +153,7 @@ function renderCarousel(opts: {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/']}>
         <UnreadNewsCarousel onMarkAllRead={async () => {}} />
+        <button className="focusable">Следующий блок</button>
         <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -189,8 +197,11 @@ describe('ТЗ-271: плашки фактчека в «Непрочитанно�
     const badge = plates[0].querySelector('.fc-badge') as HTMLElement
     expect(badge.style.color).toBe('rgb(251, 191, 36)') // #FBBF24 для «Средняя»
 
-    expect(screen.getAllByTestId('border-glow').length).toBe(1)
-    expect(borderGlowCalls).toHaveBeenCalledWith(expect.objectContaining({
+    const glows = screen.getAllByTestId('border-glow')
+    expect(glows.length).toBe(3)
+    const glowProps = borderGlowCalls.mock.calls.map(c => c[0])
+    expect(glowProps[0]).toEqual(expect.objectContaining({
+      animated: true,
       sweepDelay: 1000,
       sweepAngleEnd: 740,
       sweepScale: 3.08,
@@ -198,6 +209,7 @@ describe('ТЗ-271: плашки фактчека в «Непрочитанно�
       glowRadius: 16,
       contentClassName: 'overflow-hidden h-full w-full',
     }))
+    expect(glowProps.slice(1).every(p => p.animated === false && p.sweepSignal === 0)).toBe(true)
     plates.forEach(p => expect(p.hasAttribute('data-news-id')).toBe(false))
   })
 
@@ -258,6 +270,10 @@ describe('ТЗ-271: плашки фактчека в «Непрочитанно�
       expect(screen.getByText('Технические детали')).toBeTruthy()
       expect(screen.getByText('Открыть новость')).toBeTruthy()
       expect(screen.getByTestId('loc-probe').textContent).toBe('/|null')
+      // Ревью: в modalStack зарегистрирован реальный контейнер панели (не null),
+      // чтобы JS SpatNav запирал D-pad внутри модалки
+      expect(getTopModalContainer()).not.toBeNull()
+      expect(getTopModalContainer()?.textContent).toContain('Проверка не удалась')
 
       // Имитируем фоновый рефетч после seen, где сервер уже не вернул плашку
       act(() => {
@@ -268,13 +284,20 @@ describe('ТЗ-271: плашки фактчека в «Непрочитанно�
       })
       expect(container.querySelectorAll('.fc-plate').length).toBe(1)
 
-      fireEvent.keyDown(document, { key: 'Escape' })
+      // Кнопка Back на Android TV шлёт синтетический Escape на window
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      })
       await waitFor(() => expect(screen.queryByText('Проверка не удалась')).toBeNull())
+      expect(getTopModalContainer()).toBeNull()
       // Плашка ещё жива в момент cleanup useModalFocusTrap — фокус вернулся на неё
       expect(document.activeElement).toBe(plateEl)
 
       act(() => { vi.advanceTimersByTime(80) })
       await waitFor(() => expect(container.querySelectorAll('.fc-plate').length).toBe(0))
+      // После удаления сфокусированной плашки фокус НЕ падает на <body> (иначе D-pad прыгнул бы в шапку)
+      expect(document.activeElement).not.toBe(document.body)
+      expect(document.activeElement?.textContent).toContain('Следующий блок')
     } finally {
       vi.useRealTimers()
     }
@@ -290,14 +313,39 @@ describe('ТЗ-271: плашки фактчека в «Непрочитанно�
     await waitFor(() => expect(container.querySelectorAll('.fc-plate').length).toBe(0))
   })
 
-  it('дедупликация: новость из выдачи не дублируется плашкой', async () => {
+  it('дедупликация по ТЗ: при наличии плашки обычная карточка той же новости не рендерится', async () => {
     const { container } = renderCarousel({
       plates: [checkedPlate],
       articles: [{ id: 'fc-1', slug: 'gotovaya-proverka-1', title: 'Обычная карточка новости', matched_tags: ['t1'] }],
     })
-    await waitFor(() => expect(screen.getByTestId('news-card')).toBeTruthy())
-    expect(container.querySelectorAll('.fc-plate').length).toBe(0)
-    expect(screen.getAllByTestId('news-card').length).toBe(1)
+    await waitFor(() => expect(container.querySelectorAll('.fc-plate').length).toBe(1))
+    expect(screen.getByText('Готовая проверка один')).toBeTruthy()
+    expect(screen.queryByTestId('news-card')).toBeNull()
+  })
+
+  it('гонка [failed, checked]: сигнал IO от failed не запускает пробег checked при её смены на первую', async () => {
+    const { container } = renderCarousel({ plates: [failedPlate, checkedPlate] })
+    await waitFor(() => expect(container.querySelectorAll('.fc-plate').length).toBe(2))
+
+    // Первая — failed: её BorderGlow не анимируется, IO не должно вооружать checked
+    const failedIO = IOStub.instances.find(io => io.target === container.querySelector('.fc-plate'))
+    act(() => { failedIO?.trigger(1) })
+    expect(borderGlowCalls.mock.calls[borderGlowCalls.mock.calls.length - 1]?.[0]).toEqual(expect.objectContaining({ animated: false, sweepSignal: 0 }))
+
+    // Открываем и закрываем failed — checked становится первой, но её IO ещё НЕ срабатывало
+    fireEvent.click(screen.getByText('Провалившаяся проверка два'))
+    await waitFor(() => expect(screen.getByText('Проверка не удалась')).toBeTruthy())
+    fireEvent.click(screen.getByLabelText('Закрыть'))
+    await waitFor(() => expect(screen.queryByText('Проверка не удалась')).toBeNull())
+    await waitFor(() => expect(container.querySelectorAll('.fc-plate').length).toBe(1))
+
+    const checkedGlowProps = borderGlowCalls.mock.calls[borderGlowCalls.mock.calls.length - 1]?.[0]
+    expect(checkedGlowProps).toEqual(expect.objectContaining({ animated: true, sweepSignal: 0 }))
+
+    // Только после входа самой checked-плашки во вьюпорт ≥0.6 появляется сигнал пробега
+    const checkedIO = IOStub.instances.filter(io => !io.disconnected).find(io => io.target === container.querySelector('.fc-plate'))
+    act(() => { checkedIO?.trigger(0.6) })
+    await waitFor(() => expect(borderGlowCalls.mock.calls[borderGlowCalls.mock.calls.length - 1]?.[0].sweepSignal).toBeGreaterThan(0))
   })
 })
 

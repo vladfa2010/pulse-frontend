@@ -1071,6 +1071,13 @@ FLIP (First / Last / Invert / Play) анимирует сдвиг существ
 |---------|--------|--------|-------------|---------------|
 | **Landscape** | `425px` | `225px` | ~16:9 (1.89:1) | Карусель 1 (UnreadNewsCarousel) — горизонтальный скролл |
 | **Portrait** | `275px` | auto | Вертикальная | Карусели 2, 3 (AllNewsCarousel, GlobalNewsCarousel) — горизонтальный скролл |
+| **FactCheck Plate (`.fc-plate`, ТЗ-271)** | `425px` (`85vw` моб., `560px` ТВ) | `225px` | Как Landscape | Плашки готового фактчека первыми в Каруселе 1 |
+
+#### Плашка фактчека (`.fc-plate`, ТЗ-271)
+
+- **Поверхность:** без `.glass` и без hover-`scale` (в отличие от `NewsCard`). Все плашки обёрнуты в `BorderGlow` (`borderRadius=12`, `backgroundColor="#0E0E0E"`, `glowRadius=16`, `glowIntensity=1.2`), внутренняя `.fc-body` — `rounded-[11px]`, фон `#161616` (checked) или `rgba(239,68,68,0.08)` (failed), рамка `transparent` (единственная видимая рамка — у `BorderGlow`).
+- **Акцент:** автопробег (`sweepDelay=1000`, `sweepAngleEnd=740`, `sweepScale=3.08`, ~13.4 с) — только у первой checked-плашки один раз на `${news_id}:${ordered_at}`; остальные — статичная рамка + hover-свечение. `prefers-reduced-motion` отключает автопробег.
+- **Типографика и контраст (WCAG AA):** бейдж 11px (`#FBBF24` / `#34D399` / `#F97316` по вердикту; `#EF4444` → текст `#F87171`; fallback → `#9CA3AF` на `rgba(255,255,255,.08)`), заголовок 15px/600 до 3 строк, вердикт 12px, CTA 11px `#9CA3AF`. На Android TV (`html { font-size: 22px }`) бейдж/вердикт/CTA явно возвращены в `15px inline-flex` (глобальное скрытие `.text-xs` в `.scroll-container`), заголовок 17px в 2 строки, паддинг 14px, трек `:has(.fc-plate)` с `padding-block: 20px` против обрезки гало.
 
 ### 8.2 Tailwind Config
 

@@ -174,4 +174,26 @@ describe('BorderGlow (ТЗ-271)', () => {
     second.unmount()
     expect(() => advance(20000)).not.toThrow()
   })
+
+  it('ре-рендер родителя с новым инлайн onSweepStart и тем же sweepSignal НЕ перезапускает пробег', () => {
+    const calls: string[] = []
+    const utils = render(
+      <BorderGlow animated sweepSignal={1} onSweepStart={() => calls.push('start')} onSweepEnd={() => calls.push('end')}>
+        <div>контент</div>
+      </BorderGlow>,
+    )
+    advance(4500)
+    expect(calls).toEqual(['start', 'end'])
+
+    // Новые инлайн-ссылки колбэков на каждом рендере (как setMarkedIds в карусели)
+    for (let i = 0; i < 3; i++) {
+      utils.rerender(
+        <BorderGlow animated sweepSignal={1} onSweepStart={() => calls.push('start')} onSweepEnd={() => calls.push('end')}>
+          <div>контент {i}</div>
+        </BorderGlow>,
+      )
+      advance(1000)
+    }
+    expect(calls).toEqual(['start', 'end'])
+  })
 })

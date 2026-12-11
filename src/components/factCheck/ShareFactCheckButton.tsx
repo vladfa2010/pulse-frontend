@@ -13,10 +13,11 @@
  * компонент только кнопка + модалка.
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Share2, X, Copy, Check, Loader2 } from 'lucide-react'
 import { api } from '@/lib/api'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface Props {
   newsId: string
@@ -29,6 +30,16 @@ export default function ShareFactCheckButton({ newsId, variant = 'full' }: Props
   const [shareLoading, setShareLoading] = useState(false)
   const [shareCopied, setShareCopied] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
+  const sharePanelRef = useRef<HTMLDivElement>(null)
+
+  const close = () => {
+    setModalOpen(false)
+    setShareError(null)
+  }
+
+  // Регистрация в modalStack поверх FactCheckDetailModal: D-pad/Tab остаются
+  // в шеринговой модалке, Back/Escape закрывают её, фокус возвращается на триггер.
+  useModalFocusTrap({ open: modalOpen, containerRef: sharePanelRef, onClose: close })
 
   const handleShare = async () => {
     setShareLoading(true)
@@ -63,11 +74,6 @@ export default function ShareFactCheckButton({ newsId, variant = 'full' }: Props
     }
   }
 
-  const close = () => {
-    setModalOpen(false)
-    setShareError(null)
-  }
-
   return (
     <>
       {variant === 'full' ? (
@@ -75,7 +81,7 @@ export default function ShareFactCheckButton({ newsId, variant = 'full' }: Props
           <button
             onClick={handleShare}
             disabled={shareLoading}
-            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-medium transition-all hover:opacity-90 disabled:opacity-60"
+            className="focusable flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-medium transition-all hover:opacity-90 disabled:opacity-60"
             style={{ backgroundColor: '#1a1a1a', color: '#D1D5DB', border: '1px solid #222' }}
           >
             {shareLoading ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />}
@@ -93,7 +99,7 @@ export default function ShareFactCheckButton({ newsId, variant = 'full' }: Props
           disabled={shareLoading}
           title="Поделиться фактчеком"
           aria-label="Поделиться фактчеком"
-          className="flex p-1 transition-colors shrink-0 disabled:opacity-50"
+          className="focusable flex p-1 transition-colors shrink-0 disabled:opacity-50"
           style={{ color: '#6B7280' }}
           onMouseEnter={(e) => { if (!shareLoading) e.currentTarget.style.color = '#FFFFFF' }}
           onMouseLeave={(e) => { e.currentTarget.style.color = '#6B7280' }}
@@ -109,6 +115,7 @@ export default function ShareFactCheckButton({ newsId, variant = 'full' }: Props
           onClick={close}
         >
           <div
+            ref={sharePanelRef}
             className="w-full max-w-md rounded-2xl p-5 space-y-4"
             style={{ backgroundColor: '#111111', border: '1px solid #222' }}
             onClick={(e) => e.stopPropagation()}
@@ -117,7 +124,7 @@ export default function ShareFactCheckButton({ newsId, variant = 'full' }: Props
               <p className="text-sm font-semibold text-gray-100">
                 {shareUrl ? 'Ссылка на результат' : 'Не удалось создать ссылку'}
               </p>
-              <button onClick={close} style={{ color: '#6B7280' }}>
+              <button onClick={close} className="focusable" style={{ color: '#6B7280' }} aria-label="Закрыть">
                 <X size={16} />
               </button>
             </div>
@@ -135,7 +142,7 @@ export default function ShareFactCheckButton({ newsId, variant = 'full' }: Props
                   />
                   <button
                     onClick={handleCopy}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium"
+                    className="focusable flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium"
                     style={
                       shareCopied
                         ? { backgroundColor: '#34D39920', color: '#34D399', border: '1px solid #34D39940' }

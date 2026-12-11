@@ -160,12 +160,14 @@ export default function NewsDetailModal({ slugOrId, onClose, onPrev, onNext }: P
   const scrollToFactCheck = !!(location.state as { scrollToFactCheck?: boolean } | null)?.scrollToFactCheck
   const scrolledForArticleId = useRef<string | null>(null)
   const scrollSeqRef = useRef(0)
+  const scrollUserInterruptedRef = useRef(false)
   const [scrollRequest, setScrollRequest] = useState<{ articleId: string; seq: number } | null>(null)
 
   useEffect(() => {
     if (!scrollToFactCheck || !article || loading) return
     if (scrolledForArticleId.current === article.id) return
     scrolledForArticleId.current = article.id
+    scrollUserInterruptedRef.current = false
     setScrollRequest({ articleId: article.id, seq: ++scrollSeqRef.current })
 
     const prevState = (location.state as Record<string, unknown> | null) || {}
@@ -178,18 +180,30 @@ export default function NewsDetailModal({ slugOrId, onClose, onPrev, onNext }: P
   useEffect(() => {
     if (!scrollRequest || scrollRequest.articleId !== article?.id) return
     let cancelled = false
-    const scrollNow = () => {
-      if (cancelled) return
-      document.getElementById('factcheck-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const reduceMotion = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const onUserScroll = () => { scrollUserInterruptedRef.current = true }
+    window.addEventListener('wheel', onUserScroll, { capture: true, passive: true })
+    window.addEventListener('touchstart', onUserScroll, { capture: true, passive: true })
+
+    const scrollNow = (behavior: ScrollBehavior) => {
+      if (cancelled || scrollUserInterruptedRef.current) return
+      document.getElementById('factcheck-section')?.scrollIntoView({ behavior, block: 'start' })
     }
+    // Пока материалы не загрузились — плавный скролл + один фолбэк через 900 мс
+    // (если материалов нет вовсе). После загрузки материалов — одна мгновенная
+    // коррекция позиции БЕЗ нового таймера, чтобы не дёргать экран повторно.
+    const behavior: ScrollBehavior = materialsLoaded || reduceMotion ? 'auto' : 'smooth'
     let raf2 = 0
-    const raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(scrollNow) })
-    const retryTimer = window.setTimeout(scrollNow, 900)
+    const raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(() => scrollNow(behavior)) })
+    const retryTimer = materialsLoaded ? 0 : window.setTimeout(() => scrollNow('auto'), 900)
     return () => {
       cancelled = true
+      window.removeEventListener('wheel', onUserScroll, { capture: true })
+      window.removeEventListener('touchstart', onUserScroll, { capture: true })
       cancelAnimationFrame(raf1)
       cancelAnimationFrame(raf2)
-      clearTimeout(retryTimer)
+      if (retryTimer) clearTimeout(retryTimer)
     }
   }, [scrollRequest, article?.id, materialsLoaded])
 

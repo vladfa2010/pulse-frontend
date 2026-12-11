@@ -67,17 +67,17 @@ Deeplink: `/factcheck?r=<id>` открывает проверку в модал�
 | `GET /api/fact-check/my?limit&offset` | мои проверки (auth): ad-hoc + новости из истории заказов |
 | `GET /api/fact-check/:id` | полная запись (owner всё; fallback polling; детали модалки) |
 | `GET /api/fact-check/:id/stream?token=` | SSE-прогресс: `{stage,payload,timestamp}`, `complete`, `error` |
+| `POST /api/news/:id/fact-check/seen` | ТЗ-271: просмотр результата/диагноза новости заказавшим пользователем (`{ ok, already?, news_id }`, 404 если своего job нет) |
 | `PUT /api/user/ai-consent {granted}` | выдача/отзыв согласия |
 | `GET /auth/me` | флаг `ai_file_consent` |
 
 `PATCH /api/fact-check/:id/visibility` — заглушка 403 в v1, в UI не используется.
 
-| `POST /api/news/:id/fact-check/seen` | ТЗ-271: просмотр результата/диагноза новости заказавшим пользователем (`{ ok, already?, news_id }`, 404 если своего job нет) |
-
 **ТЗ-271 (`FactCheckDetailModal`, `FactCheckSection`):**
-- При `status === 'failed'` с сервера `result` обнуляется (`data.status === 'failed' ? null : (data.result ?? prev.result)`), чтобы вместо старого вердикта перепроверки показать диагноз провала.
-- Просмотр результата или диагноза провала новости (`kind === 'news'`) с любого входа (модалка на /factcheck, failed-плашка на главной, `FactCheckSection` на странице новости) шлёт `POST /seen` один раз на `news_id` (`seenForRef`) и инвалидирует `['unreadNews']`. Для `kind === 'request'` и share-страницы `seen` не вызывается.
-- Подключён `useModalFocusTrap` (`panelRef` на обеих ветвях, включая notFound), кнопки и `<summary>` «Технические детали» фокусируемы (`.focusable`), добавлена ghost-кнопка «Открыть новость» (`/news/:slug ?? id`).
+- При `status === 'failed'` с сервера `result` обнуляется (`data.status === 'failed' ? null : (data.result ?? prev.result)`), чтобы вместо старого вердикта перепроверки показать диагноз провала. Бэкенд (`GET /:id` и `GET /my`) отдаёт `failed` поверх кэша `checked` только если `job.updated_at >= result.checked_at` (`isLatestJobFailed`).
+- Просмотр результата или диагноза провала новости (`kind === 'news'`) с любого входа (модалка на /factcheck, failed-плашка на главной, `FactCheckSection` на странице новости) шлёт `POST /seen` и инвалидирует `['unreadNews']`. В модалке и `FactCheckSection` вызов однократный на `news_id` (`seenForRef`, строго в `useEffect`); при клике по плашке на главной дополнительно уходит `keepalive`-fetch (бэкенд идемпотентно отвечает `already: true`). Для `kind === 'request'` и share-страницы `seen` не вызывается.
+- **Android TV / клавиатура:** `useModalFocusTrap` включается только при смонтированной панели (`open: !!item && !!detail`, чтобы в `modalStack` не попадал `null` и SpatNav не выпускал D-pad под оверлей); `panelRef` на обеих ветвях (включая notFound). Escape слушается на `window` — так работает кнопка Back пульта (`useBackButton` диспатчит синтетический Escape на `window`). Вложенные модалки `ShareFactCheckButton` и `DeleteFactCheckConfirmModal` тоже имеют свой `useModalFocusTrap` и регистрируются в `modalStack` поверх детальной модалки.
+- Кнопки (закрыть, шеринг, удалить, «Открыть новость» → `/news/:slug ?? id` с `state.background`), ссылка источника и `<summary tabIndex={0}>` («Проверяемый текст», «Технические детали») фокусируемы (`.focusable`). Мелкие подписи приведены к WCAG AA (`#9CA3AF` вместо `#6B7280`).
 
 ## 4. Гейтинг и consent
 
