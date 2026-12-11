@@ -1,6 +1,6 @@
 export default function PulseLine({ showLabel = true }: { showLabel?: boolean }) {
   return (
-    <div className="relative w-full max-w-[720px] mx-auto">
+    <div className="pulse-line relative w-full max-w-[720px] mx-auto">
       {/* Line — 720px like search bar */}
       <div
         className="relative h-[1px] w-full overflow-hidden"

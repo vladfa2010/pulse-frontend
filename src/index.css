@@ -1373,10 +1373,8 @@
   position: relative;
   z-index: 5;
 }
-/* На ТВ фокус additionally чуть увеличиваем — читаемо с дивана */
-body.is-tv .focusable:focus-visible {
-  transform: scale(1.04);
-}
+/* TZ-271_TV_PERF_PROFILE: scale(1.04) на фокусе убран — каждое движение D-pad
+   перерисовывало карточку; остаётся только cyan-кольцо (border + box-shadow). */
 /* Ревью ТЗ-272: на ТВ мыши нет — показываем фокус по :focus (программный .focus()
    не всегда включает :focus-visible), а !important перебивает inline border/box-shadow
    карточек NewsCard (setHoverLook), которые иначе гасили cyan-кольцо. */
@@ -1387,7 +1385,7 @@ body.is-tv .focusable:focus {
   position: relative;
   z-index: 5;
 }
-/* Вертикальный запас треку карусели, чтобы кольцо 3px + scale(1.04) не обрезалось */
+/* Вертикальный запас треку карусели, чтобы кольцо 3px не обрезалось */
 body.is-tv .scroll-container {
   padding-top: 10px;
   padding-bottom: 10px;
@@ -1413,13 +1411,14 @@ body.is-tv .l-opt:focus {
 
 /* ─── 10-foot UI: базовый кегль ───
    html:has(body.is-tv) масштабирует все rem-юниты Tailwind (кегль, отступы,
-   высоты типа h-14) — каркас «взрослеет» целиком. Пиксельные арбитрарные
-   значения (w-[275px], text-[13px]) докручиваем конкретными селекторами ниже. */
+   высоты типа h-14). TZ-271_TV_PERF_PROFILE: 18px вместо 22px — меньше площадь
+   растеризации на 4K/85" ТВ; nav и pt-16 оба в rem и остаются синхронными.
+   Пиксельные значения (карточки 400/560px, h1 44px, поиск 76px) не зависят от rem. */
 html:has(body.is-tv) {
-  font-size: 22px;
+  font-size: 18px;
 }
 body.is-tv {
-  font-size: 22px;
+  font-size: 18px;
 }
 
 /* Карточные заголовки — минимум 23px (в макете text-[13px]) */
@@ -1501,6 +1500,40 @@ body.is-tv .scroll-container:has(.fc-plate) {
    DownloadPage) на ТВ скрыт: галерея телефона на 10-foot экране не нужна */
 body.is-tv .phone-slideshow {
   display: none;
+}
+
+/* ─── TZ-271_TV_PERF_PROFILE: упрощение рендеринга на Android TV ───
+   backdrop-filter на WebView ТВ — главный источник джанка при скролле ленты
+   и перекомпозиции фиксированного навбара. Гасим blur на инлайн-стилях
+   (React backdropFilter → style="backdrop-filter: ...") и стеклянных слоях.
+   !important перекрывает и inline-стили, и @keyframes newsFrostLift.
+   Скоуп строго body.is-tv — веб и телефон визуально не меняются. */
+body.is-tv [style*="backdrop-filter"],
+body.is-tv .liquid-glass,
+body.is-tv .cascade-stack-layer,
+body.is-tv .news-frost-layer,
+body.is-tv .lesson-strip,
+body.is-tv .listen-bar,
+body.is-tv .path-card,
+body.is-tv .path-hero,
+body.is-tv .p-course,
+body.is-tv .hl-sheet-dim,
+body.is-tv .hl-upsell-dim,
+body.is-tv nav {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.is-tv nav {
+  background: rgba(6, 6, 6, 0.85) !important;
+}
+/* Под полупрозрачным градиентом карточек — плотная подложка вместо просвечивания */
+body.is-tv .focusable[style*="backdrop-filter"] {
+  background-color: #111111;
+}
+/* Бесконечные фоновые SVG-анимации карточек (.ambient) и бегущая точка (.pulse-line) */
+body.is-tv .ambient,
+body.is-tv .pulse-line {
+  display: none !important;
 }
 
 /* ─── ТЗ-124: CTA-кнопки урока LMS (.l-ctas/.cta-btn) — перенос 1:1 из мокапа.
