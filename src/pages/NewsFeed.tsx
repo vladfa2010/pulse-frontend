@@ -118,6 +118,8 @@ export default function NewsFeed() {
   const [activeTagId, setActiveTagId] = useState<string | null>(null)
   // ТЗ-260 Задача 5: режим «только непрочитанные» (?unread=1, только с тегом)
   const [unreadOnly, setUnreadOnly] = useState(false)
+  // ТЗ-256: фильтр «Радар» (?source=proactive)
+  const [radarOnly, setRadarOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const location = useLocation()
   const navigate = useNavigate()
@@ -169,7 +171,7 @@ export default function NewsFeed() {
   // ─── Синхронизация URL → state (back/forward, открытие по ссылке) ─────
   useEffect(() => {
     if (!tagsLoaded) return
-    const { tag: nextTag, q: nextQ, unread: urlUnread } = parseFeedParams(searchParams)
+    const { tag: nextTag, q: nextQ, unread: urlUnread, source: urlSource } = parseFeedParams(searchParams)
     const matched = nextTag
       ? tags.find((t: TagItem) => t.tag_name === nextTag || t.tag_id === nextTag) || null
       : null
@@ -177,28 +179,30 @@ export default function NewsFeed() {
     setFilter(nextQ ?? '')
     // Без тега unread игнорируется (главная лента не меняется — ТЗ-260)
     setUnreadOnly(!!matched && urlUnread)
+    setRadarOnly(urlSource === 'proactive')
   }, [searchParams, tagsLoaded, tags])
 
   // ─── Fallback: чужой тег → подставляем как поисковый запрос q ─────────
   useEffect(() => {
     if (!tagsLoaded) return
-    const { tag: nextTag } = parseFeedParams(searchParams)
+    const { tag: nextTag, source: urlSource } = parseFeedParams(searchParams)
     if (!nextTag) return
     const matched = tags.find((t: TagItem) => t.tag_name === nextTag || t.tag_id === nextTag)
     if (!matched) {
-      setSearchParams(buildFeedParams(null, nextTag), { replace: true })
+      setSearchParams(buildFeedParams(null, nextTag, false, urlSource), { replace: true })
     }
   }, [searchParams, tagsLoaded, tags, setSearchParams])
 
   // ─── Запись q в URL внутри debounce (replace, не засоряет историю) ────
-  // unread сохраняем: иначе ребилд params срезал бы ?unread=1 (ТЗ-260).
+  // unread (ТЗ-260) и source (ТЗ-256) сохраняем: иначе ребилд params срезал бы их.
   useEffect(() => {
     if (!isLoggedIn || !tagsLoaded) return
     const timer = setTimeout(() => {
       const currentTag = searchParams.get('tag')?.trim() || null
       const desiredQ = filter.trim() || null
       const keepUnread = searchParams.get('unread') === '1' && !!currentTag
-      const desiredParams = buildFeedParams(currentTag, desiredQ, keepUnread)
+      const keepSource = searchParams.get('source') === 'proactive' ? 'proactive' : null
+      const desiredParams = buildFeedParams(currentTag, desiredQ, keepUnread, keepSource)
       if (desiredParams.toString() !== searchParams.toString()) {
         setSearchParams(desiredParams, { replace: true })
       }
@@ -216,27 +220,29 @@ export default function NewsFeed() {
       if (filter.trim()) {
         loadArticlesSearch(filter, activeTagId)
       } else {
-        loadArticles(activeTagId, unreadOnly)
+        loadArticles(activeTagId, unreadOnly, radarOnly)
       }
     }, 600)
 
     return () => clearTimeout(timer)
-  }, [filter, activeTagId, unreadOnly, isLoggedIn, tagsLoaded])
+  }, [filter, activeTagId, unreadOnly, radarOnly, isLoggedIn, tagsLoaded])
 
   // ТЗ-260 Задача 5: unreadOnly → авторизованная непрочитанная вариация
   // /tags/:tagId (та же семантика «непрочитанное», что и на главной).
-  const loadArticles = (tagId: string | null, unread = false) => {
+  // ТЗ-256: radarOnly → ?source=proactive во всех трёх ветках загрузки.
+  const loadArticles = (tagId: string | null, unread = false, radar = false) => {
     setLoading(true)
     setSemantic(null)
     setSearchTotal(null)
     setSearchCourses(null)
     setSearchLessons(null)
     setExactLimit(20)
+    const sourceParam = radar ? 'source=proactive' : ''
     const endpoint = tagId
       ? unread
-        ? `/news/tags/${encodeURIComponent(tagId)}/unread`
-        : `/news/tags/${encodeURIComponent(tagId)}`
-      : '/news?all=true'
+        ? `/news/tags/${encodeURIComponent(tagId)}/unread${sourceParam ? `?${sourceParam}` : ''}`
+        : `/news/tags/${encodeURIComponent(tagId)}${sourceParam ? `?${sourceParam}` : ''}`
+      : `/news?all=true${sourceParam ? `&${sourceParam}` : ''}`
     api.get(endpoint)
       .then(data => {
         setArticles(data.articles || [])
@@ -338,13 +344,24 @@ export default function NewsFeed() {
   const handleTagClick = (tag: TagItem) => {
     setActiveTagId(tag.tag_id)
     setFilter('')
-    setSearchParams(buildFeedParams(tag.tag_name, null), { replace: false })
+    setSearchParams(buildFeedParams(tag.tag_name, null, false, radarOnly ? 'proactive' : null), { replace: false })
   }
 
   const handleAllClick = () => {
     setActiveTagId(null)
-    setSearchParams(buildFeedParams(null, filter), { replace: false })
+    setSearchParams(buildFeedParams(null, filter, false, radarOnly ? 'proactive' : null), { replace: false })
   }
+
+  const handleRadarToggle = () => {
+    const next = !radarOnly
+    setRadarOnly(next)
+    setSearchParams(
+      buildFeedParams(activeTagName, filter, !!activeTagId && unreadOnly, next ? 'proactive' : null),
+      { replace: false },
+    )
+  }
+
+  const isSearching = !!filter.trim()
 
   if (!isLoggedIn) {
     return (
@@ -401,36 +418,65 @@ export default function NewsFeed() {
           )}
         </div>
 
-        {/* Tag filters */}
-        {tags.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-6">
+        {/* Tag filters + ТЗ-256: чип «Радар» */}
+        <div className="flex flex-wrap gap-2 mb-2">
+          <button
+            onClick={handleAllClick}
+            className="px-4 py-2 rounded-full text-sm transition-colors"
+            style={{
+              backgroundColor: !activeTagId ? 'rgba(0, 212, 255, 0.15)' : '#161616',
+              border: `1px solid ${!activeTagId ? '#00D4FF' : '#222222'}`,
+              color: !activeTagId ? '#00D4FF' : '#9CA3AF',
+            }}
+          >
+            Все
+          </button>
+          <button
+            type="button"
+            onClick={handleRadarToggle}
+            aria-pressed={radarOnly}
+            title={radarOnly && isSearching ? 'Поиск ищет по всем источникам — фильтр «Радар» временно не применяется' : 'Только новости, найденные проактивным поиском'}
+            className="px-4 py-2 rounded-full text-sm transition-colors inline-flex items-center gap-1.5"
+            style={{
+              backgroundColor: radarOnly && !isSearching ? 'rgba(0, 212, 255, 0.15)' : '#161616',
+              border: radarOnly && isSearching ? '1px dashed #F59E0B' : `1px solid ${radarOnly ? '#00D4FF' : '#222222'}`,
+              color: radarOnly ? (isSearching ? '#F59E0B' : '#00D4FF') : '#9CA3AF',
+            }}
+          >
+            Радар
+            {radarOnly && isSearching && (
+              <span
+                role="button"
+                aria-label="Снять фильтр Радар"
+                onClick={(e) => { e.stopPropagation(); handleRadarToggle() }}
+                className="inline-flex hover:opacity-70"
+              >
+                <X size={12} />
+              </span>
+            )}
+          </button>
+          {tags.map(tag => (
             <button
-              onClick={handleAllClick}
+              key={tag.tag_id}
+              onClick={() => handleTagClick(tag)}
               className="px-4 py-2 rounded-full text-sm transition-colors"
               style={{
-                backgroundColor: !activeTagId ? 'rgba(0, 212, 255, 0.15)' : '#161616',
-                border: `1px solid ${!activeTagId ? '#00D4FF' : '#222222'}`,
-                color: !activeTagId ? '#00D4FF' : '#9CA3AF',
+                backgroundColor: activeTagId === tag.tag_id ? 'rgba(0, 212, 255, 0.15)' : '#161616',
+                border: `1px solid ${activeTagId === tag.tag_id ? '#00D4FF' : '#222222'}`,
+                color: activeTagId === tag.tag_id ? '#00D4FF' : '#9CA3AF',
               }}
             >
-              Все
+              {tag.tag_name}
             </button>
-            {tags.map(tag => (
-              <button
-                key={tag.tag_id}
-                onClick={() => handleTagClick(tag)}
-                className="px-4 py-2 rounded-full text-sm transition-colors"
-                style={{
-                  backgroundColor: activeTagId === tag.tag_id ? 'rgba(0, 212, 255, 0.15)' : '#161616',
-                  border: `1px solid ${activeTagId === tag.tag_id ? '#00D4FF' : '#222222'}`,
-                  color: activeTagId === tag.tag_id ? '#00D4FF' : '#9CA3AF',
-                }}
-              >
-                {tag.tag_name}
-              </button>
-            ))}
-          </div>
-        )}
+          ))}
+        </div>
+        <div className="mb-4 min-h-[16px]">
+          {radarOnly && isSearching && (
+            <p className="text-[11px]" style={{ color: '#F59E0B' }}>
+              Поиск ищет по всем источникам — фильтр «Радар» временно не применяется
+            </p>
+          )}
+        </div>
 
         {/* Tag enrichment card — показываем когда выбран тег */}
         {activeTagName && <TagEnrichment tagName={activeTagName} />}
@@ -452,7 +498,7 @@ export default function NewsFeed() {
                   key={label}
                   type="button"
                   onClick={() =>
-                    setSearchParams(buildFeedParams(activeTagName, null, mode), { replace: false })
+                    setSearchParams(buildFeedParams(activeTagName, null, mode, radarOnly ? 'proactive' : null), { replace: false })
                   }
                   className="px-3 py-1 rounded-full text-[11px] font-semibold transition-colors"
                   style={{
@@ -590,7 +636,7 @@ export default function NewsFeed() {
         ) : (
           <div className="text-center py-12 text-text-muted">
             <Newspaper size={32} className="mx-auto mb-3 opacity-40" />
-            <p>{filter.trim() ? 'Ничего не найдено' : 'Новостей пока нет'}</p>
+            <p>{filter.trim() ? 'Ничего не найдено' : radarOnly ? 'Радар пока ничего не нашёл' : 'Новостей пока нет'}</p>
           </div>
         )}
 

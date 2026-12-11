@@ -47,36 +47,54 @@ describe('feedParams', () => {
     it('omits unread by default (back-compat)', () => {
       expect(buildFeedParams('Сбербанк', null).get('unread')).toBeNull()
     })
+
+    // ТЗ-256: фильтр «Радар» — четвёртый параметр после unread
+    it('builds source=proactive after unread (ТЗ-256)', () => {
+      const params = buildFeedParams('Селигдар', null, true, 'proactive')
+      expect(params.toString()).toBe(
+        'tag=%D0%A1%D0%B5%D0%BB%D0%B8%D0%B3%D0%B4%D0%B0%D1%80&unread=1&source=proactive'
+      )
+    })
+
+    it('omits source when null/whitespace', () => {
+      expect(buildFeedParams(null, null, false, null).get('source')).toBeNull()
+      expect(buildFeedParams(null, null, false, '  ').get('source')).toBeNull()
+    })
   })
 
   describe('parseFeedParams', () => {
     it('parses empty params', () => {
-      expect(parseFeedParams(new URLSearchParams())).toEqual({ tag: null, q: null, unread: false })
+      expect(parseFeedParams(new URLSearchParams())).toEqual({ tag: null, q: null, unread: false, source: null })
     })
 
     it('parses tag and q', () => {
       const sp = new URLSearchParams('tag=Сбербанк&q=дивиденды')
-      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: 'дивиденды', unread: false })
+      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: 'дивиденды', unread: false, source: null })
     })
 
     it('normalizes empty strings to null', () => {
       const sp = new URLSearchParams('tag=&q=')
-      expect(parseFeedParams(sp)).toEqual({ tag: null, q: null, unread: false })
+      expect(parseFeedParams(sp)).toEqual({ tag: null, q: null, unread: false, source: null })
     })
 
     it('trims whitespace', () => {
       const sp = new URLSearchParams('tag=  Сбербанк  &q=  дивиденды  ')
-      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: 'дивиденды', unread: false })
+      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: 'дивиденды', unread: false, source: null })
     })
 
     it('parses unread=1 (ТЗ-260)', () => {
       const sp = new URLSearchParams('tag=Сбербанк&unread=1')
-      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: null, unread: true })
+      expect(parseFeedParams(sp)).toEqual({ tag: 'Сбербанк', q: null, unread: true, source: null })
     })
 
     it('unread absent → false', () => {
       const sp = new URLSearchParams('tag=Сбербанк')
       expect(parseFeedParams(sp).unread).toBe(false)
+    })
+
+    it('parses source=proactive with tag and unread (ТЗ-256)', () => {
+      const sp = new URLSearchParams('tag=Селигдар&unread=1&source=proactive')
+      expect(parseFeedParams(sp)).toEqual({ tag: 'Селигдар', q: null, unread: true, source: 'proactive' })
     })
   })
 })

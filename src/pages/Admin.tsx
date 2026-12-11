@@ -1,13 +1,14 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useAuth } from '@/hooks/useAuth'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { adminApi } from '@/lib/api'
 import { createPortal } from 'react-dom'
-import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck, Zap } from 'lucide-react'
+import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck, Zap, Radar } from 'lucide-react'
 import UsersTab from './admin/UsersTab'
 import ActivityFeed from './admin/ActivityFeed'
 import UserDetailModal from './admin/UserDetailModal'
 import TagsTab from './admin/TagsTab'
+import RadarTab from './admin/RadarTab'
 import TagDetailModal from './admin/TagDetailModal'
 import SourcesSettingsTab from './admin/SourcesTab'
 import TgAlertsTab from './admin/TgAlertsTab'
@@ -643,11 +644,25 @@ export default function Admin() {
   const [showCleanupSuccess, setShowCleanupSuccess] = useState(false)
   const [cleanupCount, setCleanupCount] = useState(0)
 
-  const [activeTab, setActiveTab] = useState<'llm' | 'sources' | 'source_settings' | 'users' | 'tags' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking' | 'providers'>('llm')
+  const [searchParams, setSearchParams] = useSearchParams()
+  type TabId = 'llm' | 'sources' | 'source_settings' | 'users' | 'tags' | 'radar' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking' | 'providers'
+  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'users', 'push', 'tags', 'radar', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking', 'providers'] as const
+  const tabParam = searchParams.get('tab')
+  const [activeTab, setActiveTabState] = useState<TabId>(() =>
+    (TAB_ORDER as readonly string[]).includes(tabParam || '') ? (tabParam as TabId) : 'llm',
+  )
+  const setActiveTab = (tab: TabId) => {
+    setActiveTabState(tab)
+    setSearchParams(tab === 'llm' ? {} : { tab }, { replace: true })
+  }
+  useEffect(() => {
+    const p = searchParams.get('tab')
+    const next: TabId = (TAB_ORDER as readonly string[]).includes(p || '') ? (p as TabId) : 'llm'
+    setActiveTabState((prev) => (prev === next ? prev : next))
+  }, [searchParams])
   // ТЗ-121: активный таб прокручиваем в видимую область полосы (только внутри
   // полосы, без горизонтального скролла страницы). Порядок = порядок кнопок в JSX.
   const tabsStripRef = useRef<HTMLDivElement>(null)
-  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'users', 'push', 'tags', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking', 'providers'] as const
   useEffect(() => {
     const strip = tabsStripRef.current
     const btn = strip?.querySelectorAll('button')[TAB_ORDER.indexOf(activeTab)]
@@ -1044,6 +1059,18 @@ export default function Admin() {
           >
             <TagLucide size={13} className="inline mr-1" />
             Tags
+          </button>
+          <button
+            onClick={() => setActiveTab('radar')}
+            className="shrink-0 whitespace-nowrap md:flex-1 px-4 py-2 rounded-md text-sm font-medium transition-all"
+            style={{
+              backgroundColor: activeTab === 'radar' ? '#111111' : 'transparent',
+              color: activeTab === 'radar' ? '#FFFFFF' : '#6B7280',
+              border: activeTab === 'radar' ? '1px solid #222222' : '1px solid transparent',
+            }}
+          >
+            <Radar size={13} className="inline mr-1" />
+            Радар
           </button>
           <button
             onClick={() => setActiveTab('tariffs')}
@@ -1815,6 +1842,9 @@ export default function Admin() {
 
         {/* ─── Tags Tab ─────────────────────────────────────────────── */}
         {activeTab === 'tags' && <TagsTab onSelectTag={setSelectedTagId} />}
+
+        {/* ─── Radar Tab (ТЗ-256: Proactive engine) ─────────────────── */}
+        {activeTab === 'radar' && <RadarTab onSelectTag={setSelectedTagId} />}
 
         {/* ─── Tariffs Tab ──────────────────────────────────────────── */}
         {activeTab === 'tariffs' && <TariffsTab />}

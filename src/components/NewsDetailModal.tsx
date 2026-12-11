@@ -12,6 +12,7 @@ import type { FactCheckResult } from '@/types/factCheck'
 import CourseCard, { type CourseCardData } from './CourseCard' // ТЗ-229: «Материалы по теме»
 import SearchLessonCard, { type SearchLesson } from './SearchLessonCard' // ТЗ-229
 import { logAnalyticsEvent } from '@/lib/analytics' // ТЗ-229
+import { displayNewsSource } from '@/lib/newsSource'
 import { useNavigate, useLocation } from 'react-router'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Share } from '@capacitor/share'
@@ -437,7 +438,7 @@ export default function NewsDetailModal({ slugOrId, onClose, onPrev, onNext }: P
                     {article.sentiment_source?.startsWith('llm') ? 'Brain LLM' : 'Keyword'}
                   </span>
                   <span className="flex items-center gap-1 text-[10px]" style={{ color: '#6B7280' }}>
-                    <Globe size={10} /> {article.source} · <Clock size={10} /> {timeAgo(article.published_at)}
+                    <Globe size={10} /> {displayNewsSource(article)} · <Clock size={10} /> {timeAgo(article.published_at)}
                   </span>
                 </div>
 

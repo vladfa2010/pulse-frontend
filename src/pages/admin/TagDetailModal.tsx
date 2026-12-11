@@ -12,7 +12,7 @@ import TagMarketTimeline from '@/components/admin/TagMarketTimeline'
 import InstrumentSearchInput from '@/components/admin/InstrumentSearchInput'
 import FinamStatusBadge from '@/components/admin/FinamStatusBadge'
 
-function formatDate(iso: string): string {
+function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—'
   const d = new Date(iso)
   return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -69,6 +69,16 @@ interface TagDetail {
   geo_countries: string[]   // NEW: countries of presence
   geo_regions: string[]     // NEW: regions of presence
   geo_cities: string[]      // NEW: cities of presence
+  proactive_enabled: boolean
+  proactive_prompt: string | null
+  proactive_rss: string | null
+  proactive_last_run_at: string | null
+  proactive_last_found_at: string | null
+  proactive_summary?: {
+    interval_min: number
+    findings_7d: number
+    accept_rate_7d: number | null
+  }
 }
 
 interface MarketBlock {
@@ -139,6 +149,8 @@ export default function TagDetailModal({ tagId, onClose }: Props) {
   const [scanLoading, setScanLoading] = useState(false)
   const [scanPreview, setScanPreview] = useState<{ matched: number; lastScan: string | null } | null>(null)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
+  const [radarToggling, setRadarToggling] = useState(false)
+  const [autofillLoading, setAutofillLoading] = useState(false)
 
   // Market widget statuses
   interface ProviderStatus { checkedAt: string; finam: { ok: boolean; ms: number; error?: string } }
@@ -415,6 +427,34 @@ export default function TagDetailModal({ tagId, onClose }: Props) {
       // Rollback
       setData(prev => prev ? { ...prev, tag: { ...prev.tag, is_verified: !next } } : null)
       alert(err.message || 'Failed to update Verified')
+    }
+  }
+
+  const handleRadarToggle = async () => {
+    if (!data || radarToggling) return
+    const next = !data.tag.proactive_enabled
+    setRadarToggling(true)
+    setData(prev => prev ? { ...prev, tag: { ...prev.tag, proactive_enabled: next } } : null)
+    try {
+      await adminApi.put(`/api/admin/tags/${tagId}`, { proactive_enabled: next })
+    } catch (err: any) {
+      setData(prev => prev ? { ...prev, tag: { ...prev.tag, proactive_enabled: !next } } : null)
+      alert(err.message || 'Failed to update Proactive radar')
+    } finally {
+      setRadarToggling(false)
+    }
+  }
+
+  const handleAutofillPrompt = async () => {
+    setAutofillLoading(true)
+    setSaveError(null)
+    try {
+      const res = await adminApi.get(`/api/admin/tags/${tagId}/proactive-autofill`)
+      updateEditValue('proactive_prompt', res.prompt || '')
+    } catch (err: any) {
+      setSaveError(err.message || 'Failed to autofill prompt')
+    } finally {
+      setAutofillLoading(false)
     }
   }
 
@@ -740,6 +780,136 @@ export default function TagDetailModal({ tagId, onClose }: Props) {
               )}
             </div>
           </EditableCard>
+
+          {/* Proactive-радар (ТЗ-256) */}
+          <div className="rounded-lg border p-4 space-y-4" style={{ backgroundColor: '#0A0A0A', borderColor: '#222222' }}>
+            <div className="flex items-center gap-3">
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#9CA3AF' }}>Proactive-радар</span>
+                  <span
+                    className="text-[10px] px-2 py-0.5 rounded-full border"
+                    style={{
+                      borderColor: t.proactive_enabled ? '#34D399' : '#4B5563',
+                      color: t.proactive_enabled ? '#34D399' : '#6B7280',
+                    }}
+                  >
+                    {t.proactive_enabled ? 'включён' : 'выключен'}
+                  </span>
+                </div>
+                <p className="text-xs mt-1" style={{ color: '#6B7280' }}>
+                  Сервис сам ищет новости по тегу (поисковые провайдеры + сайты карточки), отбирает через ИИ-фильтр и кладёт в общий пул.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={radarToggling}
+                onClick={handleRadarToggle}
+                className="relative inline-block w-10 h-[22px] rounded-full transition-colors disabled:opacity-50 shrink-0"
+                style={{ backgroundColor: t.proactive_enabled ? 'rgba(0,212,255,.15)' : '#161616', border: `1px solid ${t.proactive_enabled ? '#00D4FF' : '#333333'}` }}
+                aria-pressed={t.proactive_enabled}
+                title={t.proactive_enabled ? 'Выключить радар для тега' : 'Включить радар для тега'}
+              >
+                <span
+                  className="absolute top-[2px] w-4 h-4 rounded-full transition-all"
+                  style={{ left: t.proactive_enabled ? 20 : 2, backgroundColor: t.proactive_enabled ? '#00D4FF' : '#6B7280' }}
+                />
+              </button>
+            </div>
+
+            <EditableCard
+              title="Промпт радара"
+              hint="Участвует в поисковом запросе ({prompt}) и в контексте ИИ-гейта. Если пусто — гейт использует описание тега, а в поисковом шаблоне {prompt} раскрывается пусто."
+              isEditing={editingField === 'proactive_prompt'}
+              onEdit={() => handleEdit('proactive_prompt')}
+              onSave={() => handleSave('proactive_prompt')}
+              onCancel={handleCancel}
+              isSaving={saveStatus === 'saving' && editingField === 'proactive_prompt'}
+              saveSuccess={saveStatus === 'success' && lastSavedField === 'proactive_prompt'}
+              saveError={editingField === 'proactive_prompt' ? saveError : null}
+              editChildren={
+                <div className="space-y-2">
+                  <textarea
+                    value={editValues.proactive_prompt ?? ''}
+                    onChange={(e) => updateEditValue('proactive_prompt', e.target.value)}
+                    rows={5}
+                    maxLength={2000}
+                    placeholder="Например: ключевые события, финансовые результаты, M&A, регуляторика…"
+                    className="w-full px-3 py-2 rounded-lg text-xs border outline-none resize-y"
+                    style={{ backgroundColor: '#060606', borderColor: '#222222', color: '#E5E7EB' }}
+                  />
+                  <button
+                    type="button"
+                    disabled={autofillLoading}
+                    onClick={handleAutofillPrompt}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border disabled:opacity-50 hover:border-[#00D4FF]"
+                    style={{ borderColor: '#333333', color: '#9CA3AF' }}
+                  >
+                    <Sparkles size={12} /> {autofillLoading ? 'Собираю…' : 'Собрать автоматически'}
+                  </button>
+                </div>
+              }
+            >
+              {t.proactive_prompt ? (
+                <p className="text-xs whitespace-pre-wrap" style={{ color: '#D1D5DB' }}>{t.proactive_prompt}</p>
+              ) : (
+                <span className="text-xs" style={{ color: '#6B7280' }}>Не задан — в гейте используется описание тега</span>
+              )}
+            </EditableCard>
+
+            <EditableCard
+              title="RSS-лента"
+              hint="Опционально. Если пусто — радар сам пробует /feed, /rss, /news/rss, /rss.xml на сайтах карточки и запоминает найденный фид. При ошибке фетча адрес не очищается."
+              isEditing={editingField === 'proactive_rss'}
+              onEdit={() => handleEdit('proactive_rss')}
+              onSave={() => handleSave('proactive_rss')}
+              onCancel={handleCancel}
+              isSaving={saveStatus === 'saving' && editingField === 'proactive_rss'}
+              saveSuccess={saveStatus === 'success' && lastSavedField === 'proactive_rss'}
+              saveError={editingField === 'proactive_rss' ? saveError : null}
+              editChildren={
+                <input
+                  type="text"
+                  value={editValues.proactive_rss ?? ''}
+                  onChange={(e) => updateEditValue('proactive_rss', e.target.value)}
+                  placeholder="https://example.com/feed (пусто — автообнаружение)"
+                  className="w-full px-3 py-2 rounded-lg text-xs border outline-none"
+                  style={{ backgroundColor: '#060606', borderColor: '#222222', color: '#E5E7EB' }}
+                />
+              }
+            >
+              {t.proactive_rss ? (
+                <a href={t.proactive_rss} target="_blank" rel="noopener" className="text-xs break-all hover:underline" style={{ color: '#60A5FA' }}>
+                  {t.proactive_rss} ↗
+                </a>
+              ) : (
+                <span className="text-xs" style={{ color: '#6B7280' }}>Автообнаружение по сайтам карточки</span>
+              )}
+            </EditableCard>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="rounded-lg border p-2.5" style={{ backgroundColor: '#0E0E0E', borderColor: '#1a1a1a' }}>
+                <div className="text-[10px]" style={{ color: '#6B7280' }}>Последний забег</div>
+                <div className="text-xs font-semibold mt-0.5" style={{ color: '#E5E7EB' }}>{formatDate(t.proactive_last_run_at)}</div>
+              </div>
+              <div className="rounded-lg border p-2.5" style={{ backgroundColor: '#0E0E0E', borderColor: '#1a1a1a' }}>
+                <div className="text-[10px]" style={{ color: '#6B7280' }}>Последняя находка</div>
+                <div className="text-xs font-semibold mt-0.5" style={{ color: '#E5E7EB' }}>{formatDate(t.proactive_last_found_at)}</div>
+              </div>
+              <div className="rounded-lg border p-2.5" style={{ backgroundColor: '#0E0E0E', borderColor: '#1a1a1a' }}>
+                <div className="text-[10px]" style={{ color: '#6B7280' }}>Интервал</div>
+                <div className="text-xs font-semibold mt-0.5" style={{ color: '#E5E7EB' }}>
+                  {t.proactive_summary ? `каждые ${t.proactive_summary.interval_min} мин` : '—'}
+                </div>
+              </div>
+              <div className="rounded-lg border p-2.5" style={{ backgroundColor: '#0E0E0E', borderColor: '#1a1a1a' }}>
+                <div className="text-[10px]" style={{ color: '#6B7280' }}>Accept rate 7д</div>
+                <div className="text-xs font-semibold mt-0.5" style={{ color: '#34D399' }}>
+                  {t.proactive_summary?.accept_rate_7d != null ? `${t.proactive_summary.accept_rate_7d}%` : '—'}
+                </div>
+              </div>
+            </div>
+          </div>
 
           {/* Wikipedia */}
           <EditableCard
