@@ -267,20 +267,34 @@ describe('ТЗ-256 задачи 6/7/8/9/10/11/12: саммари, скрипты
   })
 })
 
-describe('ТЗ-256 задача 16: шаг «Пока вас не было» (бакеты)', () => {
-  it('хронология (older → night → morning), лимит 3 слота, свёрток остатка и spokenKeys', () => {
+describe('ТЗ-256 задача 16 + ТЗ-257: шаг «Пока вас не было» (бакеты)', () => {
+  it('хронология (night → morning → evening), лимит 3 слота, свёрток остатка; older исключён (ТЗ-257)', () => {
     const step = buildBucketStep([
       bucket({ key: 'evening', range_start: '2026-12-11T18:00:00.000Z', count: 2, summary: 'Вечерняя сводка' }),
       bucket({ key: 'morning', range_start: '2026-12-11T06:00:00.000Z', count: 3, summary: 'Утренняя сводка', sentiment: { pos: 0, neg: 5 }, viral_stories: 2 }),
       bucket({ key: 'night', range_start: '2026-12-11T00:00:00.000Z', count: 1, summary: null, sentiment: { pos: 1, neg: 0 }, top_news: [{ id: 't1', slug: 's', title: 'Главная ночная', source: 'РБК', sentiment: 'neutral' }] }),
-      bucket({ key: 'older', range_start: null, range_end: '2026-12-10T21:00:00.000Z', count: 4, summary: 'За вчера', sentiment: { pos: 2, neg: 2 } }),
+      bucket({ key: 'day', range_start: '2026-12-11T12:00:00.000Z', count: 6, summary: 'Дневная сводка', sentiment: { pos: 3, neg: 3 } }),
+      bucket({ key: 'older', range_start: null, range_end: '2026-12-10T21:00:00.000Z', count: 40, summary: 'Многодневный хвост', sentiment: { pos: 2, neg: 2 } }),
     ])!
-    expect(step.spokenKeys).toEqual(['older', 'night', 'morning'])
+    expect(step.spokenKeys).toEqual(['night', 'morning', 'day'])
     expect(step.segments).toHaveLength(4)
-    expect(step.segments[0].text).toContain('За прошлые дни — 4 новости. За вчера.')
-    expect(step.segments[1].text).toBe('Ночью — 1 новость, главное: Главная ночная.')
-    expect(step.segments[2].text).toBe('Утром — 3 новости, тона негативный. Утренняя сводка. Виральных сюжетов: 2.')
+    const allText = step.segments.map((s) => s.text).join(' ')
+    expect(allText).not.toContain('прошлые дни')
+    expect(allText).not.toContain('Многодневный хвост')
+    expect(step.segments[0].text).toBe('Ночью — 1 новость, главное: Главная ночная.')
+    expect(step.segments[1].text).toBe('Утром — 3 новости, тона негативный. Утренняя сводка. Виральных сюжетов: 2.')
     expect(step.segments[3].text).toBe('И ещё 1 слот — полная сводка на главной.')
+  })
+
+  it('ТЗ-257: [older, night, morning] → архивируются только night/morning; только older → шага нет', () => {
+    const step = buildBucketStep([
+      bucket({ key: 'older', range_start: null, count: 15, summary: 'Старое' }),
+      bucket({ key: 'morning', range_start: '2026-12-11T06:00:00.000Z', count: 3, summary: 'Утро', sentiment: { pos: 1, neg: 1 } }),
+      bucket({ key: 'night', range_start: '2026-12-11T00:00:00.000Z', count: 2, summary: 'Ночь', sentiment: { pos: 1, neg: 1 } }),
+    ])!
+    expect(step.spokenKeys).toEqual(['night', 'morning'])
+    expect(step.segments.map((s) => s.text).join(' ')).not.toContain('прошлые дни')
+    expect(buildBucketStep([bucket({ key: 'older', range_start: null, count: 15, summary: 'Старое' })])).toBeNull()
   })
 
   it('слот без summary → top_news[0]; пустой пейлоад → null', () => {

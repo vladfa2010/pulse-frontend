@@ -1,10 +1,11 @@
 /**
- * PULSE — Радио: шаг «Пока вас не было» — бакеты непрочитанного (ТЗ-256, задача 16).
+ * PULSE — Радио: шаг «Пока вас не было» — бакеты непрочитанного (ТЗ-256, задача 16;
+ * ТЗ-257: sentinel «Вчера» (older) исключён — эфир не открывается многодневным хвостом).
  *
  * Источник: поле buckets из GET /api/news (unread, стр. 1 — тот же запрос,
- * который уже делает RadioPage). Только закрытые непросмотренные бакеты
- * (бэкенд уже исключает user_bucket_reads). Хронология: «Вчера» (older) →
- * ночь → утро → день → вечер (по range_start).
+ * который уже делает RadioPage). Только закрытые непросмотренные 6-часовые
+ * слоты night/morning/day/evening (бэкенд уже исключает user_bucket_reads).
+ * Хронология — по range_start.
  *
  * До 3 слотов полными репликами; остаток сворачивается в «И ещё K слотов…»
  * и НЕ архивируется (полная сводка остаётся на главной). spokenKeys — ровно
@@ -14,8 +15,9 @@ import type { BucketPayload } from '@/types/news'
 import type { RadioSegment } from '@/types/radio'
 import { pluralNews, pluralSlots } from '../plural'
 
-const SLOT_TITLE: Record<BucketPayload['key'], string> = {
-  older: 'За прошлые дни',
+type RadioSlotKey = Exclude<BucketPayload['key'], 'older'>
+
+const SLOT_TITLE: Record<RadioSlotKey, string> = {
   night: 'Ночью',
   morning: 'Утром',
   day: 'Днём',
@@ -43,13 +45,8 @@ export function buildBucketStep(buckets: BucketPayload[] | null | undefined): Bu
   if (!buckets || buckets.length === 0) return null
 
   const ordered = [...buckets]
-    .filter((b) => Number(b.count) > 0)
-    .sort((a, b) => {
-      if (a.range_start === null && b.range_start === null) return 0
-      if (a.range_start === null) return -1
-      if (b.range_start === null) return 1
-      return new Date(a.range_start).getTime() - new Date(b.range_start).getTime()
-    })
+    .filter((b): b is BucketPayload & { key: RadioSlotKey } => b.key !== 'older' && Number(b.count) > 0)
+    .sort((a, b) => new Date(a.range_start ?? 0).getTime() - new Date(b.range_start ?? 0).getTime())
 
   if (ordered.length === 0) return null
 
