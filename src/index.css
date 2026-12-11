@@ -1377,6 +1377,39 @@
 body.is-tv .focusable:focus-visible {
   transform: scale(1.04);
 }
+/* Ревью ТЗ-272: на ТВ мыши нет — показываем фокус по :focus (программный .focus()
+   не всегда включает :focus-visible), а !important перебивает inline border/box-shadow
+   карточек NewsCard (setHoverLook), которые иначе гасили cyan-кольцо. */
+body.is-tv .focusable:focus {
+  outline: none;
+  border-color: #00D4FF !important;
+  box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.9), 0 0 28px 4px rgba(0, 212, 255, 0.35) !important;
+  position: relative;
+  z-index: 5;
+}
+/* Вертикальный запас треку карусели, чтобы кольцо 3px + scale(1.04) не обрезалось */
+body.is-tv .scroll-container {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  margin-top: -6px;
+  margin-bottom: -6px;
+}
+/* Строки бургер-меню на ТВ: крупные зоны, без scale на всю ширину экрана */
+body.is-tv [data-spatial-scope='burger-menu'] .focusable {
+  padding: 10px 16px !important;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  transform: none !important;
+}
+body.is-tv [data-spatial-scope='burger-menu'] .focusable:focus {
+  background: rgba(0, 212, 255, 0.10) !important;
+}
+/* Широкие строки виджета «Неделя сверху» и варианты теста LMS — без scale */
+body.is-tv .wk-row:focus,
+body.is-tv .l-opt:focus {
+  transform: none !important;
+  background: rgba(0, 212, 255, 0.08) !important;
+}
 
 /* ─── 10-foot UI: базовый кегль ───
    html:has(body.is-tv) масштабирует все rem-юниты Tailwind (кегль, отступы,
@@ -1423,11 +1456,8 @@ body.is-tv div:has(> input[aria-label='Поиск: компания, секто�
   border-radius: 999px;
 }
 
-/* Бургер-меню на ТВ не нужно (нет тача; на ≥1600px оно и так скрыто md:) —
-   страхуемся явно и от открытого оверлея */
-body.is-tv nav .md\:hidden {
-  display: none !important;
-}
+/* Бургер-меню на ТВ: на широких экранах (≥1280px) оно скрыто классом xl:hidden,
+   на узких ТВ-вьюпортах остаётся доступным (фокус/Back — Navbar.tsx, ТЗ-272). */
 
 /* Мелкие подписи в лентах (карусельные треки) — скрываем, на ТВ нечитаемы.
    Скоуп только .scroll-container, чтобы админка/оплата не пострадали. */

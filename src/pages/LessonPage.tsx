@@ -586,7 +586,9 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
   const showToast = useCallback((msg: string | { message: string; actionLabel?: string; onAction?: () => void }) => {
     setToast(msg)
     window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 4500)
+    // Тост с кнопкой действия («К тесту ↓») держим дольше, чтобы успеть нажать
+    const duration = typeof msg !== 'string' && msg.actionLabel ? 8000 : 4500
+    toastTimerRef.current = window.setTimeout(() => setToast(null), duration)
   }, [])
 
   // ТЗ-237: хайлайты урока — только авторизованным (гость не трекается и не
@@ -773,15 +775,25 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
     }
   }, [isLoggedIn, openAuthModal, showToast])
 
+  // ТЗ-270 (ревью UX): автоскролл к тесту выключен, но в тосте есть явная
+  // кнопка «К тесту ↓» — прокрутка происходит только по тапу ученика.
+  const testRef = useRef<HTMLDivElement | null>(null)
+  const showTestToast = useCallback((source: 'read' | 'listen') => {
+    showToast({
+      message: source === 'listen' ? 'Прослушано до конца — теперь тест' : 'Конспект прочитан — теперь тест',
+      actionLabel: 'К тесту ↓',
+      onAction: () => testRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    })
+  }, [showToast])
+
   // ТЗ-132 Задача 4: автозачёт урока за чтение/прослушивание/скролл.
-  // Вилка: без теста — completeLesson; с тестом — только тост (автоскролл
-  // выключен в ТЗ-270 от 2026-12-10: страница докручивала до конца чтения).
+  // Вилка: без теста — completeLesson; с тестом — тост с кнопкой-якорем.
   const autoComplete = useCallback(
     (source: 'read' | 'listen' | 'scroll') => {
       if (!lesson.has_full_access || completed || autoFiredRef.current) return
       autoFiredRef.current = true
       if (hasTest) {
-        showToast(source === 'listen' ? 'Прослушано до конца — теперь тест' : 'Конспект прочитан — теперь тест')
+        showTestToast(source === 'listen' ? 'listen' : 'read')
         return
       }
       completeLesson(lesson.id)
@@ -791,7 +803,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
         })
       showToast(source === 'listen' ? 'Конспект прослушан — урок засчитан ✓' : 'Урок засчитан ✓')
     },
-    [completed, hasTest, lesson.id, lesson.has_full_access, reload, showToast],
+    [completed, hasTest, lesson.id, lesson.has_full_access, reload, showToast, showTestToast],
   )
 
   // ТЗ-132 Задача 2: озвучка конспекта («Слушать»).
@@ -869,14 +881,14 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
     if (!lesson.has_full_access || completed) return
     if (hasTest) {
       setReadOpen(false)
-      showToast('Конспект прочитан — теперь тест')
+      showTestToast('read')
       return
     }
     completeLesson(lesson.id).then(reload).catch(() => undefined)
     setRmDone(true)
     // ТЗ-149: глобальный тост при открытой читалке не показываем —
     // ReadMode сам рисует .rm-note «Урок засчитан» (~3 с) по факту completed
-  }, [completed, hasTest, lesson.id, lesson.has_full_access, reload, showToast])
+  }, [completed, hasTest, lesson.id, lesson.has_full_access, reload, showToast, showTestToast])
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#0a0a0a' }}>
@@ -1356,6 +1368,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.15, ease: easeOutExpo }}
             className="l-test"
+            ref={testRef}
           >
             <div className="l-test-head">
               <h2 className="l-test-title">
@@ -1396,7 +1409,7 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
                           onClick={() =>
                             setAnswers(prev => prev.map((a, i) => (i === qi ? oi : a)))
                           }
-                          className={`l-opt w-full text-left${stateCls}`}
+                          className={`l-opt focusable w-full text-left${stateCls}`}
                         >
                           <span className="radio" />
                           {opt}
@@ -1638,7 +1651,8 @@ function LessonView({ lesson, onChanged, autoOpenReader, onReaderClosed }: {
             {typeof toast !== 'string' && toast.actionLabel && (
               <button
                 type="button"
-                style={{ background: 'none', border: 'none', color: '#c8ff00', font: '700 12.5px Inter', cursor: 'pointer' }}
+                className="focusable"
+                style={{ background: 'none', border: 'none', color: '#00D4FF', font: '700 12.5px Inter', cursor: 'pointer' }}
                 onClick={() => { const a = typeof toast !== 'string' ? toast.onAction : undefined; setToast(null); a?.() }}
               >
                 {toast.actionLabel}

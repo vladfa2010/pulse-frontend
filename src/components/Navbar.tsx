@@ -5,6 +5,7 @@ import { useAuthModal } from '@/contexts/AuthModalContext'
 import { LogOut, Menu, X, Volume2, VolumeX } from 'lucide-react'
 import { useSoundToggle } from '@/hooks/useSoundToggle'
 import { audioCtx } from '@/lib/sound'
+import { pushModal, popModal } from '@/lib/modalStack'
 
 const navLinks = [
   { href: '/', label: 'Главная' },
@@ -219,20 +220,47 @@ export default function Navbar() {
   }, [isMenuOpen])
 
   // ТЗ-272 (только Android TV): при открытии бургер-меню фокус уходит на первый
-  // пункт оверлея, при закрытии — возвращается на кнопку бургера. На вебе и
-  // телефоне оверлей остаётся немодальным, фокус принудительно не двигается.
+  // пункт оверлея, при закрытии — возвращается на кнопку бургера. Меню
+  // регистрируется в modalStack, поэтому кнопка Back на пульте (useBackButton)
+  // диспатчит Escape и закрывает меню, а не уходит назад по истории / в фон.
+  // На вебе и телефоне оверлей остаётся немодальным, фокус не двигается.
   useEffect(() => {
     if (!isMenuOpen || !document.body.classList.contains('is-tv')) return
+    const menuId = Symbol('burger-menu')
+    pushModal(menuId, menuOverlayRef.current)
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setIsMenuOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onEscape)
     const raf = requestAnimationFrame(() => {
       menuOverlayRef.current?.querySelector<HTMLElement>('.focusable')?.focus({ preventScroll: true })
     })
     return () => {
       cancelAnimationFrame(raf)
+      window.removeEventListener('keydown', onEscape)
+      popModal(menuId)
       if (document.body.classList.contains('is-tv')) {
         burgerBtnRef.current?.focus({ preventScroll: true })
       }
     }
   }, [isMenuOpen])
+
+  // Ревью ТЗ-272: закрываем меню при смене страницы и при переходе viewport в
+  // десктопную ширину (≥1280px), где xl:hidden прячет и кнопку, и оверлей —
+  // иначе body.overflow='hidden' остался бы без видимого меню.
+  useEffect(() => {
+    setIsMenuOpen(false)
+  }, [location.pathname])
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(min-width: 1280px)')
+    const onChange = () => { if (mq.matches) setIsMenuOpen(false) }
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [])
 
   const isActive = (href: string) => {
     if (href === '/') return location.pathname === '/'
@@ -377,6 +405,7 @@ export default function Navbar() {
               ref={burgerBtnRef}
               onClick={() => setIsMenuOpen(prev => !prev)}
               className="focusable xl:hidden p-2 text-text-secondary hover:text-text-primary transition-colors"
+              data-spatial-burger=""
               aria-label={isMenuOpen ? 'Закрыть меню' : 'Открыть меню'}
             >
               {isMenuOpen ? <X size={24} /> : <Menu size={24} />}

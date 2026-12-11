@@ -213,9 +213,11 @@ describe('ТЗ-272: useSpatialNavigation', () => {
     view.unmount()
   })
 
-  it('при открытом [data-spatial-scope] (бургер-меню) пул ограничен оверлеем', async () => {
+  it('при открытом [data-spatial-scope] (бургер-меню) пул ограничен оверлеем + кнопка бургера доступна', async () => {
     document.body.classList.add('is-tv')
     const behind = addFocusable('behind', { left: 0, top: 300, width: 100, height: 40 })
+    const burger = addFocusable('burgerX', { left: 250, top: -80, width: 48, height: 48 })
+    burger.setAttribute('data-spatial-burger', '')
     const overlay = document.createElement('div')
     overlay.setAttribute('data-spatial-scope', 'burger-menu')
     setBox(overlay, { left: 0, top: 0, width: 300, height: 300 })
@@ -227,6 +229,22 @@ describe('ТЗ-272: useSpatialNavigation', () => {
     pressKey('ArrowDown', item1)
     expect(document.activeElement).toBe(item1)
     expect(document.activeElement).not.toBe(behind)
+
+    // Ревью ТЗ-272: стрелка Up вправо от первого пункта может вернуть фокус на «Закрыть»
+    pressKey('ArrowRight', item1)
+    expect(document.activeElement).toBe(burger)
+  })
+
+  it('далёкий элемент с overlap НЕ перепрыгивает ближайшего соседа без overlap (ревью UX)', async () => {
+    document.body.classList.add('is-tv')
+    const cur = addFocusable('cur', { left: 0, top: 100, width: 100, height: 40 })
+    const near = addFocusable('near', { left: 0, top: 180, width: 20, height: 40 }) // base=40+96=136, overlap=0
+    addFocusable('farAligned', { left: 0, top: 500, width: 100, height: 40 }) // base=360, overlap=1
+    await renderEngine()
+    cur.focus()
+
+    pressKey('ArrowDown', cur)
+    expect(document.activeElement).toBe(near)
   })
 
   it('совместимость с автокомплитом (ТЗ-270): если обработчик инпута вызвал preventDefault — движок не уводит фокус', async () => {

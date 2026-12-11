@@ -137,7 +137,16 @@ describe('ТЗ-198: WeekOverviewWidget', () => {
     expect(logAnalyticsEvent).toHaveBeenCalledWith('week_widget_block_click', expect.objectContaining({ block: 'cta', state: 'guest' }))
   })
 
-  it('залогиненный без тарифа (403) → апселл «Смотреть тарифы», данные не догружаются', async () => {
+  it('гость с hideGuestAi (виден «Пульс рынка») → AI-строка не дублируется', async () => {
+    vi.mocked(useAuth).mockReturnValue({ isLoggedIn: false, isLoading: false, portfolio: [] } as any)
+    vi.mocked(api.get).mockResolvedValue(guestSummary)
+    renderWithRouter(<WeekOverviewWidget hideGuestAi />)
+
+    await screen.findByText('Неделя на PULSE — взгляд сверху')
+    expect(screen.queryByText(/Рынок живёт ожиданиями/)).toBeNull()
+  })
+
+  it('залогиненный без тарифа (403) → апселл «Смотреть тарифы» с превью, данные не догружаются', async () => {
     vi.mocked(useAuth).mockReturnValue({ isLoggedIn: true, isLoading: false, portfolio: [{ tag_id: 'tag-0', tag_name: 'Газпром' }] } as any)
     vi.mocked(api.get).mockImplementation(async (url: string) => {
       if (url.includes('/reports/weekly/current')) throw { status: 403 }
@@ -146,6 +155,7 @@ describe('ТЗ-198: WeekOverviewWidget', () => {
     renderWithRouter(<WeekOverviewWidget />)
 
     await screen.findByText('Смотреть тарифы')
+    expect(screen.getByText('Тариф с отчётами')).toBeTruthy()
     fireEvent.click(screen.getByText('Смотреть тарифы'))
     await screen.findByText('Тарифы')
     expect(vi.mocked(api.get).mock.calls.some(([u]) => String(u).includes('platform-summary'))).toBe(false)

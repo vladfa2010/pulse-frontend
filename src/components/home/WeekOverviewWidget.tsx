@@ -22,6 +22,7 @@ import {
   ArrowUp,
   BarChart3,
   Brain,
+  Lock,
   TrendingDown,
   TrendingUp,
   Users,
@@ -94,8 +95,6 @@ function cutAi(text: string | null | undefined, max = 200): { text: string; cut:
 
 function MoodSpark({ mood, weekStart }: { mood: WeeklyMood; weekStart: string }) {
   const svg = useMemo(() => buildMoodSvg(mood, weekStart), [mood, weekStart])
-  const totColor = mood.final >= 0 ? '#34D399' : '#EF4444'
-  const sign = mood.final >= 0 ? '+' : ''
   return (
     <svg viewBox={`0 0 ${svg.width} ${svg.height}`} preserveAspectRatio="none" aria-hidden="true">
       <line x1={0} y1={svg.zeroY} x2={svg.width} y2={svg.zeroY} stroke="#2A2A2E" strokeDasharray="3 4" />
@@ -105,21 +104,11 @@ function MoodSpark({ mood, weekStart }: { mood: WeeklyMood; weekStart: string })
           <circle key={i} cx={d.x} cy={svg.y(d.cum)} r={2} fill={d.delta > 0 ? '#34D399' : '#EF4444'} />
         ) : null,
       )}
-      <text
-        x={svg.width - 10}
-        y={Math.max(11, Math.min(svg.height - 8, svg.finalY - 4))}
-        textAnchor="end"
-        fontSize={12}
-        fontWeight={600}
-        fill={totColor}
-      >
-        {sign}{mood.final}
-      </text>
     </svg>
   )
 }
 
-export default function WeekOverviewWidget() {
+export default function WeekOverviewWidget({ hideGuestAi = false }: { hideGuestAi?: boolean }) {
   const navigate = useNavigate()
   const { isLoggedIn, isLoading: isAuthLoading, portfolio } = useAuth()
   const { open: openAuthModal } = useAuthModal()
@@ -299,13 +288,27 @@ export default function WeekOverviewWidget() {
         <div className="wk-head">
           <BarChart3 size={16} className="wk-ic" style={{ color: 'var(--accent-primary)' }} />
           <span className="wk-title">Ваша неделя — взгляд сверху</span>
+          <span className="wk-upsell-lock"><Lock size={12} /> Тариф с отчётами</span>
         </div>
         <div className="wk-ai">
           <Brain size={14} className="wk-ic" />
           <span>Динамика по дням, настроение рынка и активность каждого тега вашего портфеля — в еженедельном разборе PULSE.</span>
         </div>
+        {/* Декоративный каркас триптиха (без данных) — превью того, что откроется */}
+        <div className="wk-pair wk-preview" aria-hidden="true">
+          {['Дни недели', 'Настроение недели', 'Тональность недели'].map((label) => (
+            <div key={label} className="wk-preview-panel">
+              <div className="wk-preview-title">{label}</div>
+              <div className="wk-preview-bars">
+                {[40, 70, 55, 90, 65, 45, 75].map((h, i) => (
+                  <span key={i} style={{ height: `${h}%` }} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
         <div className="wk-cta-row">
-          <button type="button" className="wk-btn primary" onClick={() => handleBlockClick('cta')}>
+          <button type="button" className="wk-btn primary focusable" onClick={() => handleBlockClick('cta')}>
             Смотреть тарифы <ArrowRight size={14} />
           </button>
         </div>
@@ -324,10 +327,12 @@ export default function WeekOverviewWidget() {
   const maxTon = Math.max(1, ...tonTotals)
   const sortedTags = sortActiveTags(view.tags)
   const maxTag = Math.max(1, ...sortedTags.map((t) => Math.max(t.current, t.prev)))
-  const ai = cutAi(view.ai)
+  // Ревью ТЗ-198: у гостя не дублируем AI-строку, если «Пульс рынка» уже виден выше
+  const ai = cutAi(view.state === 'guest' && hideGuestAi ? null : view.ai)
   const showMood = Boolean(view.mood && view.mood.points.length >= 2 && view.weekStart)
   const showTon = Boolean(view.ton && view.ton.length > 0)
   const totSign = view.mood && view.mood.final >= 0 ? '+' : ''
+  const panelCount = (view.days.length > 0 ? 1 : 0) + (showMood ? 1 : 0) + (showTon ? 1 : 0)
 
   return (
     <div ref={rootRef} className={`wk-widget${animate ? ' wk-animating' : ''}`} data-testid="week-overview-widget">
@@ -394,9 +399,9 @@ export default function WeekOverviewWidget() {
       )}
 
       {(view.days.length > 0 || showMood || showTon) && (
-        <div className="wk-pair">
+        <div className={`wk-pair${panelCount === 1 ? ' single' : ''}`}>
           {view.days.length > 0 && (
-            <div className="wk-days" role="button" tabIndex={0} title="Динамика по дням"
+            <div className="wk-days focusable" role="button" tabIndex={0} title="Динамика по дням"
               onClick={() => handleBlockClick('days', 'days')}
               onKeyDown={(e) => { if (e.key === 'Enter') handleBlockClick('days', 'days') }}>
               <div className="d-head">
@@ -414,7 +419,7 @@ export default function WeekOverviewWidget() {
           )}
 
           {showMood && view.mood && (
-            <div className="wk-mood" role="button" tabIndex={0} title="Настроение недели"
+            <div className="wk-mood focusable" role="button" tabIndex={0} title="Настроение недели"
               onClick={() => handleBlockClick('mood', 'mood')}
               onKeyDown={(e) => { if (e.key === 'Enter') handleBlockClick('mood', 'mood') }}>
               <div className="m-head">
@@ -428,7 +433,7 @@ export default function WeekOverviewWidget() {
           )}
 
           {showTon && view.ton && (
-            <div className="wk-ton" role="button" tabIndex={0} title="Тональность недели"
+            <div className="wk-ton focusable" role="button" tabIndex={0} title="Тональность недели"
               onClick={() => handleBlockClick('ton', 'tonality')}
               onKeyDown={(e) => { if (e.key === 'Enter') handleBlockClick('ton', 'tonality') }}>
               <div className="t-head">
@@ -465,7 +470,7 @@ export default function WeekOverviewWidget() {
           {sortedTags.map((t) => {
             const dd = t.current - t.prev
             return (
-              <div key={t.tag_id} className="wk-row" role="button" tabIndex={0}
+              <div key={t.tag_id} className="wk-row focusable" role="button" tabIndex={0}
                 onClick={() => handleBlockClick('tag', t.tag_id, t.name)}
                 onKeyDown={(e) => { if (e.key === 'Enter') handleBlockClick('tag', t.tag_id, t.name) }}>
                 <span className="wk-tag" style={{ borderColor: TAG_BORDERS[t.type] || TAG_BORDERS.company }}>
@@ -496,7 +501,7 @@ export default function WeekOverviewWidget() {
       )}
 
       <div className="wk-cta-row">
-        <button type="button" className="wk-btn primary" onClick={() => handleBlockClick('cta')}>
+        <button type="button" className="wk-btn primary focusable" onClick={() => handleBlockClick('cta')}>
           {view.ctaLabel} <ArrowRight size={14} />
         </button>
       </div>

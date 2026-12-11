@@ -231,6 +231,8 @@ export default function Home() {
   // ТЗ-230: состояние бакетов «Пока вас не было» поднято в Home — нужно и
   // UnreadNewsCarousel («Прочитать всё»), и BucketDigestBlock (пометка таба).
   const [doneBucketKeys, setDoneBucketKeys] = useState<Set<string>>(new Set())
+  // ТЗ-198: виден ли гостевой «Пульс рынка» (чтобы виджет не дублировал AI-строку)
+  const [guestPulseVisible, setGuestPulseVisible] = useState(false)
   const markBucketRead = useCallback(async (key: string) => {
     setDoneBucketKeys((prev) => new Set(prev).add(key))
     try {
@@ -1038,13 +1040,14 @@ export default function Home() {
           )}
         </section>
       )}
-      {!isLoggedIn && <GlobalSummary isPublic />}
+      {!isLoggedIn && <GlobalSummary isPublic onVisibilityChange={setGuestPulseVisible} />}
 
-      {/* ТЗ-198: виджет «Неделя сверху» сразу после «Пульс рынка» */}
+      {/* ТЗ-198: виджет «Неделя сверху» сразу после «Пульс рынка».
+          Если «Пульс рынка» виден — AI-строку в виджете скрываем, чтобы не дублировать текст. */}
       {!isLoggedIn && (
         <div className="max-w-[760px] mx-auto px-6 pt-6 pb-2 w-full">
           <LazyRender>
-            <WeekOverviewWidget />
+            <WeekOverviewWidget hideGuestAi={guestPulseVisible} />
           </LazyRender>
         </div>
       )}

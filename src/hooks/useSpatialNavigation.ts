@@ -43,7 +43,10 @@ export interface SpatialCandidate<T> {
 const STRICT_GATE_PX = 20
 const SOFT_GATE_PX = 2
 const SECONDARY_WEIGHT = 1.2
-const OVERLAP_BONUS = 200
+// Ревью UX ТЗ-272: бонус 200 за overlap позволял далёкому элементу через весь
+// экран побеждать ближайшего соседа. Сначала отбираем ближайших по base в окне
+// NEARBY_WINDOW_PX от лучшего, и уже среди них предпочитаем пересечение по оси.
+const NEARBY_WINDOW_PX = 60
 
 const KEY_DIRECTIONS: Record<string, SpatialDirection | undefined> = {
   ArrowUp: 'up',
@@ -63,12 +66,12 @@ function overlapRatio(aMin: number, aMax: number, bMin: number, bMax: number): n
 }
 
 /**
- * Выбор кандидата по геометрии (ТЗ-272):
+ * Выбор кандидата по геометрии (ТЗ-272 + ревью UX):
  *  - primary — выступ за край текущего элемента в сторону движения;
  *  - secondary — расстояние от центра кандидата до точки, зажатой (clamp) в спан
  *    текущего элемента по поперечной оси (не от центра широкого элемента);
- *  - overlap — доля пересечения проекций по поперечной оси (0..1);
- *  - score = primary + secondary * 1.2 − overlap * 200.
+ *  - base = primary + secondary * 1.2; среди кандидатов с base ≤ minBase + 60px
+ *    выбираем максимальный overlap (0..1), при равенстве — меньший base.
  */
 export function pickSpatialCandidate<T>(
   current: RectLike,
@@ -77,8 +80,7 @@ export function pickSpatialCandidate<T>(
   gatePx: number,
 ): T | null {
   const horizontal = direction === 'left' || direction === 'right'
-  let best: T | null = null
-  let bestScore = Infinity
+  const scored: { item: T; base: number; overlap: number }[] = []
 
   for (const cand of candidates) {
     const r = cand.rect
@@ -100,13 +102,23 @@ export function pickSpatialCandidate<T>(
       ? overlapRatio(current.top, current.bottom, r.top, r.bottom)
       : overlapRatio(current.left, current.right, r.left, r.right)
 
-    const score = primary + secondary * SECONDARY_WEIGHT - overlap * OVERLAP_BONUS
-    if (score < bestScore) {
-      bestScore = score
-      best = cand.item
+    scored.push({ item: cand.item, base: primary + secondary * SECONDARY_WEIGHT, overlap })
+  }
+  if (scored.length === 0) return null
+
+  const minBase = Math.min(...scored.map((s) => s.base))
+  let best: { item: T; base: number; overlap: number } | null = null
+  for (const s of scored) {
+    if (s.base > minBase + NEARBY_WINDOW_PX) continue
+    if (
+      !best ||
+      s.overlap > best.overlap + 1e-6 ||
+      (Math.abs(s.overlap - best.overlap) <= 1e-6 && s.base < best.base)
+    ) {
+      best = s
     }
   }
-  return best
+  return best ? best.item : null
 }
 
 function isNativelyFocusable(el: HTMLElement): boolean {
@@ -140,6 +152,13 @@ function getActiveSpatialScope(): HTMLElement {
 function collectFocusables(scope: HTMLElement): HTMLElement[] {
   const all = Array.from(scope.querySelectorAll<HTMLElement>('.focusable'))
   const list = scope.classList.contains('focusable') ? [scope, ...all] : all
+  // Ревью ТЗ-272: при открытом бургер-меню кнопка «Закрыть» (X) находится в шапке
+  // вне оверлея — включаем её в пул, чтобы фокус не запирался внутри меню.
+  if (scope.getAttribute('data-spatial-scope') === 'burger-menu') {
+    document.querySelectorAll<HTMLElement>('[data-spatial-burger].focusable').forEach((el) => {
+      if (!list.includes(el)) list.push(el)
+    })
+  }
   return list.filter(isVisible)
 }
 

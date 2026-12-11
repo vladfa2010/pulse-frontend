@@ -94,7 +94,9 @@
 .wk-mood:hover,
 .wk-ton:hover { border-color: var(--border-active); }
 
-.wk-days { display: flex; gap: 8px; align-items: flex-end; }
+.wk-days { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; row-gap: 4px; }
+/* Ревью ТЗ-198: в режиме итогов (одна панель) не растягиваем бары на всю ширину */
+.wk-pair.single > * { flex: 0 1 280px; max-width: 280px; }
 .wk-days .d-head {
   flex-basis: 100%;
   display: flex;
@@ -272,9 +274,34 @@
 
 .wk-ic { flex-shrink: 0; vertical-align: -2px; }
 
+.wk-upsell-lock {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+  border: 1px dashed rgba(156, 163, 175, 0.4);
+  border-radius: 9999px;
+  padding: 2px 10px;
+}
+.wk-preview { opacity: 0.35; pointer-events: none; }
+.wk-preview-panel {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 6px 8px;
+}
+.wk-preview-title { font-size: 10px; color: var(--text-muted); margin-bottom: 6px; }
+.wk-preview-bars { display: flex; align-items: flex-end; gap: 5px; height: 36px; }
+.wk-preview-bars span { flex: 1; background: rgba(0, 212, 255, 0.35); border-radius: 2px; }
+
 @media (max-width: 640px) {
   .wk-row { grid-template-columns: 104px 1fr 66px; gap: 8px; }
   .wk-pair { flex-direction: column; }
+  .wk-pair.single > * { flex: 1; max-width: none; }
   .wk-cta-row .wk-btn { width: 100%; justify-content: center; }
 }
 @media (max-width: 420px) {

@@ -718,27 +718,24 @@ export default function WeeklyReportPage() {
     canView && !redirectId && readyContent && Array.isArray(readyContent.tagSummaries) && readyContent.tagSummaries.length > 0 && readyWeekStart,
   )
 
-  const openedRef = useRef(false)
+  const openedForRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!contentReady || openedRef.current) return
-    openedRef.current = true
+    const key = id ?? 'live'
+    if (!contentReady || openedForRef.current === key) return
+    openedForRef.current = key
     logAnalyticsEvent('weekly_report_open', { source, mode: live ? 'live' : 'archive' })
-  }, [contentReady, source, live])
+  }, [contentReady, source, live, id])
 
-  // Нативный скролл к hash не работает на асинхронном контенте — скроллим после загрузки.
+  // Нативный скролл к hash не работает на асинхронном контенте — скроллим один
+  // раз после загрузки (без повторного таймера, чтобы не дёргать страницу под рукой).
   useEffect(() => {
     if (!contentReady) return
     const hash = location.hash.replace(/^#/, '')
     if (!hash) return
-    let cancelled = false
-    const jump = () => {
-      if (cancelled) return
+    const t = window.setTimeout(() => {
       document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-    const t1 = window.setTimeout(jump, 100)
-    // Повтор после дорисовки графиков/шрифтов, если высота страницы изменилась
-    const t2 = window.setTimeout(jump, 500)
-    return () => { cancelled = true; window.clearTimeout(t1); window.clearTimeout(t2) }
+    }, 100)
+    return () => window.clearTimeout(t)
   }, [contentReady, location.hash, id])
 
   const depthFiredRef = useRef<Set<number>>(new Set())
@@ -748,8 +745,8 @@ export default function WeeklyReportPage() {
     const onScroll = () => {
       const doc = document.documentElement
       const max = doc.scrollHeight - window.innerHeight
-      if (max <= 0) return
-      const pct = (window.scrollY / max) * 100
+      // Короткая страница целиком во вьюпорте — сразу считаем 100% прочтения
+      const pct = max <= 0 ? 100 : (window.scrollY / max) * 100
       for (const mark of [25, 50, 75, 100]) {
         if (pct >= mark && !depthFiredRef.current.has(mark)) {
           depthFiredRef.current.add(mark)
@@ -779,7 +776,7 @@ export default function WeeklyReportPage() {
     }, { threshold: 0.25 })
     document.querySelectorAll<HTMLElement>('[data-tag-anchor]').forEach(el => observer.observe(el))
     return () => observer.disconnect()
-  }, [contentReady, source])
+  }, [contentReady, source, id])
 
   if (!canView) {
     return (

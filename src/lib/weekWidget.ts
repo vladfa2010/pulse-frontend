@@ -33,10 +33,13 @@ export function buildWeekTriggers(tags: WeekWidgetTag[], isGuest: boolean): stri
     const delta = t.current - t.prev
     const absDelta = Math.abs(delta)
     let isAnomaly = false
-    if (isGuest) {
-      isAnomaly = t.prev > 0 ? absDelta / t.prev >= 0.15 : t.current >= 100
+    if (t.prev === 0) {
+      // При нулевой базе рост с 0 до 5–9 — шум, аномалия только от порога (ТЗ-198)
+      isAnomaly = isGuest ? t.current >= 100 : t.current >= 10
+    } else if (isGuest) {
+      isAnomaly = absDelta / t.prev >= 0.15
     } else {
-      isAnomaly = absDelta >= 5 || (t.prev > 0 && t.current / t.prev >= 1.4) || (t.prev === 0 && t.current >= 10)
+      isAnomaly = absDelta >= 5 || t.current / t.prev >= 1.4
     }
     if (!isAnomaly || delta === 0) continue
     const mark = delta > 0 ? `▲${delta}` : `▼${absDelta}`

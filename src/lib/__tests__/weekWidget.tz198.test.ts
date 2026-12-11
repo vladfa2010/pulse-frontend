@@ -18,6 +18,7 @@ describe('ТЗ-198: sortActiveTags', () => {
 describe('ТЗ-198: buildWeekTriggers — пороги по масштабам', () => {
   it('user: |Δ| ≥ 5 или рост ×1.4; prev=0 → cur ≥ 10 (шум отфильтрован)', () => {
     expect(buildWeekTriggers([tag('Тихий', 4, 0)], false)).toEqual([])
+    expect(buildWeekTriggers([tag('Шум6', 6, 0)], false)).toEqual([]) // ревью: при prev=0 порог только ≥10
     expect(buildWeekTriggers([tag('Новый', 12, 0)], false)).toEqual(['Новый: ▲12 к прошлой неделе'])
     expect(buildWeekTriggers([tag('Плюс3', 13, 10)], false)).toEqual([])
     expect(buildWeekTriggers([tag('Плюс5', 15, 10)], false)).toEqual(['Плюс5: ▲5 к прошлой неделе'])

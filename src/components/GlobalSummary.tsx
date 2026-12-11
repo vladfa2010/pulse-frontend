@@ -19,7 +19,12 @@ interface SummaryData {
   articles_count: number
 }
 
-export default function GlobalSummary({ isPublic = false }: { isPublic?: boolean }) {
+export default function GlobalSummary({ isPublic = false, onVisibilityChange }: {
+  isPublic?: boolean
+  /** ТЗ-198: сообщает родителю, реально ли блок виден (чтобы виджет «Неделя сверху»
+   *  не дублировал ту же AI-строку у гостя) */
+  onVisibilityChange?: (visible: boolean) => void
+}) {
   const { isLoggedIn } = useAuth()
   const [data, setData] = useState<SummaryData | null>(null)
   const [loading, setLoading] = useState(false)
@@ -59,6 +64,11 @@ export default function GlobalSummary({ isPublic = false }: { isPublic?: boolean
   useEffect(() => {
     if (isPublic ? !isLoggedIn : isLoggedIn) fetchSummary()
   }, [isLoggedIn, isPublic, fetchSummary])
+
+  const visible = Boolean((isPublic ? !isLoggedIn : isLoggedIn) && !hidden && data)
+  useEffect(() => {
+    onVisibilityChange?.(visible)
+  }, [visible, onVisibilityChange])
 
   if (isPublic ? isLoggedIn || hidden : !isLoggedIn) return null
 
