@@ -33,7 +33,7 @@ import type {
 import { buildSegments } from '@/lib/radio/scripts'
 import { buildReflectReasoning } from '@/lib/radio/buildReflectReasoning'
 import { RadioTtsError } from '@/lib/radio/ttsApi'
-import { loadMp3 } from '@/lib/radio/mp3Cache'
+import { loadMp3, getMinimaxVoiceParams } from '@/lib/radio/mp3Cache'
 import { sanitizeForTts } from '@/lib/radio/ttsSanitizer'
 import { getTtsElement } from '@/services/audioContext' // TZ71: TTS через ttsGain общего AudioContext
 import type { TagMap } from '@/lib/radio/tagMap'
@@ -248,13 +248,12 @@ export function useSpeech(opts?: SpeechOptions) {
 
     // ТЗ-59, B: конвейер — догрузить следующий сегмент, пока играет текущий.
     // Общий mp3Cache с префетчем (C) — дедупликация автоматическая.
-    const mmVoice =
-      seg.role === 'guest' ? minimaxVoicesRef.current.guest : minimaxVoicesRef.current.host
-    // если на обе роли выбран один голос — различаем тембром (как в playback)
-    const mmPitch =
-      seg.role === 'guest' && minimaxVoicesRef.current.guest === minimaxVoicesRef.current.host
-        ? 2
-        : 0
+    // ТЗ-258: voiceId/pitch — через общий getMinimaxVoiceParams (паритет с прелоадом).
+    const { voiceId: mmVoice, pitch: mmPitch } = getMinimaxVoiceParams(
+      seg.role,
+      minimaxVoicesRef.current.host,
+      minimaxVoicesRef.current.guest
+    )
     const nextSeg = (() => {
       const sameEntryNext = entry.segments[segRef.current + 1]
       if (sameEntryNext) return sameEntryNext
@@ -262,12 +261,11 @@ export function useSpeech(opts?: SpeechOptions) {
       return nextEntry?.segments[0]
     })()
     if (nextSeg) {
-      const nextVoice =
-        nextSeg.role === 'guest' ? minimaxVoicesRef.current.guest : minimaxVoicesRef.current.host
-      const nextPitch =
-        nextSeg.role === 'guest' && minimaxVoicesRef.current.guest === minimaxVoicesRef.current.host
-          ? 2
-          : 0
+      const { voiceId: nextVoice, pitch: nextPitch } = getMinimaxVoiceParams(
+        nextSeg.role,
+        minimaxVoicesRef.current.host,
+        minimaxVoicesRef.current.guest
+      )
       loadMp3(nextSeg.text, nextVoice, refs.current.rate, nextPitch).catch((err) => {
         console.warn('[Radio] preload next segment failed:', err?.message ?? err)
       })

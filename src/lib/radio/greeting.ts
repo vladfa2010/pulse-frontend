@@ -58,6 +58,12 @@ function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
+/** ТЗ-258: выбрать случайный MOOD один раз и заморозить на открытие-сессию,
+ *  чтобы прогрессивная догрузка IMOEX/календаря не меняла ключ приветствия. */
+export function pickMood(d = new Date()): string {
+  return pick(MOOD[timeOfDay(d)])
+}
+
 /** одно слово приветствия для вставки в реплики */
 export function helloWord(d = new Date()): string {
   return HELLO[timeOfDay(d)]

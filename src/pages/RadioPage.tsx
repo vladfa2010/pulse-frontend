@@ -42,7 +42,7 @@ import { fetchUserTags, buildTagMap } from '@/lib/radio/tagMap'
 import { adaptPulseToNewsItem } from '@/lib/radio/newsAdapter'
 import { adaptCalendarToday, buildCalendarSegments, nextEventLine } from '@/lib/radio/calendarAdapter'
 import { getCalendar } from '@/lib/calendarApi'
-import { buildGreeting } from '@/lib/radio/greeting'
+import { buildGreeting, pickMood } from '@/lib/radio/greeting'
 import { pluralSources } from '@/lib/radio/plural'
 import { beep, beepCritical, unlockAudio } from '@/lib/radio/sound'
 import { playSfxCueFromLibrary } from '@/lib/radio/sfx' // TZ71: SFX-библиотека
@@ -68,7 +68,13 @@ import {
   type IndexQuoteData,
 } from '@/lib/radio/adapters/indexAdapter'
 import { buildBucketStep } from '@/lib/radio/adapters/bucketsAdapter'
-import { loadMp3 } from '@/lib/radio/mp3Cache'
+import {
+  buildOpeningBlock,
+  pickBroadcastNews,
+  withOpeningMeta,
+  type OpeningBlock,
+} from '@/lib/radio/openingBlock'
+import { loadMp3, getMinimaxVoiceParams } from '@/lib/radio/mp3Cache'
 import { sanitizeForTts } from '@/lib/radio/ttsSanitizer'
 import { Header } from '@/components/radio/Header'
 import { TickerBar } from '@/components/radio/TickerBar'
@@ -196,6 +202,16 @@ export default function RadioPage() {
   const [todayCascadesLine, setTodayCascadesLine] = useState<string | null>(null)
   /** ТЗ-256 задача 10: начало интервала накопления freshAcc (для темпа саммари) */
   const freshSinceRef = useRef(Date.now())
+  // ТЗ-258: warm-start снэпшот открытия. Собирается один раз в idle до первого ▶
+  // (после settle сводки каскадов); на клике текст НЕ пересобирается — иначе ключ
+  // mp3Cache разойдётся с прелоадом (в т.ч. из-за случайного MOOD).
+  const openingSessionRef = useRef<{ date: Date; built: boolean; consumed: boolean }>({
+    date: new Date(),
+    built: false,
+    consumed: false,
+  })
+  const openingRef = useRef<OpeningBlock | null>(null)
+  const [cascadesGreetingSettled, setCascadesGreetingSettled] = useState(false)
 
   // ─── Прочитанность: озвученное = прочитано (ТЗ-254 v4) — пометка по факту старта звука ───
   // ТЗ-50: после POST /read — дебаунс-инвалидация ['radio','feed'], иначе счётчик
@@ -439,6 +455,11 @@ export default function RadioPage() {
     // ТЗ-54: защита от race condition на двойное нажатие ▶ эфир — второй
     // клик во время эфира no-op (рестарт доступен через ■ стоп)
     if (speech.isSpeaking) return
+    // ТЗ-258: забираем прогретый снэпшот открытия ДО любых await; повторные ▶
+    // идут по свежему fallback-пути (consumed = true блокирует пересборку).
+    const opening = openingRef.current
+    openingSessionRef.current.consumed = true
+    openingRef.current = null
     unlockAudio()
     speech.stopAll()
     // ТЗ-47: кулдаун авто-потока после запуска — приветствие и первые новости
@@ -446,80 +467,67 @@ export default function RadioPage() {
     broadcastStartTsRef.current = Date.now()
 
     const unreadAll = [...feedRef.current].sort((a, b) => b.score - a.score)
+    // ТЗ-251/ТЗ-258: общий хелпер свёртки каскадов + лимита (тот же pickedCount в приветствии)
+    const unreadForNews = pickBroadcastNews(unreadAll, cfgRef.current.broadcastLimit)
 
-    // ТЗ-251: сворачивание перепечаток одного каскада (ДО нарезки лимита)
-    const byCluster = new Map<string, RadioNewsItem[]>()
-    const singles: RadioNewsItem[] = []
-    for (const n of unreadAll) {
-      if (n.clusterId && (n.clusterSize ?? 0) > 1) {
-        const arr = byCluster.get(n.clusterId) ?? []
-        arr.push(n)
-        byCluster.set(n.clusterId, arr)
-      } else {
-        singles.push(n)
-      }
-    }
-    const collapsed: RadioNewsItem[] = [
-      ...[...byCluster.values()].map((g) =>
-        // лучшая версия: минимальный clusterPosition; при равенстве — больший score
-        // (unreadAll уже отсортирован по score, reduce сохраняет первый максимум)
-        g.reduce((a, b) =>
-          (a.clusterPosition ?? 99) <= (b.clusterPosition ?? 99) ? a : b
-        )
-      ),
-      ...singles,
-    ]
-    // v2: очередь эфира сортируется по score, НЕ по времени.
-    // Свёрнутая карточка наследует max score группы — иначе каскад выпадет из топа эфира.
-    const collapsedWithScore = collapsed.map((rep) => {
-      const grp = rep.clusterId ? byCluster.get(rep.clusterId) : null
-      const maxScore = grp ? Math.max(...grp.map((g) => g.score)) : rep.score
-      return { ...rep, score: maxScore }
-    })
-    const unreadForNews = collapsedWithScore
-      .sort((a, b) => b.score - a.score)
-      .slice(0, cfgRef.current.broadcastLimit)
-
-    // 1. Приветствие (ТЗ-256: pickedCount = реальный размер очереди новостей;
-    //    утром/вечером сводка каскадов заменяет случайный MOOD)
-    speech.speakCustom('Приветствие', [
-      {
-        role: 'single',
-        text: buildGreeting(
-          unreadAll.length,
-          unreadForNews.length,
-          new Date(),
-          isLoggedIn,
-          todayCascadesLine ?? undefined
-        ),
-      },
-    ])
-
-    // 1.5. ТЗ-256 задача 1: IMOEX после приветствия (молча пропускаем при сбое ISS)
-    try {
-      const quote = indexQuote ?? (await fetchIndexQuote())
-      if (quote) speech.speakCustom('Ситуация на рынках', buildIndexSegments(quote))
-    } catch {
-      // внешний источник недоступен — эфир продолжается без шага 1.5
-    }
-
-    // 1.6. ТЗ-256 задача 12 (по критерию №1): ближайшее событие календаря после IMOEX
-    const calLine = nextEventLine(calendarEvents, new Date())
-    if (calLine) {
-      speech.speakCustom('Ближайшее в календаре', [{ role: 'single', text: calLine }])
-    }
-
-    // 1.7. ТЗ-256 задача 16: бакеты «Пока вас не было»; архивируем ровно озвученные
-    //      слоты ПОСЛЕ завершения проигрывания шага (onComplete), не при старте.
-    const bucketStep = buildBucketStep(radioBuckets)
-    if (bucketStep) {
-      speech.speakCustom('Пока вас не было', bucketStep.segments, () => {
-        void Promise.allSettled(
-          bucketStep.spokenKeys.map((key) => api.post(`/news/buckets/${key}/read`, {}))
-        ).then(() => {
-          queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
+    if (opening) {
+      // ТЗ-258: шаги 1/1.5/1.6/1.7 — байт-в-байт из прогретого снэпшота, без пересборки текста
+      speech.speakCustom('Приветствие', opening.greeting)
+      if (opening.imoex) speech.speakCustom('Ситуация на рынках', opening.imoex)
+      if (opening.calendarLine) speech.speakCustom('Ближайшее в календаре', opening.calendarLine)
+      if (opening.bucketStep) {
+        const { segments, spokenKeys } = opening.bucketStep
+        speech.speakCustom('Пока вас не было', segments, () => {
+          void Promise.allSettled(
+            spokenKeys.map((key) => api.post(`/news/buckets/${key}/read`, {}))
+          ).then(() => {
+            queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
+          })
         })
-      })
+      }
+    } else {
+      // Fallback (холодный react-query / повторный запуск): прежняя сборка на месте.
+      // 1. Приветствие (ТЗ-256: pickedCount = реальный размер очереди новостей;
+      //    утром/вечером сводка каскадов заменяет случайный MOOD)
+      speech.speakCustom('Приветствие', [
+        {
+          role: 'single',
+          text: buildGreeting(
+            unreadAll.length,
+            unreadForNews.length,
+            new Date(),
+            isLoggedIn,
+            todayCascadesLine ?? undefined
+          ),
+        },
+      ])
+
+      // 1.5. ТЗ-256 задача 1: IMOEX после приветствия (молча пропускаем при сбое ISS)
+      try {
+        const quote = indexQuote ?? (await fetchIndexQuote())
+        if (quote) speech.speakCustom('Ситуация на рынках', buildIndexSegments(quote))
+      } catch {
+        // внешний источник недоступен — эфир продолжается без шага 1.5
+      }
+
+      // 1.6. ТЗ-256 задача 12 (по критерию №1): ближайшее событие календаря после IMOEX
+      const calLine = nextEventLine(calendarEvents, new Date())
+      if (calLine) {
+        speech.speakCustom('Ближайшее в календаре', [{ role: 'single', text: calLine }])
+      }
+
+      // 1.7. ТЗ-256 задача 16: бакеты «Пока вас не было»; архивируем ровно озвученные
+      //      слоты ПОСЛЕ завершения проигрывания шага (onComplete), не при старте.
+      const bucketStep = buildBucketStep(radioBuckets)
+      if (bucketStep) {
+        speech.speakCustom('Пока вас не было', bucketStep.segments, () => {
+          void Promise.allSettled(
+            bucketStep.spokenKeys.map((key) => api.post(`/news/buckets/${key}/read`, {}))
+          ).then(() => {
+            queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
+          })
+        })
+      }
     }
 
     // 2. Общее саммари рынка — ТЗ-57: диалог host+guest (Minimax chat, кэш 6ч
@@ -663,34 +671,84 @@ export default function RadioPage() {
     return () => { cancelled = true }
   }, [config.blocks.viral, viralTop])
 
-  // ТЗ-256: префетч IMOEX (публичный, кэш 60 с) и утренней/вечерней сводки каскадов
+  // ТЗ-256: префетч IMOEX (публичный, кэш 60 с) и утренней/вечерней сводки каскадов.
+  // ТЗ-258: ждём settle сводки каскадов перед ПЕРВОЙ сборкой приветствия, чтобы
+  // не пересобирать её текст (и не жечь повторный TTS) при позднем ответе каскадов.
   useEffect(() => {
     let cancelled = false
     fetchIndexQuote().then((q) => { if (!cancelled && q) setIndexQuote(q) })
-    fetchTodayCascadesGreeting().then((line) => { if (!cancelled && line) setTodayCascadesLine(line) })
+    fetchTodayCascadesGreeting()
+      .then((line) => { if (!cancelled && line) setTodayCascadesLine(line) })
+      .finally(() => { if (!cancelled) setCascadesGreetingSettled(true) })
     return () => { cancelled = true }
   }, [])
+
+  const hostVoice = serverConfig.radio_minimax_host_voice ?? 'presenter_male'
+  const guestVoice = serverConfig.radio_minimax_guest_voice ?? 'presenter_female'
+  const isMinimaxProvider = serverConfig.radio_voice_provider === 'minimax'
+  // ТЗ-258 (ревью): хуки выполняются и на заглушках — гейтим kill-switch и юзера
+  // без тегов (включая период до tagsLoaded), чтобы не жечь TTS впустую.
+  const openingReady =
+    serverConfig.radio_service_enabled &&
+    (!isLoggedIn || (tagsLoaded && userTags.length > 0 && feedResponse !== undefined))
+
+  // ─── ТЗ-258: warm-start прелоад стартовых сегментов (≤ 4 mp3) в idle до 1-го ▶ ───
+  useEffect(() => {
+    const session = openingSessionRef.current
+    if (session.consumed || speech.isSpeaking || speech.paused || !openingReady || !cascadesGreetingSettled) return
+
+    if (!session.built) {
+      session.built = true
+      openingRef.current = buildOpeningBlock({
+        feed,
+        broadcastLimit: config.broadcastLimit,
+        now: session.date,
+        isLoggedIn,
+        moodOverride: todayCascadesLine ?? pickMood(session.date),
+        indexQuote,
+        calendarEvents,
+        buckets: radioBuckets,
+      })
+    } else {
+      // Прогрессивная догрузка IMOEX/календаря до клика: приветствие (со случайным
+      // MOOD) и бакеты НЕ пересобираются — их ключи уже прогреты в mp3Cache.
+      const prev = openingRef.current
+      if (!prev) return
+      openingRef.current = withOpeningMeta(prev, {
+        indexQuote,
+        calendarEvents,
+        now: session.date,
+      })
+    }
+
+    if (!isMinimaxProvider) return
+    const block = openingRef.current
+    if (!block) return
+    // loadMp3 идемпотентен (single-flight + кэш по text\0voice\0speed\0pitch):
+    // повторные прогоны с теми же сегментами сети не создают.
+    for (const seg of block.preloadSegments) {
+      const { voiceId, pitch } = getMinimaxVoiceParams(seg.role, hostVoice, guestVoice)
+      void loadMp3(sanitizeForTts(seg.text), voiceId, speech.rate, pitch).catch(() => null)
+    }
+  }, [openingReady, isMinimaxProvider, cascadesGreetingSettled, speech.isSpeaking, speech.paused, feed, config.broadcastLimit, isLoggedIn, todayCascadesLine, indexQuote, calendarEvents, radioBuckets, hostVoice, guestVoice, speech.rate])
 
   // ТЗ-59, C: префетч mp3 диалога — через 5 сек после появления marketDialog
   // параллельно грузим все сегменты в общий mp3Cache. К моменту ▶ Эфир
   // реплики играют без пауз (TTFB Minimax спрятан в фон). Голоса — из
   // серверного конфига (как у плеера), темп — текущий speech.rate, pitch
   // при одинаковых голосах — как в playback: ключи совпадают, кеш общий.
-  const hostVoice = serverConfig.radio_minimax_host_voice || 'presenter_male'
-  const guestVoice = serverConfig.radio_minimax_guest_voice || 'presenter_female'
   useEffect(() => {
-    if (!marketDialog || marketDialog.length === 0) return
+    if (!isMinimaxProvider || !marketDialog || marketDialog.length === 0) return
     const timer = setTimeout(() => {
       void Promise.all(
         marketDialog.map((seg) => {
-          const voiceId = seg.role === 'guest' ? guestVoice : hostVoice
-          const pitch = seg.role === 'guest' && guestVoice === hostVoice ? 2 : 0
+          const { voiceId, pitch } = getMinimaxVoiceParams(seg.role, hostVoice, guestVoice)
           return loadMp3(sanitizeForTts(seg.text), voiceId, speech.rate, pitch).catch(() => null)
         }),
       ).then(() => console.log(`[Radio] prefetched ${marketDialog.length} mp3`))
     }, 5000)
     return () => clearTimeout(timer)
-  }, [marketDialog, hostVoice, guestVoice, speech.rate])
+  }, [isMinimaxProvider, marketDialog, hostVoice, guestVoice, speech.rate])
 
   // ─── ТЗ-55: marketCached — read-only кэш крона. Спиннер у кнопки, пока
   // кэш не появился; ретрай каждые 30с, максимум 60 попыток (30 мин) — после

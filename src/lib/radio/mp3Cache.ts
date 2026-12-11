@@ -13,8 +13,23 @@
  * эфира отбрасывает результат через gen-check в useSpeech (stale blob).
  * LRU eviction при MAX_ENTRIES; blob-ы собирает GC.
  */
+import type { RadioSpeaker } from '@/types/radio'
+
 const cache = new Map<string, Promise<Blob>>()
 const MAX_ENTRIES = 64 // ~20 МБ (64 × ~300 КБ) — аудит F5: эфир префетчит до ~40 сегментов
+
+/** ТЗ-258: единые voiceId/pitch для playback (useSpeech) и прелоада (RadioPage) —
+ *  при одинаковых голосах гость различается тембром (+2 полутона), иначе 0. */
+export function getMinimaxVoiceParams(
+  role: RadioSpeaker,
+  hostVoice: string,
+  guestVoice: string
+): { voiceId: string; pitch: number } {
+  return {
+    voiceId: role === 'guest' ? guestVoice : hostVoice,
+    pitch: role === 'guest' && guestVoice === hostVoice ? 2 : 0,
+  }
+}
 
 function makeKey(text: string, voiceId: string, speed: number, pitch: number): string {
   return `${text}\x00${voiceId}\x00${speed}\x00${pitch}`

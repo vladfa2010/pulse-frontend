@@ -43,7 +43,8 @@ const mocks = vi.hoisted(() => {
   }
 })
 
-vi.mock('@/lib/radio/mp3Cache', () => ({
+vi.mock('@/lib/radio/mp3Cache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/radio/mp3Cache')>()),
   loadMp3: (...args: any[]) => mocks.loadMp3(...args),
 }))
 

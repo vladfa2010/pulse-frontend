@@ -25,7 +25,10 @@ import type { RadioNewsItem, RadioQuote, RadioSegment } from '@/types/radio'
 import type { BucketPayload } from '@/types/news'
 
 vi.mock('@/lib/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
-vi.mock('@/lib/radio/mp3Cache', () => ({ loadMp3: vi.fn() }))
+vi.mock('@/lib/radio/mp3Cache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/radio/mp3Cache')>()),
+  loadMp3: vi.fn(),
+}))
 vi.mock('@/services/audioContext', () => ({ getTtsElement: vi.fn() }))
 
 function item(overrides: Partial<RadioNewsItem> = {}): RadioNewsItem {
