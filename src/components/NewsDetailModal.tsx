@@ -12,7 +12,7 @@ import type { FactCheckResult } from '@/types/factCheck'
 import CourseCard, { type CourseCardData } from './CourseCard' // ТЗ-229: «Материалы по теме»
 import SearchLessonCard, { type SearchLesson } from './SearchLessonCard' // ТЗ-229
 import { logAnalyticsEvent } from '@/lib/analytics' // ТЗ-229
-import { useNavigate } from 'react-router'
+import { useNavigate, useLocation } from 'react-router'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Share } from '@capacitor/share'
 import { Capacitor } from '@capacitor/core'
@@ -152,6 +152,46 @@ export default function NewsDetailModal({ slugOrId, onClose, onPrev, onNext }: P
   }, [slugOrId])
 
   useEffect(() => { load() }, [load])
+
+  // ТЗ-271: переход с checked-плашки — однократная прокидка к блоку «Факт-чекинг».
+  // Скроллит внешний оверлей; state очищаем, чтобы листание «Пред/След» не дёргало
+  // следующие статьи. Повтор после подгрузки «Материалов по теме» (они выше).
+  const location = useLocation()
+  const scrollToFactCheck = !!(location.state as { scrollToFactCheck?: boolean } | null)?.scrollToFactCheck
+  const scrolledForArticleId = useRef<string | null>(null)
+  const scrollSeqRef = useRef(0)
+  const [scrollRequest, setScrollRequest] = useState<{ articleId: string; seq: number } | null>(null)
+
+  useEffect(() => {
+    if (!scrollToFactCheck || !article || loading) return
+    if (scrolledForArticleId.current === article.id) return
+    scrolledForArticleId.current = article.id
+    setScrollRequest({ articleId: article.id, seq: ++scrollSeqRef.current })
+
+    const prevState = (location.state as Record<string, unknown> | null) || {}
+    const nextState: Record<string, unknown> = { ...prevState }
+    delete nextState.scrollToFactCheck
+    navigate(location.pathname, { replace: true, state: nextState })
+  }, [scrollToFactCheck, article, loading, location.pathname, location.state, navigate])
+
+  const materialsLoaded = materials !== null
+  useEffect(() => {
+    if (!scrollRequest || scrollRequest.articleId !== article?.id) return
+    let cancelled = false
+    const scrollNow = () => {
+      if (cancelled) return
+      document.getElementById('factcheck-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    let raf2 = 0
+    const raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(scrollNow) })
+    const retryTimer = window.setTimeout(scrollNow, 900)
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
+      clearTimeout(retryTimer)
+    }
+  }, [scrollRequest, article?.id, materialsLoaded])
 
   // Keyboard navigation
   // ТЗ-удаление-новости v1.3: гард на Escape — при открытом диалоге подтверждения
@@ -592,10 +632,12 @@ export default function NewsDetailModal({ slugOrId, onClose, onPrev, onNext }: P
                 )}
 
                 {/* Fact Check */}
-                <FactCheckSection
-                  article={article}
-                  onUpdate={(patch) => setArticle((prev) => (prev ? { ...prev, ...patch } : null))}
-                />
+                <div id="factcheck-section" className="scroll-mt-4">
+                  <FactCheckSection
+                    article={article}
+                    onUpdate={(patch) => setArticle((prev) => (prev ? { ...prev, ...patch } : null))}
+                  />
+                </div>
 
                 {/* Source Chain */}
                 {article.source_count > 1 && article.all_sources && (

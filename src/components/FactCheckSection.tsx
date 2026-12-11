@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { api, adminApi } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/hooks/useToast'
@@ -249,6 +250,19 @@ export default function FactCheckSection({ article, onUpdate }: Props) {
       </div>
     )
   }
+
+  // ТЗ-271: просмотр валидного результата на странице новости гасит плашку
+  // в «Непрочитанном» (однократно на news_id, без цикла инвалидации).
+  const queryClient = useQueryClient()
+  const seenForRef = useRef<string | null>(null)
+  const hasViewableResult = isLoggedIn && status === 'checked' && isV4Result(result) && !result.error
+  useEffect(() => {
+    if (!hasViewableResult || seenForRef.current === article.id) return
+    seenForRef.current = article.id
+    api.post(`/news/${article.id}/fact-check/seen`, {})
+      .then(() => { queryClient.invalidateQueries({ queryKey: ['unreadNews'] }) })
+      .catch(() => {})
+  }, [hasViewableResult, article.id, queryClient])
 
   const renderResult = () => {
     if (!result) return null

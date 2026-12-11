@@ -1468,6 +1468,28 @@ body.is-tv .scroll-container .text-\[11px\] {
   display: none;
 }
 
+/* ТЗ-271: плашки готового фактчека в «Непрочитанном». Глобальное правило выше
+   скрывает .text-xs/.text-[11px] внутри .scroll-container — для плашки явно
+   возвращаем бейдж, вердикт и CTA 10-foot кеглем и ужимаем заголовок до 2 строк. */
+body.is-tv .scroll-container .fc-plate .fc-badge,
+body.is-tv .scroll-container .fc-plate .fc-verdict,
+body.is-tv .scroll-container .fc-plate .fc-cta {
+  display: inline-flex;
+  font-size: 15px;
+  line-height: 1.3;
+}
+body.is-tv .fc-plate .fc-title {
+  font-size: 17px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+body.is-tv .fc-plate .fc-body {
+  padding: 14px;
+}
+
 /* PhoneSlideshow (скриншоты приложения, единственное использование —
    DownloadPage) на ТВ скрыт: галерея телефона на 10-foot экране не нужна */
 body.is-tv .phone-slideshow {

@@ -28,6 +28,11 @@ interface BorderGlowProps {
   sweepSignal?: number; // ТЗ-71: внешний счётчик-триггер пробега (IO отключается)
   lit?: boolean; // ТЗ-119: постоянное свечение (рамка видна всегда, угол вращается)
   onSweepEnd?: () => void; // ТЗ-203: колбэк завершения автопробега (~4 с)
+  sweepDelay?: number; // ТЗ-271: пауза перед стартом фаз (мс), дефолт 0
+  sweepAngleEnd?: number; // ТЗ-271: конечный угол пробега, дефолт 465
+  sweepScale?: number; // ТЗ-271: множитель длительностей фаз, дефолт 1
+  contentClassName?: string; // ТЗ-271: класс внутреннего контейнера, дефолт 'overflow-auto'
+  onSweepStart?: () => void; // ТЗ-271: фактический старт фаз (после sweepDelay, не под курсором)
 }
 
 function parseHSL(hslStr: string): { h: number; s: number; l: number } {
@@ -60,16 +65,27 @@ interface AnimateOpts {
   ease?: (t: number) => number; onUpdate: (v: number) => void; onEnd?: () => void;
 }
 
-function animateValue({ start = 0, end = 100, duration = 1000, delay = 0, ease = easeOutCubic, onUpdate, onEnd }: AnimateOpts) {
+function animateValue({ start = 0, end = 100, duration = 1000, delay = 0, ease = easeOutCubic, onUpdate, onEnd }: AnimateOpts): () => void {
+  let cancelled = false;
+  let rafId = 0;
   const t0 = performance.now() + delay;
   function tick() {
+    if (cancelled) return;
     const elapsed = performance.now() - t0;
-    const t = Math.min(elapsed / duration, 1);
+    const t = Math.min(Math.max(elapsed / duration, 0), 1);
     onUpdate(start + (end - start) * ease(t));
-    if (t < 1) requestAnimationFrame(tick);
+    if (t < 1) rafId = requestAnimationFrame(tick);
     else if (onEnd) onEnd();
   }
-  setTimeout(() => requestAnimationFrame(tick), delay);
+  // Гейт фаз через setTimeout→rAF сохранён; возвращаем отмену обоих.
+  const timerId = setTimeout(() => {
+    if (!cancelled) rafId = requestAnimationFrame(tick);
+  }, delay);
+  return () => {
+    cancelled = true;
+    clearTimeout(timerId);
+    if (rafId) cancelAnimationFrame(rafId);
+  };
 }
 
 const GRADIENT_POSITIONS = ['80% 55%', '69% 34%', '8% 6%', '41% 38%', '86% 85%', '82% 18%', '51% 4%'];
@@ -111,11 +127,19 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
   sweepSignal,
   lit = false,
   onSweepEnd,
+  sweepDelay = 0,
+  sweepAngleEnd = 465,
+  sweepScale = 1,
+  contentClassName = 'overflow-auto',
+  onSweepStart,
 }) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const [isHovered, setIsHovered] = useState(false);
   const isHoveredRef = useRef(false);
   const sweepLockRef = useRef(false);
+  const activeAnimationsRef = useRef<Array<() => void>>([]);
+  const sweepDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [cursorAngle, setCursorAngle] = useState(45);
   const [edgeProximity, setEdgeProximity] = useState(0);
   const [sweepActive, setSweepActive] = useState(false);
@@ -148,6 +172,7 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
   }, [getCenterOfElement]);
 
   const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (sweepActive) return; // ТЗ-271: во время пробега углом управляет только runSweep
     const card = cardRef.current;
     if (!card) return;
     const rect = card.getBoundingClientRect();
@@ -155,11 +180,19 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
     const y = e.clientY - rect.top;
     setEdgeProximity(getEdgeProximity(card, x, y));
     setCursorAngle(getCursorAngle(card, x, y));
-  }, [getEdgeProximity, getCursorAngle]);
+  }, [getEdgeProximity, getCursorAngle, sweepActive]);
 
   const handlePointerEnter = useCallback(() => {
     isHoveredRef.current = true;
     setIsHovered(true);
+    // ТЗ-271: курсор зашёл во время стартовой паузы — отменяем автопробег,
+    // отдаём рамку hover-свечению и освобождаем lock.
+    if (sweepDelayTimerRef.current) {
+      clearTimeout(sweepDelayTimerRef.current);
+      sweepDelayTimerRef.current = null;
+      sweepLockRef.current = false;
+      setSweepActive(false);
+    }
   }, []);
 
   const handlePointerLeave = useCallback(() => {
@@ -176,27 +209,59 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
     sweepLockRef.current = true;
 
     const angleStart = 110;
-    const angleEnd = 465;
-    setSweepActive(true);
-    setCursorAngle(angleStart);
-
-    animateValue({ duration: 500, onUpdate: v => setEdgeProximity(v / 100) });
-    animateValue({ ease: easeInCubic, duration: 1500, end: 50, onUpdate: v => {
-      setCursorAngle((angleEnd - angleStart) * (v / 100) + angleStart);
-    }});
-    animateValue({ ease: easeOutCubic, delay: 1500, duration: 2250, start: 50, end: 100, onUpdate: v => {
-      setCursorAngle((angleEnd - angleStart) * (v / 100) + angleStart);
-    }});
-    animateValue({ ease: easeInCubic, delay: 2500, duration: 1500, start: 100, end: 0,
-      onUpdate: v => setEdgeProximity(v / 100),
-      onEnd: () => {
+    const startPhases = () => {
+      sweepDelayTimerRef.current = null;
+      if (isHoveredRef.current) {
+        sweepLockRef.current = false;
         setSweepActive(false);
-        onSweepEnd?.();
-        // Небольшой запас после последнего кадра, чтобы не перезапустить мгновенно
-        setTimeout(() => { sweepLockRef.current = false; }, 100);
-      },
-    });
-  }, [animated, onSweepEnd]);
+        return;
+      }
+      onSweepStart?.();
+      setSweepActive(true);
+      setCursorAngle(angleStart);
+
+      activeAnimationsRef.current = [
+        animateValue({ duration: 500 * sweepScale, onUpdate: v => setEdgeProximity(v / 100) }),
+        animateValue({ ease: easeInCubic, duration: 1500 * sweepScale, end: 50, onUpdate: v => {
+          setCursorAngle((sweepAngleEnd - angleStart) * (v / 100) + angleStart);
+        }}),
+        animateValue({ ease: easeOutCubic, delay: 1500 * sweepScale, duration: 2250 * sweepScale, start: 50, end: 100, onUpdate: v => {
+          setCursorAngle((sweepAngleEnd - angleStart) * (v / 100) + angleStart);
+        }}),
+        animateValue({ ease: easeInCubic, delay: 2500 * sweepScale, duration: 1500 * sweepScale, start: 100, end: 0,
+          onUpdate: v => setEdgeProximity(v / 100),
+          onEnd: () => {
+            activeAnimationsRef.current = [];
+            setSweepActive(false);
+            onSweepEnd?.();
+            // Небольшой запас после последнего кадра, чтобы не перезапустить мгновенно
+            lockTimerRef.current = setTimeout(() => {
+              sweepLockRef.current = false;
+              lockTimerRef.current = null;
+            }, 100);
+          },
+        }),
+      ];
+    };
+
+    if (sweepDelay > 0) {
+      setSweepActive(true);
+      setCursorAngle(angleStart);
+      sweepDelayTimerRef.current = setTimeout(startPhases, sweepDelay);
+    } else {
+      startPhases();
+    }
+  }, [animated, sweepDelay, sweepAngleEnd, sweepScale, onSweepStart, onSweepEnd]);
+
+  // ТЗ-271: отмена всех таймеров и rAF при размонтировании.
+  useEffect(() => {
+    return () => {
+      activeAnimationsRef.current.forEach(cancel => cancel());
+      activeAnimationsRef.current = [];
+      if (sweepDelayTimerRef.current) clearTimeout(sweepDelayTimerRef.current);
+      if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (sweepSignal !== undefined) return; // ТЗ-71: внешнее управление — IO не нужен
@@ -346,7 +411,7 @@ const BorderGlow: React.FC<BorderGlowProps> = ({
         />
       </span>
 
-      <div className="flex flex-col relative overflow-auto z-[1]">
+      <div className={`flex flex-col relative z-[1] ${contentClassName}`}>
         {children}
       </div>
     </div>

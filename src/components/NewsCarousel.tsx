@@ -20,11 +20,12 @@ interface NewsCarouselProps {
   accentColor?: string
   headerAction?: ReactNode      // слот под кнопку в правой части шапки (например, «Прочитать всё»)
   hideArrowsOnMobile?: boolean  // скрыть стрелки пагинации на <sm (на таче — свайп)
+  trackClassName?: string       // ТЗ-271: вертикальные отступы трека под внешнее свечение (дефолт 'pb-1')
   children: ReactNode
 }
 
 export default forwardRef<HTMLDivElement, NewsCarouselProps>(function NewsCarousel(
-  { title, subtitle, count, accentColor = '#00D4FF', headerAction, hideArrowsOnMobile = false, children }: NewsCarouselProps,
+  { title, subtitle, count, accentColor = '#00D4FF', headerAction, hideArrowsOnMobile = false, trackClassName = 'pb-1', children }: NewsCarouselProps,
   forwardedRef: Ref<HTMLDivElement>
 ) {
   const localScrollRef = useRef<HTMLDivElement>(null)
@@ -122,7 +123,7 @@ export default forwardRef<HTMLDivElement, NewsCarouselProps>(function NewsCarous
 
         <div
           ref={setTrackRef}
-          className="flex gap-3 overflow-x-auto px-6 pb-1 scrollbar-hide scroll-container gpu-layer"
+          className={`flex gap-3 overflow-x-auto px-6 scrollbar-hide scroll-container gpu-layer ${trackClassName}`}
           style={{
             scrollbarWidth: 'none',
             msOverflowStyle: 'none',

@@ -11,10 +11,13 @@
  */
 
 import { useEffect, useState, useRef } from 'react'
-import { X, Link2, Lock, ShieldCheck, ShieldAlert, ShieldOff, Trash2, AlertCircle } from 'lucide-react'
+import { useNavigate } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { X, Link2, Lock, ShieldCheck, ShieldAlert, ShieldOff, Trash2, AlertCircle, Newspaper } from 'lucide-react'
 import { api, adminApi } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/hooks/useToast'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import { ResultTabs } from './ResultTabs'
 import ShareFactCheckButton from './ShareFactCheckButton'
 import DeleteFactCheckConfirmModal from '@/components/admin/DeleteFactCheckConfirmModal'
@@ -43,6 +46,13 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
   const [deleteLoading, setDeleteLoading] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const overlayRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const seenForRef = useRef<string | null>(null)
+
+  // ТЗ-271 (Android TV): фокус внутри модалки, возврат на элемент-источник при закрытии
+  useModalFocusTrap({ open: !!item, containerRef: panelRef })
 
   // При смене карточки сбрасываем и подгружаем полную запись
   useEffect(() => {
@@ -56,9 +66,10 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
       .get(`/fact-check/${encodeURIComponent(item.id)}`)
       .then((data) => {
         if (cancelled || !data) return
-        // ТЗ-245: перенимаем kind с сервера — заглушка карточки могла быть request
+        // ТЗ-245: перенимаем kind с сервера — заглушка карточки могла быть request.
+        // ТЗ-271: при failed старый result обнуляем, чтобы не показать старый вердикт вместо диагноза.
         setDetail((prev) =>
-          prev ? { ...prev, ...data, kind: data.kind ?? prev.kind, result: data.result || prev.result } : prev
+          prev ? { ...prev, ...data, kind: data.kind ?? prev.kind, result: data.status === 'failed' ? null : (data.result ?? prev.result) } : prev
         )
         if (typeof data.extracted_text === 'string' && data.extracted_text) {
           setExtractedText(data.extracted_text)
@@ -87,6 +98,24 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
     return () => document.removeEventListener('keydown', onKey)
   }, [item, onClose])
 
+  // ТЗ-271: просмотр результата/диагноза провала новости из любого входа
+  // гасит плашку в «Непрочитанном» (однократно на news_id, без цикла рендера).
+  const effectiveKind = detail?.kind ?? item?.kind
+  const effectiveStatus = detail?.status ?? item?.status
+  const hasViewableContent = !notFound && (
+    (!!detail?.result && effectiveStatus !== 'failed') ||
+    effectiveStatus === 'failed' ||
+    (!!detail?.error_message && effectiveStatus !== 'queued' && effectiveStatus !== 'in_progress')
+  )
+  const seenNewsId = isLoggedIn && item && effectiveKind === 'news' && hasViewableContent ? detail?.id ?? item.id : null
+  useEffect(() => {
+    if (!seenNewsId || seenForRef.current === seenNewsId) return
+    seenForRef.current = seenNewsId
+    api.post(`/news/${seenNewsId}/fact-check/seen`, {})
+      .then(() => { queryClient.invalidateQueries({ queryKey: ['unreadNews'] }) })
+      .catch(() => {})
+  }, [seenNewsId, queryClient])
+
   if (!item) return null
 
   // ТЗ-245/ТЗ-269: экран «не найдена» — только если показывать нечего;
@@ -102,6 +131,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
         style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}
       >
         <div
+          ref={panelRef}
           className="w-full max-w-[420px] rounded-[20px] p-6 relative text-center"
           style={{ background: '#0E0E0E', border: '1px solid #222' }}
         >
@@ -110,7 +140,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
           </p>
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-full text-sm font-semibold"
+            className="focusable px-4 py-2 rounded-full text-sm font-semibold"
             style={{ background: '#00D4FF', color: '#060606' }}
           >
             Закрыть
@@ -122,7 +152,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
 
   if (!detail) return null
 
-  const result: FactCheckResultV4 | null = detail.result || item.result || null
+  const result: FactCheckResultV4 | null = detail.status === 'failed' ? null : (detail.result || item.result || null)
   const label = result?.assessment?.credibility_label
   const score = result?.assessment?.credibility_score
   const color = verdictColor(label, score)
@@ -163,6 +193,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
       style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}
     >
       <div
+        ref={panelRef}
         className="w-full max-w-[720px] max-h-[85vh] overflow-y-auto rounded-[20px] p-6 relative"
         style={{ background: '#0E0E0E', border: '1px solid #222' }}
       >
@@ -210,7 +241,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
             {isAdmin && detail.kind === 'news' && result && !result.error && (
               <button
                 onClick={() => setShowDeleteConfirm(true)}
-                className="flex p-1 transition-colors shrink-0"
+                className="focusable flex p-1 transition-colors shrink-0"
                 style={{ color: '#6B7280' }}
                 onMouseEnter={e => (e.currentTarget.style.color = '#EF4444')}
                 onMouseLeave={e => (e.currentTarget.style.color = '#6B7280')}
@@ -225,7 +256,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
             )}
             <button
               onClick={onClose}
-              className="flex p-1 transition-colors shrink-0"
+              className="focusable flex p-1 transition-colors shrink-0"
               style={{ color: '#6B7280' }}
               onMouseEnter={e => (e.currentTarget.style.color = '#FFFFFF')}
               onMouseLeave={e => (e.currentTarget.style.color = '#6B7280')}
@@ -242,7 +273,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
             className="mb-4 rounded-xl px-4 py-3"
             style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}
           >
-            <summary className="text-xs cursor-pointer select-none" style={{ color: '#6B7280' }}>
+            <summary className="focusable text-xs cursor-pointer select-none" style={{ color: '#6B7280' }}>
               Проверяемый текст
             </summary>
             <p
@@ -289,7 +320,7 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
             {detail.error_message &&
               friendlyFactCheckJobError(detail.error_message) !== detail.error_message.trim() && (
                 <details className="mt-2">
-                  <summary className="text-[11px] cursor-pointer select-none" style={{ color: '#6B7280' }}>
+                  <summary className="focusable text-[11px] cursor-pointer select-none" style={{ color: '#6B7280' }}>
                     Технические детали
                   </summary>
                   <p className="text-[11px] mt-1 break-words" style={{ color: '#6B7280' }}>
@@ -302,6 +333,21 @@ export function FactCheckDetailModal({ item, onClose, onDeleted }: Props) {
           <p className="text-sm py-4" style={{ color: '#6B7280' }}>
             Результат недоступен.
           </p>
+        )}
+
+        {/* ТЗ-271: переход к самой новости из модалки проверки (в т.ч. failed) */}
+        {detail.kind === 'news' && (
+          <button
+            onClick={() => {
+              const target = (detail as { slug?: string | null }).slug || detail.id
+              onClose()
+              navigate(`/news/${target}`)
+            }}
+            className="focusable mt-4 flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-medium transition-colors hover:bg-white/5"
+            style={{ background: 'transparent', color: '#D1D5DB', border: '1px solid #333' }}
+          >
+            <Newspaper size={14} /> Открыть новость
+          </button>
         )}
       </div>
 

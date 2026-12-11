@@ -4,7 +4,7 @@
 
 ## Оболочка NewsCarousel
 
-Пропсы: `title`, `subtitle?`, `count?` (счётчик в шапке `(N)`), `accentColor?` (default `#00D4FF`), `headerAction?` (слот под кнопку справа в шапке), `hideArrowsOnMobile?`, `children` (трек карточек), `ref` (внешний доступ к скролл-контейнеру — используют FLIP-хуки и префетчер).
+Пропсы: `title`, `subtitle?`, `count?` (счётчик в шапке `(N)`), `accentColor?` (default `#00D4FF`), `headerAction?` (слот под кнопку справа в шапке), `hideArrowsOnMobile?`, `trackClassName?` (default `'pb-1'`; ТЗ-271 — вертикальные отступы трека под внешнее свечение `BorderGlow`), `children` (трек карточек), `ref` (внешний доступ к скролл-контейнеру — используют FLIP-хуки и префетчер).
 
 Устройство:
 
@@ -19,7 +19,13 @@
 
 - **Данные**: `GET /api/news?limit=20&page=N` (непрочитанные по тегам пользователя), `useInfiniteQuery` + sentinel — автодогрузка следующих порций, как «Вся лента» (ТЗ-177). Счётчик «Прочитать всё» — реальное число непрочитанных: `GET /api/news/unread-count` (ключ `['unreadNewsCount']`, оптимистичный декремент на карточку, 0 при read-all). `staleTime` 2 мин + `refetchInterval` 2 мин + `useNewsStream` (анимация появления новых карточек).
 - **Только живые карточки (ТЗ-230, 2026-11-26)**: бакеты «Пока вас не было» переехали из трека карусели в отдельный блок `BucketDigestBlock` под ней. В треке остались только реальные непрочитанные карточки, newest-first. «Прочитать всё» в шапке помечает все живые карточки и асинхронно вызывает `onMarkAllRead(keys)` из Home для синка бакетов с бэкендом.
-- **Empty state (ТЗ-236)**: при `articles.length === 0` всегда показывается плашка «Всё прочитано!» — даже когда ниже есть активные пилюли бакетов (раньше было условие `!hasActiveBuckets`, оставлявшее пустое место). Гард `portfolio.length === 0 → null` и скелетон загрузки сохранены.
+- **Empty state (ТЗ-236)**: при `articles.length === 0 && factcheckPending.length === 0` всегда показывается плашка «Всё прочитано!» — даже когда ниже есть активные пилюли бакетов. Скелетон загрузки сохранён.
+- **Плашки готового фактчека (ТЗ-271)**: `pages[0].factcheck_pending` (≤3) рендерятся первыми в треке (`trackClassName="pt-5 pb-5 -mt-2 -mb-4"`). Живут только в unread-режиме на стр. 1, в `unread-count` не входят, видны и при пустом портфеле тегов (`portfolio.length === 0 && factcheckPending.length === 0 → null`). Вне auto-read observer (без `data-news-id`/`cardRefs`). Цвет бейджа checked — `verdictColor(label, score)`; failed — красный «Не удалось».
+  - **Клик checked**: прямой `POST /news/:id/read` (минуя ранний `return` `markAsRead`), `POST /news/:id/fact-check/seen` прямым `fetch` с `keepalive: true`, оптимистическое удаление (`dismissedFcRef` + `setQueryData(['unreadNews'])`), переход на `/news/:slug` с `state: { background, scrollToFactCheck: true }` (`NewsDetailModal` однократно скроллит к `#factcheck-section` и чистит флаг из `location.state`).
+  - **Клик failed**: `FactCheckDetailModal` поверх главной (`seen` при открытии); плашка удерживается в DOM (`pinnedFailed`) до закрытия модалки + 50 мс, чтобы `useModalFocusTrap` вернул D-pad фокус на живую плашку (Android TV).
+  - **Акцент `BorderGlow`**: только у первой checked-плашки (`index === 0`): `sweepDelay={1000}`, `sweepAngleEnd={740}` (1.75 круга), `sweepScale={3.08}` (~13.4 с), `backgroundColor="#0E0E0E"`, `glowRadius={16}`; запуск по IO ≥0.6, один раз на `${news_id}:${ordered_at}` (`playedFcRef`), отмена при `pointerenter` во время паузы и на unmount, `prefers-reduced-motion` отключает автопробег. Остальные плашки — статика + hover.
+  - **TV-вёрстка (`.fc-plate`)**: в `index.css` явные `body.is-tv` правила для `.fc-badge`/`.fc-verdict`/`.fc-cta` (15px, `inline-flex` — глобальное скрытие `.text-xs` в `.scroll-container` их не трогает), заголовок 17px в 2 строки, паддинг 14px в высоте 225px.
+  - **«Прочитать всё»**: работает и при 0 новостях (если есть плашки), оптимистично сжигает плашки + `POST /news/read-all`, без дополнительных тостов.
 
 ## Блок «Пока вас не было» (BucketDigestBlock)
 

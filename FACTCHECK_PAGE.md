@@ -43,7 +43,7 @@ Deeplink: `/factcheck?r=<id>` открывает проверку в модал�
 | `src/pages/FactCheckPage.tsx` | страница: композер, активная проверка, карусели, модалки, гейтинг |
 | `src/hooks/useFactCheckRequestSSE.ts` | SSE-подписка на стрим проверки (только слушает; POST отдельно) |
 | `src/components/factCheck/FactCheckRequestCard.tsx` | карточка карусели: иконка типа, вердикт-бейдж, замок, дата |
-| `src/components/factCheck/FactCheckDetailModal.tsx` | детальная модалка полного результата |
+| `src/components/factCheck/FactCheckDetailModal.tsx` | детальная модалка полного результата / диагноза провала (ТЗ-271: `seen`, TV focus-trap, «Открыть новость») |
 | `src/components/factCheck/AiConsentModal.tsx` | диалог согласия на передачу файла оператору ИИ |
 | `src/components/FactCheckHomeBlock.tsx` | блок на главной после `GlobalNewsCarousel` |
 | `src/pages/account/DataTab.tsx` | вкладка «Ваши данные» в профиле |
@@ -71,6 +71,13 @@ Deeplink: `/factcheck?r=<id>` открывает проверку в модал�
 | `GET /auth/me` | флаг `ai_file_consent` |
 
 `PATCH /api/fact-check/:id/visibility` — заглушка 403 в v1, в UI не используется.
+
+| `POST /api/news/:id/fact-check/seen` | ТЗ-271: просмотр результата/диагноза новости заказавшим пользователем (`{ ok, already?, news_id }`, 404 если своего job нет) |
+
+**ТЗ-271 (`FactCheckDetailModal`, `FactCheckSection`):**
+- При `status === 'failed'` с сервера `result` обнуляется (`data.status === 'failed' ? null : (data.result ?? prev.result)`), чтобы вместо старого вердикта перепроверки показать диагноз провала.
+- Просмотр результата или диагноза провала новости (`kind === 'news'`) с любого входа (модалка на /factcheck, failed-плашка на главной, `FactCheckSection` на странице новости) шлёт `POST /seen` один раз на `news_id` (`seenForRef`) и инвалидирует `['unreadNews']`. Для `kind === 'request'` и share-страницы `seen` не вызывается.
+- Подключён `useModalFocusTrap` (`panelRef` на обеих ветвях, включая notFound), кнопки и `<summary>` «Технические детали» фокусируемы (`.focusable`), добавлена ghost-кнопка «Открыть новость» (`/news/:slug ?? id`).
 
 ## 4. Гейтинг и consent
 

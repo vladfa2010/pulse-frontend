@@ -9,11 +9,24 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router'
 import { FactCheckDetailModal } from '@/components/factCheck/FactCheckDetailModal'
 import { FactCheckRequestCard } from '@/components/factCheck/FactCheckRequestCard'
 import { api } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import type { FactCheckListItem, FactCheckResultV4 } from '@/types/factCheck'
+
+function renderModal(item: FactCheckListItem, onClose: () => void = () => {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <FactCheckDetailModal item={item} onClose={onClose} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
 
 vi.mock('@/lib/api', () => ({
   api: { get: vi.fn(), post: vi.fn() },
@@ -65,6 +78,7 @@ function makeItem(overrides: Partial<FactCheckListItem> = {}): FactCheckListItem
 describe('ТЗ-269: модалка провалившейся проверки', () => {
   beforeEach(() => {
     vi.mocked(useAuth).mockReturnValue({ isLoggedIn: true, user: { isAdmin: false } } as any)
+    vi.mocked(api.post).mockResolvedValue({ ok: true })
   })
   afterEach(() => {
     cleanup()
@@ -75,7 +89,7 @@ describe('ТЗ-269: модалка провалившейся проверки',
     const item = makeItem({ status: 'failed', error_message: 'KIMI_API_KEY not configured' })
     vi.mocked(api.get).mockResolvedValue(item)
 
-    render(<FactCheckDetailModal item={item} onClose={() => {}} />)
+    renderModal(item)
 
     await waitFor(() => expect(screen.getByText('Проверка не удалась')).toBeTruthy())
     expect(screen.getByText('Технический сбой сервиса проверки. Попробуйте повторить позже.')).toBeTruthy()
@@ -95,7 +109,7 @@ describe('ТЗ-269: модалка провалившейся проверки',
     })
     vi.mocked(api.get).mockResolvedValue(item)
 
-    render(<FactCheckDetailModal item={item} onClose={() => {}} />)
+    renderModal(item)
 
     await waitFor(() => expect(screen.getByText('Проверка не удалась')).toBeTruthy())
     expect(screen.getByText('Не удалось извлечь текст со страницы (меньше 100 символов)')).toBeTruthy()
@@ -107,7 +121,7 @@ describe('ТЗ-269: модалка провалившейся проверки',
     const item = makeItem({ status: 'checked', result: checkedResult })
     vi.mocked(api.get).mockRejectedValue({ status: 404 })
 
-    render(<FactCheckDetailModal item={item} onClose={() => {}} />)
+    renderModal(item)
 
     await waitFor(() => expect(screen.getByTestId('result-tabs')).toBeTruthy())
     expect(screen.getByText('Вердикт: Высокая')).toBeTruthy()
@@ -118,7 +132,7 @@ describe('ТЗ-269: модалка провалившейся проверки',
     const item = makeItem({ status: 'queued', result: null })
     vi.mocked(api.get).mockRejectedValue({ status: 404 })
 
-    render(<FactCheckDetailModal item={item} onClose={() => {}} />)
+    renderModal(item)
 
     await waitFor(() => expect(screen.getByText('Проверка не найдена или ссылка устарела')).toBeTruthy())
     expect(screen.queryByTestId('result-tabs')).toBeNull()
@@ -128,7 +142,7 @@ describe('ТЗ-269: модалка провалившейся проверки',
     const item = makeItem({ status: 'in_progress' })
     vi.mocked(api.get).mockResolvedValue(item)
 
-    render(<FactCheckDetailModal item={item} onClose={() => {}} />)
+    renderModal(item)
 
     await waitFor(() =>
       expect(screen.getByText(/Проверка ещё выполняется/)).toBeTruthy(),
