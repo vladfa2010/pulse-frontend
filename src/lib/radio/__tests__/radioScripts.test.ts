@@ -288,8 +288,8 @@ describe('календарь: голосовые строки', () => {
     expect(segs.some((s) => s.text.includes('в течение дня'))).toBe(true)
   })
 
-  it('пустой календарь — корректная фраза', () => {
-    expect(buildCalendarSegments([])[0].text).toContain('пуст')
+  it('пустой календарь — корректная фраза (ТЗ-256)', () => {
+    expect(buildCalendarSegments([])[0].text).toBe('Сегодня событий в вашем календаре нет.')
   })
 
   it('nextEventLine: ближайшее событие, прошедшие пропускаются', () => {

@@ -16,6 +16,19 @@
 import type { RadioNewsItem, RadioQuote, RadioSegment } from '@/types/radio'
 import { formatPrice } from '@/lib/format'
 import { helloWord } from './greeting'
+import { pluralHours } from './plural'
+
+/** ТЗ-256 задача 7: короткая новость без дубля «заголовок = текст» */
+function titleWithText(n: Pick<RadioNewsItem, 'title' | 'text'>): string {
+  const title = (n.title ?? '').trim()
+  const text = (n.text ?? '').trim()
+  return text && text !== title ? `${title}. ${text}` : title
+}
+
+/** ТЗ-256 задача 9: changePct Finam — от закрытия предыдущей сессии, не «за сутки» */
+function quoteChangePhrase(q: RadioQuote, digits: 1 | 2): string {
+  return `${q.changePct >= 0 ? 'плюс' : 'минус'} ${Math.abs(q.changePct).toFixed(digits)} процента к закрытию вчерашнего дня`
+}
 
 export interface MarketSummary {
   id: string
@@ -60,15 +73,25 @@ export function buildPersonalSummary(
   readIds: ReadonlySet<string>,
   quotes: RadioQuote[],
   topN = 4,
-  userTagNames: string[] = []
+  userTagNames: string[] = [],
+  opts?: { isLoggedIn?: boolean; hasAnyItems?: boolean }
 ): PersonalSummaryResult {
   const unread = uniqueStories(feed.filter((n) => !readIds.has(n.id)))
   const segs: RadioSegment[] = []
 
   if (unread.length === 0) {
+    // ТЗ-256 задача 6: различаем «всё прочитано», «нет тегов» и «гость без ленты»
+    const hasAny = opts?.hasAnyItems ?? feed.length > 0
+    const reason = hasAny
+      ? 'Вы всё прочитали — непропущенных новостей нет. Рынок никуда не убежал.'
+      : opts?.isLoggedIn === false
+        ? 'Новостей по общим темам сегодня немного. Войдите — будет персональная подборка.'
+        : userTagNames.length === 0
+          ? 'Лента пуста, потому что интересы не заданы. Отметьте темы — и я соберу персональный эфир.'
+          : 'Вы всё прочитали — непропущенных новостей нет. Рынок никуда не убежал.'
     segs.push({
       role: 'single',
-      text: `${helloWord()}! Персональное саммари. Вы всё прочитали — непропущенных новостей нет. Рынок никуда не убежал.`,
+      text: `${helloWord()}! Персональное саммари. ${reason}`,
     })
     return { segments: segs, pickedIds: new Set<string>() }
   }
@@ -94,7 +117,7 @@ export function buildPersonalSummary(
     top.forEach((n, i) => {
       segs.push({
         role: 'single',
-        text: `${ORDINALS[Math.min(i, 3)]}: ${n.title}. ${n.text}`,
+        text: `${ORDINALS[Math.min(i, 3)]}: ${titleWithText(n)}`,
       })
     })
     segs.push({
@@ -109,7 +132,9 @@ export function buildPersonalSummary(
   const matches = (n: RadioNewsItem) => n.tags.some((t) => tagSet.has(t.toLowerCase()))
   const mine = unread.filter(matches).sort((a, b) => b.score - a.score)
   const rest = unread.filter((n) => !matches(n)).sort((a, b) => b.score - a.score)
-  const picked = [...mine, ...rest].slice(0, topN)
+  const minePicked = mine.slice(0, topN)
+  const restPicked = rest.slice(0, Math.max(0, topN - minePicked.length))
+  const picked = [...minePicked, ...restPicked]
 
   segs.push({
     role: 'single',
@@ -120,11 +145,18 @@ export function buildPersonalSummary(
     }`,
   })
 
-  picked.forEach((n, i) => {
-    const isMine = matches(n)
+  // ТЗ-256 задача 8: без смешанных ординалов по перемешанной выборке —
+  // блок «ваши темы» без нумерации, затем «остальное ленты» без нумерации.
+  minePicked.forEach((n, i) => {
     segs.push({
       role: 'single',
-      text: `${ORDINALS[Math.min(i, 3)]}${isMine ? ', ваша тема' : ''}: ${n.title}. ${n.text}`,
+      text: i === 0 ? `Сначала ваша тема: ${titleWithText(n)}` : titleWithText(n),
+    })
+  })
+  restPicked.forEach((n, i) => {
+    segs.push({
+      role: 'single',
+      text: i === 0 ? `Остальное в ленте: ${titleWithText(n)}` : titleWithText(n),
     })
   })
 
@@ -140,7 +172,7 @@ export function buildPersonalSummary(
       .slice(0, 3)
       .map(
         (q) =>
-          `${q.name} — ${formatPrice(q.price)}${currencyWord(q) ? ' ' + currencyWord(q) : ''}, ${q.changePct >= 0 ? 'плюс' : 'минус'} ${Math.abs(q.changePct).toFixed(1)} процента за сутки`
+          `${q.name} — ${formatPrice(q.price)}${currencyWord(q) ? ' ' + currencyWord(q) : ''}, ${quoteChangePhrase(q, 1)}`
       )
       .join('; ')
     segs.push({ role: 'single', text: `В вашем наблюдении: ${parts}.` })
@@ -162,7 +194,7 @@ export function buildQuotesSegments(quotes: RadioQuote[]): RadioSegment[] {
   for (const q of quotes) {
     segs.push({
       role: 'single',
-      text: `${q.name}: ${formatPrice(q.price)}${currencyWord(q) ? ' ' + currencyWord(q) : ''}, ${q.changePct >= 0 ? 'плюс' : 'минус'} ${Math.abs(q.changePct).toFixed(2)} процента за сутки.`,
+      text: `${q.name}: ${formatPrice(q.price)}${currencyWord(q) ? ' ' + currencyWord(q) : ''}, ${quoteChangePhrase(q, 2)}.`,
     })
   }
   const sorted = [...quotes].sort((a, b) => a.changePct - b.changePct)
@@ -174,7 +206,7 @@ export function buildQuotesSegments(quotes: RadioQuote[]): RadioSegment[] {
     segs.push({
       role: 'single',
       text: allFlat
-        ? 'Заметных колебаний за сутки по вашему списку нет. Слежу за резкими движениями — если что-то дёрнется, скажу сразу.'
+        ? 'Заметных колебаний к закрытию вчерашнего дня по вашему списку нет. Слежу за резкими движениями — если что-то дёрнется, скажу сразу.'
         : `Лидер дня в вашем списке — ${leader.name}. Слабее всех — ${laggard.name}. Слежу за резкими движениями — если что-то дёрнется, скажу сразу.`,
     })
   }
@@ -182,12 +214,14 @@ export function buildQuotesSegments(quotes: RadioQuote[]): RadioSegment[] {
 }
 
 /** «общее саммари рынка»: формируется, когда накопился порог свежих новостей.
- *  score ≥ 8.5 — «срочное», ≥7 — «на заметку» (бывшие critical/high). */
+ *  score ≥ 8.5 — «срочное», ≥7 — «на заметку» (бывшие critical/high).
+ *  ТЗ-256 задача 10: accumulatedMs — длительность накопления freshCount для прогноза. */
 export function buildMarketSummary(
   feed: RadioNewsItem[],
   quotes: RadioQuote[],
   freshCount: number,
-  threshold: number
+  threshold: number,
+  accumulatedMs?: number
 ): MarketSummary {
   const stories = uniqueStories(feed)
   const reprints = feed.length - stories.length
@@ -210,13 +244,17 @@ export function buildMarketSummary(
       ? 'Котировки сейчас: ' +
         quotes
           .slice(0, 4)
-          .map(
-            (q) =>
-              `${q.name} ${formatPrice(q.price)} (${q.changePct >= 0 ? '+' : ''}${q.changePct.toFixed(1)}%)`
-          )
-          .join(', ') +
+          .map((q) => `${q.name} ${formatPrice(q.price)} (${quoteChangePhrase(q, 1)})`)
+          .join('; ') +
         '.'
       : ''
+
+  let nextSummaryLine = `Следующее саммари — когда накопится ещё ${threshold} свежих.`
+  if (accumulatedMs && accumulatedMs > 0 && freshCount > 0) {
+    const perHour = freshCount / (accumulatedMs / 3_600_000)
+    const hours = Math.max(1, Math.round(threshold / perHour))
+    nextSummaryLine = `Следующее саммари — примерно через ${hours} ${pluralHours(hours)} при текущем темпе ленты.`
+  }
 
   const text = [
     `Проанализировано ${freshCount} свежих новостей; ${reprints} перепечаток отфильтровано — повторов в эфире не будет.`,
@@ -225,7 +263,7 @@ export function buildMarketSummary(
     criticals.length > 0 ? `Срочное: ${criticals[0].title}.` : '',
     highs.length > 0 ? `На заметку: ${highs[0].title}.` : '',
     quoteLine,
-    `Следующее саммари — когда накопится ещё ${threshold} свежих.`,
+    nextSummaryLine,
   ]
     .filter(Boolean)
     .join(' ')
@@ -241,7 +279,7 @@ export function buildMarketSummary(
       : []),
     ...criticals.slice(0, 2).map((n) => ({
       role: 'single' as const,
-      text: `Срочное: ${n.title}. ${n.text}`,
+      text: `Срочное: ${titleWithText(n)}`,
     })),
     ...highs.slice(0, 1).map((n) => ({
       role: 'single' as const,
@@ -250,7 +288,7 @@ export function buildMarketSummary(
     ...(quoteLine ? [{ role: 'single' as const, text: quoteLine }] : []),
     {
       role: 'single',
-      text: `На этом саммари закончено. Следующее — когда накопится ещё ${threshold} свежих новостей.`,
+      text: `На этом саммари закончено. ${nextSummaryLine}`,
     },
   ]
 

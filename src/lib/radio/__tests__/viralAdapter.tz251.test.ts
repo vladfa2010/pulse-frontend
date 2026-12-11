@@ -20,6 +20,7 @@ let fetchViralTop: typeof import('@/lib/radio/viralAdapter').fetchViralTop
 let buildViralSegments: typeof import('@/lib/radio/viralAdapter').buildViralSegments
 let fetchMorningViralBrief: typeof import('@/lib/radio/viralAdapter').fetchMorningViralBrief
 let fetchMorningViralFallback: typeof import('@/lib/radio/viralAdapter').fetchMorningViralFallback
+let resetViralAdapterCaches: typeof import('@/lib/radio/viralAdapter').resetViralAdapterCaches
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -29,6 +30,7 @@ beforeEach(async () => {
   buildViralSegments = mod.buildViralSegments
   fetchMorningViralBrief = mod.fetchMorningViralBrief
   fetchMorningViralFallback = mod.fetchMorningViralFallback
+  resetViralAdapterCaches = mod.resetViralAdapterCaches
 })
 
 /** Реальная фикстура cascade-chart (ТЗ-253): times/ohlc, symbol может быть null.
@@ -121,7 +123,7 @@ describe('buildViralSegments — билдер сегментов (ТЗ-251/ТЗ-
       { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Нефть растёт', source: 'РБК', tags: ['нефть', 'рынок'], storyId: null },
     ])
     expect(segs.length).toBeGreaterThanOrEqual(2)
-    expect(segs[0].text).toContain('Самое обсуждаемое за сегодня')
+    expect(segs[0].text).toContain('Самое обсуждаемое за последние сутки')
     expect(segs[1].text).toContain('Первое место — Нефть растёт')
     expect(segs[1].text).toContain('5 источников')
     expect(segs[1].text).toContain('Темы: нефть, рынок')
@@ -246,7 +248,7 @@ describe('buildViralSegments — билдер сегментов (ТЗ-251/ТЗ-
     ])
     // Не бросает, возвращает сегменты без котировки
     expect(segs.length).toBeGreaterThanOrEqual(2)
-    expect(segs[0].text).toContain('Самое обсуждаемое за сегодня')
+    expect(segs[0].text).toContain('Самое обсуждаемое за последние сутки')
   })
 })
 
@@ -322,9 +324,11 @@ describe('fetchMorningViralFallback — фолбэк за сегодня (ТЗ-2
     mockGet.mockResolvedValueOnce({
       cascades: [{ cluster_id: 'c1', size: 5, first_news: { title: 'A', published_at: todayTs } }],
     })
+    resetViralAdapterCaches()
     let segs = await fetchMorningViralFallback()
     expect(segs![0].text).toContain('1 новый каскад')
 
+    resetViralAdapterCaches()
     mockGet.mockResolvedValueOnce({
       cascades: [
         { cluster_id: 'c1', size: 5, first_news: { title: 'A', published_at: todayTs } },
@@ -334,6 +338,7 @@ describe('fetchMorningViralFallback — фолбэк за сегодня (ТЗ-2
     segs = await fetchMorningViralFallback()
     expect(segs![0].text).toContain('2 новых каскада')
 
+    resetViralAdapterCaches()
     mockGet.mockResolvedValueOnce({
       cascades: [1, 2, 3, 4, 5].map((i) => ({
         cluster_id: `c${i}`,

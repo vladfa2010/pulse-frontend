@@ -105,4 +105,7 @@ export interface RadioQueueEntry {
   segments: RadioSegment[]
   /** ТЗ-254: speakCustom-псевдозапись (саммари, бриф) — marking-колбэк не вызывается */
   isCustom?: boolean
+  /** ТЗ-256: вызывается один раз после проигрывания последнего сегмента записи
+   *  (например, архивация озвученных бакетов «Пока вас не было»). При skip/stop не вызывается. */
+  onComplete?: () => void
 }

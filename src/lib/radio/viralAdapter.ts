@@ -8,16 +8,7 @@
  */
 import { api } from '@/lib/api'
 import type { RadioSegment } from '@/types/radio'
-import { pluralSources } from './scripts'
-
-/** ТЗ-251: плюрализация «каскад / каскада / каскадов» */
-function pluralCascades(n: number): string {
-  const mod10 = n % 10
-  const mod100 = n % 100
-  if (mod10 === 1 && mod100 !== 11) return 'новый каскад'
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'новых каскада'
-  return 'новых каскадов'
-}
+import { pluralSources, pluralCascades, pluralCascadeCount, pluralHours, pluralMinutes } from './plural'
 
 /** Топ вирального каскада для эфира */
 export interface ViralTopItem {
@@ -28,6 +19,15 @@ export interface ViralTopItem {
   source: string
   tags: string[]
   storyId: string | null
+}
+
+interface RawCascade {
+  cluster_id: string
+  size: number
+  life_min: number
+  first_news?: { title?: string; source?: string; published_at?: string }
+  tags?: string[]
+  story_id?: string | null
 }
 
 /** Инструмент каскада из /market/cascade-chart (реальная схема бэкенда, ТЗ-253) */
@@ -46,52 +46,62 @@ interface CascadeChartData {
   news_markers?: Array<{ published_at: string; title: string }>
 }
 
-/** Кэш 60 с для /market/cascades */
-let cascadesCache: { at: number; data: ViralTopItem[] } | null = null
+/** Общий кэш 60 с сырого окна /market/cascades?window=24h (ТЗ-256: топ + сводка в приветствии) */
+let rawCascadesCache: { at: number; data: RawCascade[] | null } | null = null
 const CASCADES_TTL_MS = 60_000
 
 /** Кэш 15 мин для /market/cascade-chart (по clusterId) */
 const chartCache = new Map<string, { at: number; data: CascadeChartData | null }>()
 const CHART_TTL_MS = 15 * 60_000
 
+/** Сброс модульных кэшей (для тестов) */
+export function resetViralAdapterCaches(): void {
+  rawCascadesCache = null
+  chartCache.clear()
+}
+
+/** Полуночь МСК текущих суток (ms UTC) — независимо от локальной tz браузера */
+function mskMidnightMs(nowMs = Date.now()): number {
+  const MSK_OFFSET_MS = 3 * 60 * 60 * 1000
+  const DAY_MS = 24 * 60 * 60 * 1000
+  return Math.floor((nowMs + MSK_OFFSET_MS) / DAY_MS) * DAY_MS - MSK_OFFSET_MS
+}
+
+async function fetchCascades24hRaw(): Promise<RawCascade[] | null> {
+  const now = Date.now()
+  if (rawCascadesCache && now - rawCascadesCache.at < CASCADES_TTL_MS) {
+    return rawCascadesCache.data
+  }
+  try {
+    const data = (await api.get('/market/cascades?window=24h')) as { cascades?: RawCascade[] }
+    const list = data.cascades ?? []
+    rawCascadesCache = { at: now, data: list }
+    return list
+  } catch {
+    return null
+  }
+}
+
 /**
  * GET /api/market/cascades?window=24h → топ-3 по size.
  * Фильтры: life_min >= 30 (не мгновенный всплеск), size >= 3.
  */
 export async function fetchViralTop(): Promise<ViralTopItem[] | null> {
-  const now = Date.now()
-  if (cascadesCache && now - cascadesCache.at < CASCADES_TTL_MS) {
-    return cascadesCache.data
-  }
-  try {
-    const data = (await api.get('/market/cascades?window=24h')) as {
-      cascades?: Array<{
-        cluster_id: string
-        size: number
-        life_min: number
-        first_news?: { title?: string; source?: string }
-        tags?: string[]
-        story_id?: string | null
-      }>
-    }
-    const items: ViralTopItem[] = (data.cascades ?? [])
-      .filter((c) => c.size >= 3 && c.life_min >= 30)
-      .sort((a, b) => b.size - a.size)
-      .slice(0, 3)
-      .map((c) => ({
-        clusterId: c.cluster_id,
-        size: c.size,
-        lifeMin: c.life_min,
-        title: c.first_news?.title ?? 'Без названия',
-        source: c.first_news?.source ?? '',
-        tags: c.tags ?? [],
-        storyId: c.story_id ?? null,
-      }))
-    cascadesCache = { at: now, data: items }
-    return items
-  } catch {
-    return null
-  }
+  const list = await fetchCascades24hRaw()
+  if (!list) return null
+  return list
+    .filter((c) => c.size >= 3 && c.life_min >= 30)
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 3)
+    .map((c) => ({
+      clusterId: c.cluster_id,
+      size: c.size,
+      lifeMin: c.life_min,
+      title: c.first_news?.title ?? 'Без названия',
+      source: c.first_news?.source ?? '',
+      tags: c.tags ?? [],
+      storyId: c.story_id ?? null,
+    }))
 }
 
 /**
@@ -119,24 +129,6 @@ export async function fetchCascadeChart(clusterId: string): Promise<CascadeChart
     chartCache.set(clusterId, { at: now, data: null })
     return null
   }
-}
-
-/** Плюрализация «час / часа / часов» */
-function pluralHours(n: number): string {
-  const mod10 = n % 10
-  const mod100 = n % 100
-  if (mod10 === 1 && mod100 !== 11) return 'час'
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'часа'
-  return 'часов'
-}
-
-/** Плюрализация «минута / минуты / минут» */
-function pluralMinutes(n: number): string {
-  const mod10 = n % 10
-  const mod100 = n % 100
-  if (mod10 === 1 && mod100 !== 11) return 'минута'
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'минуты'
-  return 'минут'
 }
 
 /** Форматирование длительности каскада для озвучки */
@@ -180,17 +172,17 @@ export async function buildViralSegments(top: ViralTopItem[]): Promise<RadioSegm
   } catch (err: any) {
     // ТЗ-253: любое исключение → минимальный сегмент, эфир не прерывается
     console.warn(`[ViralAdapter] buildViralSegments failed: ${err?.message?.slice(0, 80)}`)
-    return [{ role: 'single', text: 'Самое обсуждаемое за сегодня.' }]
+    return [{ role: 'single', text: 'Самое обсуждаемое за последние сутки.' }]
   }
 }
 
 async function buildViralSegmentsInner(top: ViralTopItem[]): Promise<RadioSegment[]> {
   const segments: RadioSegment[] = []
 
-  // Вводная фраза
+  // Вводная фраза (ТЗ-256 задача 14: окно API — 24ч)
   segments.push({
     role: 'single',
-    text: 'Самое обсуждаемое за сегодня.',
+    text: 'Самое обсуждаемое за последние сутки.',
   })
 
   // По каждому топу — фраза с котировочной связкой
@@ -273,30 +265,45 @@ export async function fetchMorningViralBrief(): Promise<RadioSegment[] | null> {
 
 /** Фолбэк утреннего брифа: /cascades за сегодня с 00:00 МСК */
 export async function fetchMorningViralFallback(): Promise<RadioSegment[] | null> {
-  try {
-    const data = (await api.get('/market/cascades?window=24h')) as {
-      cascades?: Array<{
-        cluster_id: string
-        size: number
-        first_news?: { title?: string; published_at?: string }
-      }>
-    }
-    // Полуночь МСК без зависимости от локальной tz браузера:
-    // floor((now + 3ч) / 24ч) * 24ч - 3ч — всегда 00:00 МСК текущего дня.
-    const MSK_OFFSET_MS = 3 * 60 * 60 * 1000
-    const DAY_MS = 24 * 60 * 60 * 1000
-    const mskMidnight = Math.floor((Date.now() + MSK_OFFSET_MS) / DAY_MS) * DAY_MS - MSK_OFFSET_MS
+  const list = await fetchCascades24hRaw()
+  if (!list) return null
+  const mskMidnight = mskMidnightMs()
+  const today = list.filter((c) => {
+    const pub = c.first_news?.published_at
+    return pub && new Date(pub).getTime() >= mskMidnight
+  })
 
-    const today = (data.cascades ?? []).filter((c) => {
-      const pub = c.first_news?.published_at
-      return pub && new Date(pub).getTime() >= mskMidnight
-    })
+  if (today.length === 0) return null
+  const top = [...today].sort((a, b) => b.size - a.size)[0]
+  const text = `За сегодня ${today.length} ${pluralCascades(today.length)}, крупнейший — ${top.first_news?.title ?? 'без названия'} (${top.size} ${pluralSources(top.size)}).`
+  return [{ role: 'single', text }]
+}
 
-    if (today.length === 0) return null
-    const top = today.sort((a, b) => b.size - a.size)[0]
-    const text = `За сегодня ${today.length} ${pluralCascades(today.length)}, крупнейший — ${top.first_news?.title ?? 'без названия'} (${top.size} ${pluralSources(top.size)}).`
-    return [{ role: 'single', text }]
-  } catch {
-    return null
+/**
+ * ТЗ-256 задача 2: утренняя (5–12) / вечерняя (18–24) сводка каскадов с 00:00 МСК
+ * вместо случайного MOOD в приветствии. Считается на фронте из уже кэшированного
+ * окна /market/cascades?window=24h; пусто или другие часы → null (обычный MOOD).
+ */
+export async function fetchTodayCascadesGreeting(d = new Date()): Promise<string | null> {
+  const h = d.getHours()
+  const isMorning = h >= 5 && h < 12
+  const isEvening = h >= 18 && h < 24
+  if (!isMorning && !isEvening) return null
+
+  const list = await fetchCascades24hRaw()
+  if (!list) return null
+  const mskMidnight = mskMidnightMs(d.getTime())
+  const today = list.filter((c) => {
+    const pub = c.first_news?.published_at
+    return pub && new Date(pub).getTime() >= mskMidnight
+  })
+  if (today.length === 0) return null
+
+  const top = [...today].sort((a, b) => b.size - a.size)[0]
+  const title = top.first_news?.title ?? 'без названия'
+  const countWord = pluralCascadeCount(today.length)
+  if (isMorning) {
+    return `Пока вы отдыхали, произошло: ${today.length} ${countWord}, крупнейший — ${title}, ${top.size} ${pluralSources(top.size)}.`
   }
+  return `За день — ${today.length} ${countWord}, самый обсуждаемый — ${title}.`
 }

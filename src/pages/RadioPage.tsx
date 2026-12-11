@@ -40,10 +40,10 @@ import { useFinamWatchlist } from '@/hooks/useFinamWatchlist'
 import { useRadioLocalConfig } from '@/hooks/useRadioLocalConfig'
 import { fetchUserTags, buildTagMap } from '@/lib/radio/tagMap'
 import { adaptPulseToNewsItem } from '@/lib/radio/newsAdapter'
-import { adaptCalendarToday, buildCalendarSegments } from '@/lib/radio/calendarAdapter'
+import { adaptCalendarToday, buildCalendarSegments, nextEventLine } from '@/lib/radio/calendarAdapter'
 import { getCalendar } from '@/lib/calendarApi'
 import { buildGreeting } from '@/lib/radio/greeting'
-import { pluralSources } from '@/lib/radio/scripts'
+import { pluralSources } from '@/lib/radio/plural'
 import { beep, beepCritical, unlockAudio } from '@/lib/radio/sound'
 import { playSfxCueFromLibrary } from '@/lib/radio/sfx' // TZ71: SFX-библиотека
 import {
@@ -59,9 +59,17 @@ import {
   buildViralSegments,
   fetchMorningViralBrief,
   fetchMorningViralFallback,
+  fetchTodayCascadesGreeting,
   type ViralTopItem,
 } from '@/lib/radio/viralAdapter'
+import {
+  fetchIndexQuote,
+  buildIndexSegments,
+  type IndexQuoteData,
+} from '@/lib/radio/adapters/indexAdapter'
+import { buildBucketStep } from '@/lib/radio/adapters/bucketsAdapter'
 import { loadMp3 } from '@/lib/radio/mp3Cache'
+import { sanitizeForTts } from '@/lib/radio/ttsSanitizer'
 import { Header } from '@/components/radio/Header'
 import { TickerBar } from '@/components/radio/TickerBar'
 import { Watchlist } from '@/components/radio/Watchlist'
@@ -74,7 +82,7 @@ import { SettingsPanel } from '@/components/radio/SettingsPanel'
 import { AdminPanel } from '@/components/radio/AdminPanel'
 import { FeedBlurOverlay } from '@/components/radio/FeedBlurOverlay'
 import { useMusic } from '@/contexts/MusicContext'
-import type { NewsArticle } from '@/types/news'
+import type { NewsArticle, BucketPayload } from '@/types/news'
 import type { RadioNewsItem, RadioCalendarEvent, RadioReadMode, RadioSegment } from '@/types/radio'
 
 const FRESH_HIGHLIGHT_MS = 4000
@@ -120,12 +128,14 @@ export default function RadioPage() {
   // ─── Лента: непрочитанные по тегам (GET /api/news) ───
   const { data: feedResponse } = useQuery({
     queryKey: ['radio', 'feed'],
-    queryFn: async (): Promise<{ articles: NewsArticle[] }> =>
-      (await api.get('/news')) as { articles: NewsArticle[] },
+    queryFn: async (): Promise<{ articles: NewsArticle[]; buckets?: BucketPayload[] }> =>
+      (await api.get('/news')) as { articles: NewsArticle[]; buckets?: BucketPayload[] },
     enabled: isLoggedIn && userTags.length > 0,
     staleTime: 30 * 1000,
   })
   const rawArticles = feedResponse?.articles ?? []
+  // ТЗ-256 задача 16: закрытые непросмотренные бакеты из того же ответа /api/news
+  const radioBuckets = feedResponse?.buckets ?? []
   const baseFeed = useMemo(
     () => rawArticles.map((a) => adaptPulseToNewsItem(a, userTagIds, tagMap)),
     [rawArticles, userTagIds, tagMap]
@@ -181,6 +191,11 @@ export default function RadioPage() {
   const [marketDialog, setMarketDialog] = useState<RadioSegment[] | null>(null)
   // ТЗ-251: топ виральных каскадов за сегодня (кэш 60 с на адаптере)
   const [viralTop, setViralTop] = useState<ViralTopItem[] | null>(null)
+  // ТЗ-256: шаг 1.5 (IMOEX) и утренняя/вечерняя сводка каскадов для приветствия
+  const [indexQuote, setIndexQuote] = useState<IndexQuoteData | null>(null)
+  const [todayCascadesLine, setTodayCascadesLine] = useState<string | null>(null)
+  /** ТЗ-256 задача 10: начало интервала накопления freshAcc (для темпа саммари) */
+  const freshSinceRef = useRef(Date.now())
 
   // ─── Прочитанность: озвученное = прочитано (ТЗ-254 v4) — пометка по факту старта звука ───
   // ТЗ-50: после POST /read — дебаунс-инвалидация ['radio','feed'], иначе счётчик
@@ -375,6 +390,8 @@ export default function RadioPage() {
       speech.speakCustom('Свежий обзор', marketFresh.segments)
       return
     }
+    // ТЗ-256 задача 10: замер интервала ДО await — сброс freshSinceRef не исказит темп
+    const accumulatedMs = Date.now() - freshSinceRef.current
     return (async () => {
       // ТЗ-251: утренний бриф виральности — перед основным обзором.
       // Фолбэк обязателен: ночной прогон может не отработать.
@@ -406,7 +423,8 @@ export default function RadioPage() {
           feedRef.current,
           quotesRef.current,
           freshAcc,
-          cfgRef.current.threshold
+          cfgRef.current.threshold,
+          accumulatedMs
         )
         setMarketFresh(fallback)
         speech.speakCustom('Свежий обзор', fallback.segments)
@@ -414,9 +432,9 @@ export default function RadioPage() {
     })()
   }, [speech, marketFresh, freshAcc])
 
-  // ─── Запуск эфира (ТЗ-53): приветствие → общее саммари → персональное →
-  // топ новостей по score → полный календарь. Контекст → личная выжимка →
-  // детали → что смотреть дальше. Кнопки саммари/календаря остаются для ручного запроса.
+  // ─── Запуск эфира (ТЗ-53 + ТЗ-256): приветствие → IMOEX → ближайшее событие →
+  // бакеты «Пока вас не было» → общее саммари → виральность → персональное →
+  // топ новостей по score → полный календарь (или фраза о пустом календаре).
   const startBroadcast = useCallback(async () => {
     // ТЗ-54: защита от race condition на двойное нажатие ▶ эфир — второй
     // клик во время эфира no-op (рестарт доступен через ■ стоп)
@@ -462,11 +480,47 @@ export default function RadioPage() {
       .sort((a, b) => b.score - a.score)
       .slice(0, cfgRef.current.broadcastLimit)
 
-    // 1. Приветствие (без calLine — календарь целиком звучит на шаге 5)
-    //    ТЗ-64: гостю buildGreeting добавляет CTA-блок про персонализацию.
+    // 1. Приветствие (ТЗ-256: pickedCount = реальный размер очереди новостей;
+    //    утром/вечером сводка каскадов заменяет случайный MOOD)
     speech.speakCustom('Приветствие', [
-      { role: 'single', text: buildGreeting(unreadForNews.length, new Date(), isLoggedIn) },
+      {
+        role: 'single',
+        text: buildGreeting(
+          unreadAll.length,
+          unreadForNews.length,
+          new Date(),
+          isLoggedIn,
+          todayCascadesLine ?? undefined
+        ),
+      },
     ])
+
+    // 1.5. ТЗ-256 задача 1: IMOEX после приветствия (молча пропускаем при сбое ISS)
+    try {
+      const quote = indexQuote ?? (await fetchIndexQuote())
+      if (quote) speech.speakCustom('Ситуация на рынках', buildIndexSegments(quote))
+    } catch {
+      // внешний источник недоступен — эфир продолжается без шага 1.5
+    }
+
+    // 1.6. ТЗ-256 задача 12 (по критерию №1): ближайшее событие календаря после IMOEX
+    const calLine = nextEventLine(calendarEvents, new Date())
+    if (calLine) {
+      speech.speakCustom('Ближайшее в календаре', [{ role: 'single', text: calLine }])
+    }
+
+    // 1.7. ТЗ-256 задача 16: бакеты «Пока вас не было»; архивируем ровно озвученные
+    //      слоты ПОСЛЕ завершения проигрывания шага (onComplete), не при старте.
+    const bucketStep = buildBucketStep(radioBuckets)
+    if (bucketStep) {
+      speech.speakCustom('Пока вас не было', bucketStep.segments, () => {
+        void Promise.allSettled(
+          bucketStep.spokenKeys.map((key) => api.post(`/news/buckets/${key}/read`, {}))
+        ).then(() => {
+          queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
+        })
+      })
+    }
 
     // 2. Общее саммари рынка — ТЗ-57: диалог host+guest (Minimax chat, кэш 6ч
     //    на бэке, префетч в стейте marketDialog). Fallback на plain text кэша
@@ -482,7 +536,7 @@ export default function RadioPage() {
       }
     }
 
-    // 2.5. ТЗ-251: «Самое виральное за сегодня» — между саммари рынка и
+    // 2.5. ТЗ-251: «Самое виральное за последние сутки» — между саммари рынка и
     //      персональным саммари. Только если блок включён и есть данные.
     //      ТЗ-253: try/catch — блок виральности никогда не прерывает эфир.
     if (cfgRef.current.blocks.viral !== false && viralTop && viralTop.length > 0) {
@@ -498,6 +552,7 @@ export default function RadioPage() {
 
     // 3. Персональное саммари: API → фолбэк. Без интересов пропускаем —
     //    общее саммари уже сказало «интересы не заданы, главные сюжеты».
+    const hasAnyItems = baseFeed.length > 0 || liveItems.length > 0 || readIds.size > 0
     let pickedIds = new Set<string>()
     if (userTagNames.length > 0) {
       try {
@@ -513,7 +568,8 @@ export default function RadioPage() {
           readIds,
           quotesRef.current,
           cfgRef.current.summaryTopN,
-          userTagNames
+          userTagNames,
+          { isLoggedIn, hasAnyItems }
         )
         pickedIds = result.pickedIds
         speech.speakCustom('Персональное саммари', result.segments)
@@ -533,11 +589,11 @@ export default function RadioPage() {
         speech.enqueue(n, `эфир · ${i + 1} из ${arr.length}${clusterLabel}`, readModeRef.current)
       })
 
-    // 5. Полный календарь
-    if (cfgRef.current.blocks.calendar && calendarEvents.length > 0) {
+    // 5. Полный календарь (ТЗ-256 задача 12: пустой календарь тоже проговаривается)
+    if (cfgRef.current.blocks.calendar) {
       speech.speakCustom('Повестка дня', buildCalendarSegments(calendarEvents))
     }
-  }, [speech, calendarEvents, marketCached, readIds, userTagNames, isLoggedIn, viralTop])
+  }, [speech, calendarEvents, marketCached, marketDialog, readIds, userTagNames, isLoggedIn, viralTop, indexQuote, todayCascadesLine, radioBuckets, baseFeed.length, liveItems.length, queryClient])
 
   // ТЗ-50: единственный съём оверлея — запуск эфира большой кнопкой
   const launchBroadcast = useCallback(() => {
@@ -567,12 +623,13 @@ export default function RadioPage() {
           readIds,
           quotesRef.current,
           cfgRef.current.summaryTopN,
-          userTagNames
+          userTagNames,
+          { isLoggedIn, hasAnyItems: baseFeed.length > 0 || liveItems.length > 0 || readIds.size > 0 }
         )
         speech.speakCustom('Персональное саммари', result.segments)
       }
     })()
-  }, [speech, readIds, userTagNames, marketDialog])
+  }, [speech, readIds, userTagNames, isLoggedIn, baseFeed.length, liveItems.length])
 
   const readCalendar = useCallback(() => {
     unlockAudio()
@@ -606,6 +663,14 @@ export default function RadioPage() {
     return () => { cancelled = true }
   }, [config.blocks.viral, viralTop])
 
+  // ТЗ-256: префетч IMOEX (публичный, кэш 60 с) и утренней/вечерней сводки каскадов
+  useEffect(() => {
+    let cancelled = false
+    fetchIndexQuote().then((q) => { if (!cancelled && q) setIndexQuote(q) })
+    fetchTodayCascadesGreeting().then((line) => { if (!cancelled && line) setTodayCascadesLine(line) })
+    return () => { cancelled = true }
+  }, [])
+
   // ТЗ-59, C: префетч mp3 диалога — через 5 сек после появления marketDialog
   // параллельно грузим все сегменты в общий mp3Cache. К моменту ▶ Эфир
   // реплики играют без пауз (TTFB Minimax спрятан в фон). Голоса — из
@@ -620,7 +685,7 @@ export default function RadioPage() {
         marketDialog.map((seg) => {
           const voiceId = seg.role === 'guest' ? guestVoice : hostVoice
           const pitch = seg.role === 'guest' && guestVoice === hostVoice ? 2 : 0
-          return loadMp3(seg.text, voiceId, speech.rate, pitch).catch(() => null)
+          return loadMp3(sanitizeForTts(seg.text), voiceId, speech.rate, pitch).catch(() => null)
         }),
       ).then(() => console.log(`[Radio] prefetched ${marketDialog.length} mp3`))
     }, 5000)
@@ -664,8 +729,9 @@ export default function RadioPage() {
     if (marketFresh || freshAcc < config.threshold || thresholdMetRef.current) return
     thresholdMetRef.current = true
     const t = setTimeout(() => {
-      readMarketSummary()
+      void readMarketSummary()
       setFreshAcc(0)
+      freshSinceRef.current = Date.now()
       thresholdMetRef.current = false
     }, 300)
     return () => clearTimeout(t)

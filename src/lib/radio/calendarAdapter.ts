@@ -50,7 +50,8 @@ export function adaptCalendarToday(response: CalendarResponse): RadioCalendarEve
 /** «Что сегодня»: зачитать повестку дня */
 export function buildCalendarSegments(events: RadioCalendarEvent[]): RadioSegment[] {
   if (events.length === 0) {
-    return [{ role: 'single', text: 'Календарь на сегодня пуст — важных событий не запланировано.' }]
+    // ТЗ-256 задача 12: пустой календарь проговаривается, а не молчит
+    return [{ role: 'single', text: 'Сегодня событий в вашем календаре нет.' }]
   }
   const segs: RadioSegment[] = [
     { role: 'single', text: `Повестка дня. Событий на сегодня: ${events.length}.` },

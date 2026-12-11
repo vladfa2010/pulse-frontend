@@ -1,5 +1,6 @@
 /** приветствие по времени суток — радио знает, когда юзер пришёл.
- *  Порт radio-app/src/lib/greeting.ts без правок (ТЗ-44, задача 2). */
+ *  Порт radio-app/src/lib/greeting.ts (ТЗ-44 задача 2; ТЗ-256 задачи 2–5). */
+import { unreadWord } from './plural'
 
 export function timeOfDay(d = new Date()): 'night' | 'morning' | 'day' | 'evening' {
   const h = d.getHours()
@@ -37,6 +38,10 @@ const MOOD: Record<string, string[]> = {
   morning: [
     'Пока вы пили кофе, лента не спала.',
     'Рынки уже проснулись — давайте наверстаем.',
+    // ТЗ-256 задача 3: живость утреннего пула
+    'Пока вы пили чай, лента не спала.',
+    'Пока вы пили утренний стакан воды, лента не спала.',
+    'Утренняя смена эфира на месте.',
   ],
   day: ['Середина дня — самое время свериться с лентой.', 'Дневная смена эфира на месте.'],
   evening: [
@@ -64,20 +69,27 @@ export function greetingShort(d = new Date()): string {
 }
 
 /** голосовое приветствие при запуске эфира
- *  ТЗ-64: 3-й параметр isLoggedIn — гостю после стандартного приветствия
- *  добавляется CTA-блок про персонализацию (без давления, sound tag пауза). */
-export function buildGreeting(unreadCount: number, d = new Date(), isLoggedIn = true): string {
+ *  ТЗ-64: isLoggedIn — гостю добавляется CTA-блок про персонализацию.
+ *  ТЗ-256 задачи 2/4/5: moodOverride (утренняя/вечерняя сводка каскадов вместо MOOD),
+ *  плюрализация непрочитанных и связка pickedCount из unreadCount. */
+export function buildGreeting(
+  unreadCount: number,
+  pickedCount: number,
+  d = new Date(),
+  isLoggedIn = true,
+  moodOverride?: string
+): string {
   const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
   // ТЗ-62: «ПУЛЬС» кириллицей — TTS читает как русское слово; латиница PULSE
   // уезжала в англо-подобное прочтение.
   const hello = `${HELLO[timeOfDay(d)]}! С вами радио ПУЛЬС. Сегодня ${DOW[d.getDay()]}, на часах ${time}.`
-  const mood = pick(MOOD[timeOfDay(d)])
-  // ТЗ-62: при 0 непрочитанных эфир всё равно полезен (саммари, персональное,
-  // календарь) — фраза перекидывает мост к диалогу о сводке рынка.
+  const mood = moodOverride ?? pick(MOOD[timeOfDay(d)])
   const state =
-    unreadCount > 0
-      ? `У вас ${unreadCount} непрочитанных. Начну с самого важного.`
-      : 'Нового для вас пока нет — можно расслабиться. Но мы обсудим, что происходит в мире.'
+    unreadCount <= 0
+      ? 'Нового для вас пока нет — можно расслабиться. Но мы обсудим, что происходит в мире.'
+      : unreadCount === pickedCount
+        ? `У вас ${unreadCount} ${unreadWord(unreadCount)} — зачитаю все.`
+        : `Собрал для вас ${pickedCount} главных из ваших ${unreadCount} ${unreadWord(unreadCount)}. Начну с самого важного.`
   // ТЗ-64: гостевой CTA — отдельный блок ПОСЛЕ стандартного приветствия.
   // Sound tag <#0.5#> — пауза speech-2.8-hd (ТЗ-61) между аргументом и punchline.
   // Текст входит в ключ mp3-кеша — смена паузы просто родит новый ключ.

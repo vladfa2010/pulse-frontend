@@ -15,8 +15,10 @@
  * Структуры сегментов и реплики ведущего — 1:1 из прототипа.
  */
 import type { RadioNewsItem, RadioReadMode, RadioSegment, RadioSpeaker } from '@/types/radio'
+import { pluralSources } from './plural'
 
 export type { RadioSegment, RadioSpeaker }
+export { pluralSources }
 
 /**
  * «Оценка N и N из десяти» — число прописью для голоса (8.5 → «8 и 5»).
@@ -62,15 +64,6 @@ function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
-/** ТЗ-251: русская плюрализация «источник / источника / источников» */
-export function pluralSources(n: number): string {
-  const mod10 = n % 10
-  const mod100 = n % 100
-  if (mod10 === 1 && mod100 !== 11) return 'источник'
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'источника'
-  return 'источников'
-}
-
 /** числовой bucket по score (бывший severity) */
 function scoreBucket(score: number): 'critical' | 'high' | 'normal' {
   if (score >= 8.5) return 'critical'
@@ -88,7 +81,10 @@ export function buildSegments(
   mode: RadioReadMode,
   reflectReasoning: string
 ): RadioSegment[] {
-  const core = `${item.title}. ${item.text}`
+  // ТЗ-256 задача 7: короткая новость (text пуст или text === title) звучит один раз
+  const title = (item.title ?? '').trim()
+  const body = (item.text ?? '').trim()
+  const core = body && body !== title ? `${title}. ${body}` : title
   const scoreLine = scorePhrase(item.score)
   // ТЗ-251: каскадная реплика вместо generic reprintNote
   let reprintNote = ''
@@ -99,6 +95,10 @@ export function buildSegments(
       const firstSource = item.sources[0] ?? item.source
       reprintNote = `Сюжет первым подал ${firstSource}, перепечатали ещё ${item.clusterSize - 1} ${pluralSources(item.clusterSize - 1)}. `
     }
+    // ТЗ-256 задача 11: живой каскад (last_seen < 2 ч)
+    if (item.clusterGrowing === true) {
+      reprintNote = `Сюжет развивается прямо сейчас: ${reprintNote}`
+    }
   } else if (item.reprint) {
     reprintNote = 'Это перепечатка сюжета, который уже звучал в эфире, от источника ' + item.source + '. '
   }
@@ -107,7 +107,7 @@ export function buildSegments(
     return [
       {
         role: 'single',
-        text: `${reprintNote}${item.title}. ${item.text}${scoreLine ? ` ${scoreLine}` : ''}`,
+        text: `${reprintNote}${core}${scoreLine ? ` ${scoreLine}` : ''}`,
       },
     ]
   }
@@ -124,7 +124,7 @@ export function buildSegments(
     { role: 'host', text: pick(HOST_OPEN[scoreBucket(item.score)]) },
     {
       role: 'guest',
-      text: `${reprintNote}${item.title}. ${item.text}${scoreLine ? ` ${scoreLine}` : ''}`,
+      text: `${reprintNote}${core}${scoreLine ? ` ${scoreLine}` : ''}`,
     },
     { role: 'host', text: pick(HOST_ASK) },
     { role: 'guest', text: reflectReasoning.replace(/^Размышление\.\s*/, '') },

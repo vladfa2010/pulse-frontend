@@ -1,0 +1,82 @@
+/**
+ * PULSE — Радио: шаг «Пока вас не было» — бакеты непрочитанного (ТЗ-256, задача 16).
+ *
+ * Источник: поле buckets из GET /api/news (unread, стр. 1 — тот же запрос,
+ * который уже делает RadioPage). Только закрытые непросмотренные бакеты
+ * (бэкенд уже исключает user_bucket_reads). Хронология: «Вчера» (older) →
+ * ночь → утро → день → вечер (по range_start).
+ *
+ * До 3 слотов полными репликами; остаток сворачивается в «И ещё K слотов…»
+ * и НЕ архивируется (полная сводка остаётся на главной). spokenKeys — ровно
+ * те слоты, которые ушли в эфир; архивация — по завершении проигрывания шага.
+ */
+import type { BucketPayload } from '@/types/news'
+import type { RadioSegment } from '@/types/radio'
+import { pluralNews, pluralSlots } from '../plural'
+
+const SLOT_TITLE: Record<BucketPayload['key'], string> = {
+  older: 'За прошлые дни',
+  night: 'Ночью',
+  morning: 'Утром',
+  day: 'Днём',
+  evening: 'Вечером',
+}
+
+const MAX_FULL_SLOTS = 3
+/** Выраженный перевес тональности: разница ≥ 3 новостей */
+const TONE_DELTA_MIN = 3
+
+export interface BucketStep {
+  segments: RadioSegment[]
+  spokenKeys: string[]
+}
+
+function tonePhrase(sentiment: BucketPayload['sentiment']): string {
+  const pos = Number(sentiment?.pos ?? 0)
+  const neg = Number(sentiment?.neg ?? 0)
+  if (pos - neg >= TONE_DELTA_MIN) return ', тона позитивный'
+  if (neg - pos >= TONE_DELTA_MIN) return ', тона негативный'
+  return ''
+}
+
+export function buildBucketStep(buckets: BucketPayload[] | null | undefined): BucketStep | null {
+  if (!buckets || buckets.length === 0) return null
+
+  const ordered = [...buckets]
+    .filter((b) => Number(b.count) > 0)
+    .sort((a, b) => {
+      if (a.range_start === null && b.range_start === null) return 0
+      if (a.range_start === null) return -1
+      if (b.range_start === null) return 1
+      return new Date(a.range_start).getTime() - new Date(b.range_start).getTime()
+    })
+
+  if (ordered.length === 0) return null
+
+  const spoken = ordered.slice(0, MAX_FULL_SLOTS)
+  const segments: RadioSegment[] = spoken.map((b) => {
+    const title = SLOT_TITLE[b.key] ?? b.label
+    const count = Number(b.count)
+    const head = `${title} — ${count} ${pluralNews(count)}${tonePhrase(b.sentiment)}`
+    const summary = (b.summary ?? '').trim().replace(/[.\s]+$/, '')
+    const viral = Number(b.viral_stories) > 0 ? ` Виральных сюжетов: ${Number(b.viral_stories)}.` : ''
+    if (summary) {
+      return { role: 'single', text: `${head}. ${summary}.${viral}` }
+    }
+    const topTitle = (b.top_news?.[0]?.title ?? '').trim()
+    return {
+      role: 'single',
+      text: topTitle ? `${head}, главное: ${topTitle}.${viral}` : `${head}.${viral}`,
+    }
+  })
+
+  const rest = ordered.length - spoken.length
+  if (rest > 0) {
+    segments.push({
+      role: 'single',
+      text: `И ещё ${rest} ${pluralSlots(rest)} — полная сводка на главной.`,
+    })
+  }
+
+  return { segments, spokenKeys: spoken.map((b) => b.key) }
+}

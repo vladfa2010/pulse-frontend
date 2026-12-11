@@ -34,6 +34,7 @@ import { buildSegments } from '@/lib/radio/scripts'
 import { buildReflectReasoning } from '@/lib/radio/buildReflectReasoning'
 import { RadioTtsError } from '@/lib/radio/ttsApi'
 import { loadMp3 } from '@/lib/radio/mp3Cache'
+import { sanitizeForTts } from '@/lib/radio/ttsSanitizer'
 import { getTtsElement } from '@/services/audioContext' // TZ71: TTS через ttsGain общего AudioContext
 import type { TagMap } from '@/lib/radio/tagMap'
 
@@ -231,6 +232,8 @@ export function useSpeech(opts?: SpeechOptions) {
 
     const seg = entry.segments[segRef.current]
     if (!seg) {
+      // карточка/блок дочитаны до конца — колбэк завершения (ТЗ-256: архивация бакетов)
+      entry.onComplete?.()
       // карточка дочитана — следующая в очереди
       queueRef.current = queueRef.current.slice(1)
       setQueue(queueRef.current)
@@ -380,7 +383,11 @@ export function useSpeech(opts?: SpeechOptions) {
         id: `q-${item.id}-${Date.now()}`,
         item,
         label,
-        segments: buildSegments(item, mode, reflectReasoning),
+        // ТЗ-256 задачи 13/15: raw → санитайзер → makeKey → TTS (Minimax и browser)
+        segments: buildSegments(item, mode, reflectReasoning).map((s) => ({
+          ...s,
+          text: sanitizeForTts(s.text),
+        })),
       }
       queueRef.current = [...queueRef.current, entry]
       setQueue(queueRef.current)
@@ -396,10 +403,12 @@ export function useSpeech(opts?: SpeechOptions) {
     [speakSegment, supported]
   )
 
-  /** озвучить произвольный сценарий (саммари и т.п.) */
+  /** озвучить произвольный сценарий (саммари и т.п.).
+   *  ТЗ-256: onComplete — после фактического проигрывания последнего сегмента. */
   const speakCustom = useCallback(
-    (label: string, segments: RadioSegment[]) => {
+    (label: string, segments: RadioSegment[], onComplete?: () => void) => {
       if (!supported && providerRef.current !== 'minimax') return
+      if (segments.length === 0) return
       // TZ-74: дедупликация по label. Играющая запись до конца сегментов
       // остаётся queueRef.current[0], поэтому проверка queueRef покрывает и
       // текущую карточку. Без этого каждый клик по ▶ у блока (Персональное
@@ -424,7 +433,8 @@ export function useSpeech(opts?: SpeechOptions) {
         clusterPosition: null,
         clusterGrowing: null,
       }
-      const entry: RadioQueueEntry = { id: `q-${pseudo.id}`, item: pseudo, label, segments, isCustom: true }
+      const cleanSegments = segments.map((s) => ({ ...s, text: sanitizeForTts(s.text) }))
+      const entry: RadioQueueEntry = { id: `q-${pseudo.id}`, item: pseudo, label, segments: cleanSegments, isCustom: true, onComplete }
       queueRef.current = [...queueRef.current, entry]
       setQueue(queueRef.current)
       setUserStopped(false) // TZ-75: явный запуск — стоп-флаг больше не действует
