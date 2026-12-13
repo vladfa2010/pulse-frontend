@@ -21,6 +21,9 @@ export const pluralCascadeCount = (n: number): string => pluralRu(n, 'каска
 export const pluralHours = (n: number): string => pluralRu(n, 'час', 'часа', 'часов')
 export const pluralMinutes = (n: number): string => pluralRu(n, 'минута', 'минуты', 'минут')
 export const pluralNews = (n: number): string => pluralRu(n, 'новость', 'новости', 'новостей')
+/** ТЗ-259: согласование прилагательного для гостевого счётчика «Собрал N …» */
+export const pluralMainNews = (n: number): string =>
+  pluralRu(n, 'главную новость', 'главные новости', 'главных новостей')
 export const pluralSlots = (n: number): string => pluralRu(n, 'слот', 'слота', 'слотов')
 export const pluralEvents = (n: number): string => pluralRu(n, 'событие', 'события', 'событий')
 

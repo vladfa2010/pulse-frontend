@@ -38,12 +38,12 @@ describe('ТЗ-259 задача 1: гостевое приветствие', () 
     expect(g).not.toContain('У вас')
   })
 
-  it('N > 0: «Собрал N новость/новости/новостей — начну с самого важного» с плюрализацией', () => {
-    expect(buildGreeting(1, 1, D, false, MOOD)).toContain('Собрал 1 новость — начну с самого важного.')
-    expect(buildGreeting(3, 3, D, false, MOOD)).toContain('Собрал 3 новости — начну с самого важного.')
-    expect(buildGreeting(5, 5, D, false, MOOD)).toContain('Собрал 5 новостей — начну с самого важного.')
-    expect(buildGreeting(12, 5, D, false, MOOD)).toContain('Собрал 5 новостей — начну с самого важного.')
-    expect(buildGreeting(21, 21, D, false, MOOD)).toContain('Собрал 21 новость — начну с самого важного.')
+  it('N > 0: «Собрал N главную новость / главные новости / главных новостей» с плюрализацией', () => {
+    expect(buildGreeting(1, 1, D, false, MOOD)).toContain('Собрал 1 главную новость — начну с самого важного.')
+    expect(buildGreeting(3, 3, D, false, MOOD)).toContain('Собрал 3 главные новости — начну с самого важного.')
+    expect(buildGreeting(5, 5, D, false, MOOD)).toContain('Собрал 5 главных новостей — начну с самого важного.')
+    expect(buildGreeting(12, 5, D, false, MOOD)).toContain('Собрал 5 главных новостей — начну с самого важного.')
+    expect(buildGreeting(21, 21, D, false, MOOD)).toContain('Собрал 21 главную новость — начну с самого важного.')
   })
 
   it('авторизованный пользователь: формулировки не изменились', () => {
@@ -77,10 +77,13 @@ describe('ТЗ-259 задача 3: персональное саммари го�
     expect(res.pickedIds.size).toBe(0)
   })
 
-  it('непустая лента → no-interests режим «Ваши интересы пока не заданы…»', () => {
+  it('непустая лента → no-interests режим «Ваши интересы пока не заданы…», финал — CTA входа', () => {
     const res = buildGuestPersonalSummary([item()], new Set(), [], 4)
     expect(res.segments[0].text).toContain('Ваши интересы пока не заданы')
     expect(res.segments[0].text).not.toContain('Вы всё прочитали')
+    const last = res.segments[res.segments.length - 1].text
+    expect(last).toBe('Это общая картина. Войдите в аккаунт — и я начну саммари с того, что важно именно вам.')
+    expect(last).not.toContain('Отметьте свои темы в портфеле')
     expect(res.pickedIds.has('n1')).toBe(true)
   })
 })

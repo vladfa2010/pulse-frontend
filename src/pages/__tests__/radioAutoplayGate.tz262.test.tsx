@@ -427,4 +427,40 @@ describe('ТЗ-262: гейт автопотока SSE и пометка по з�
     expect(screen.getByTestId('probe-stopped').textContent).toBe('true')
     expect(readPosts()).toEqual(['/news/u1/read', '/news/u2/read'])
   })
+
+  it('откат readIds при reject POST /news/:id/read: карточка и кластер остаются непрочитанными', async () => {
+    vi.mocked(api.post).mockImplementation(async (url: string) => {
+      if (url === '/news/u1/read') throw new Error('500')
+      return {}
+    })
+    setup()
+    await waitFor(() => expect(screen.getByTestId('feed-ids').textContent).toContain('u1'))
+    fireEvent.click(screen.getByText('PLAY'))
+    now += 31_000
+    await flushAll()
+
+    for (let i = 0; i < 10 && screen.getByTestId('probe-current').textContent !== 'u1'; i++) {
+      await finishSegment()
+    }
+    expect(screen.getByTestId('probe-current').textContent).toBe('u1')
+
+    // Дослушали u1 → POST /news/u1/read упал → оптимистичная пометка u1 и u2 откатывается
+    await finishSegment()
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/news/u1/read', {}))
+    await flushAll()
+
+    const afterRollback = mocks.newsFeedProps[mocks.newsFeedProps.length - 1]
+    expect(afterRollback.readIds.has('u1')).toBe(false)
+    expect(afterRollback.readIds.has('u2')).toBe(false)
+    expect(screen.getByTestId('feed-ids').textContent).toContain('u1')
+
+    // Следующая карточка u3 с успешным POST помечается штатно
+    expect(screen.getByTestId('probe-current').textContent).toBe('u3')
+    await finishSegment()
+    await waitFor(() => {
+      const p = mocks.newsFeedProps[mocks.newsFeedProps.length - 1]
+      expect(p.readIds.has('u3')).toBe(true)
+      expect(p.readIds.has('u1')).toBe(false)
+    })
+  })
 })

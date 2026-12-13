@@ -233,7 +233,7 @@ describe('ТЗ-260: гостевой эфир из /news/global', () => {
 
     // Warm-start ждёт ленту: 3 статьи → 2 новости в приветствии после коллапса кластера
     await waitFor(() => expect(vi.mocked(loadMp3).mock.calls.length).toBeGreaterThan(0))
-    expect(String(vi.mocked(loadMp3).mock.calls[0][0])).toContain('Собрал 2 новости — начну с самого важного')
+    expect(String(vi.mocked(loadMp3).mock.calls[0][0])).toContain('Собрал 2 главные новости — начну с самого важного')
     expect(String(vi.mocked(loadMp3).mock.calls[0][0])).toContain('Войдите в аккаунт')
 
     fireEvent.click(screen.getByText('PLAY'))
@@ -245,7 +245,7 @@ describe('ТЗ-260: гостевой эфир из /news/global', () => {
     expect(speechMock.enqueue.mock.calls[1][1]).toBe('эфир · 2 из 2')
 
     const calls = speechMock.speakCustom.mock.calls as Array<[string, RadioSegment[]]>
-    expect(calls.find((c) => c[0] === 'Приветствие')![1][0].text).toContain('Собрал 2 новости')
+    expect(calls.find((c) => c[0] === 'Приветствие')![1][0].text).toContain('Собрал 2 главные новости')
     expect(calls.some((c) => c[0] === 'Повестка дня')).toBe(true)
     expect(calls.some((c) => c[0] === 'Персональное саммари')).toBe(false)
     expect(calls.some((c) => c[0] === 'Пока вас не было')).toBe(false)

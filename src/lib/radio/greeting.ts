@@ -1,6 +1,6 @@
 /** приветствие по времени суток — радио знает, когда юзер пришёл.
  *  Порт radio-app/src/lib/greeting.ts (ТЗ-44 задача 2; ТЗ-256 задачи 2–5). */
-import { pluralNews, unreadWord } from './plural'
+import { pluralMainNews, unreadWord } from './plural'
 
 export function timeOfDay(d = new Date()): 'night' | 'morning' | 'day' | 'evening' {
   const h = d.getHours()
@@ -64,11 +64,6 @@ export function pickMood(d = new Date()): string {
   return pick(MOOD[timeOfDay(d)])
 }
 
-/** одно слово приветствия для вставки в реплики */
-export function helloWord(d = new Date()): string {
-  return HELLO[timeOfDay(d)]
-}
-
 /** короткое приветствие для шапки */
 export function greetingShort(d = new Date()): string {
   return `${DAY_WORD[timeOfDay(d)]} · ${DOW[d.getDay()]}`
@@ -94,7 +89,7 @@ export function buildGreeting(
   const guestCount = pickedCount > 0 ? pickedCount : unreadCount
   const state = !isLoggedIn
     ? guestCount > 0
-      ? `Собрал ${guestCount} ${pluralNews(guestCount)} — начну с самого важного.`
+      ? `Собрал ${guestCount} ${pluralMainNews(guestCount)} — начну с самого важного.`
       : 'Смотрю без персонализации — расскажу, что происходит на рынке в целом.'
     : unreadCount <= 0
       ? 'Нового для вас пока нет — можно расслабиться. Но мы обсудим, что происходит в мире.'

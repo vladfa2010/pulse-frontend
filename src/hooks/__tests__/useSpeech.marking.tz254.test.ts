@@ -9,8 +9,9 @@
  *   5. Minimax: stopAll() → нет пометки, устаревший onended мёртв по genRef
  *   6. Minimax: skip() → пропущенная не помечается, следующая дослушанная — помечается
  *   7. Minimax: speakCustom (isCustom) → onComplete вызван, onEntryEnd НЕ вызван
- *   8. Browser: utterance.onstart НЕ помечает, utterance.onend помечает один раз
- *   9. Browser: speakCustom (isCustom) → onEntryEnd НЕ вызван
+ *   8. Minimax: пауза при загрузке сегмента (audioRef === null) + enqueue + resume
+ *   9. Browser: utterance.onstart НЕ помечает, utterance.onend помечает один раз
+ *  10. Browser: speakCustom (isCustom) → onEntryEnd НЕ вызван
  *
  * Мокаем: loadMp3 (mp3Cache), getTtsElement (audioContext), speechSynthesis.
  */
@@ -317,10 +318,67 @@ describe('ТЗ-262 — marking по завершении карточки в use
       expect(onComplete).toHaveBeenCalledTimes(1)
       expect(onEntryEnd).not.toHaveBeenCalled()
     })
+
+    it('8. пауза во время загрузки сегмента (audioRef === null) + enqueue + resume: звук ждёт resume, новости не теряются', async () => {
+      setupMinimax()
+      let resolveFirst!: (b: Blob) => void
+      const firstLoad = new Promise<Blob>((r) => {
+        resolveFirst = r
+      })
+      mocks.loadMp3.mockReset()
+      mocks.loadMp3
+        .mockImplementationOnce(() => firstLoad)
+        .mockResolvedValue(new Blob(['fake-mp3'], { type: 'audio/mpeg' }))
+
+      const { result } = renderHook(() => useSpeech({ onEntryEnd, provider: 'minimax' }))
+      await act(async () => {
+        result.current.enqueue(makeItem('n1'), 'эфир · 1 из 2', 'text')
+      })
+      expect(result.current.current?.item.id).toBe('n1')
+      expect(mocks.mockAudio.play).not.toHaveBeenCalled()
+
+      // Пауза до резолва loadMp3 (audioRef ещё null) → genRef не бампится
+      await act(async () => {
+        result.current.togglePause()
+      })
+      expect(result.current.paused).toBe(true)
+
+      // SSE-новость на паузе пополняет очередь, новых загрузок не запускает
+      await act(async () => {
+        result.current.enqueue(makeItem('n2'), 'автоэфир', 'text')
+      })
+      expect(result.current.queue.map((q) => q.item.id)).toEqual(['n1', 'n2'])
+
+      // Сегмент n1 догрузился на паузе — play() НЕ вызывается
+      await act(async () => {
+        resolveFirst(new Blob(['fake-mp3'], { type: 'audio/mpeg' }))
+        await firstLoad
+      })
+      await flushAll()
+      expect(mocks.mockAudio.play).not.toHaveBeenCalled()
+      expect(result.current.paused).toBe(true)
+      expect(onEntryEnd).not.toHaveBeenCalled()
+
+      // Resume → играет n1, затем n2; обе помечаются только по завершении
+      await act(async () => {
+        result.current.togglePause()
+      })
+      await flushAll()
+      expect(mocks.mockAudio.play).toHaveBeenCalledTimes(1)
+      expect(onEntryEnd).not.toHaveBeenCalled()
+
+      await endCurrentAudioSegment()
+      expect(onEntryEnd).toHaveBeenCalledTimes(1)
+      expect(onEntryEnd).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'n1' }))
+
+      await endCurrentAudioSegment()
+      expect(onEntryEnd).toHaveBeenCalledTimes(2)
+      expect(onEntryEnd).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'n2' }))
+    })
   })
 
   describe('browser-путь', () => {
-    it('8. utterance.onstart НЕ помечает; utterance.onend последнего сегмента помечает один раз', async () => {
+    it('9. utterance.onstart НЕ помечает; utterance.onend последнего сегмента помечает один раз', async () => {
       const { result } = renderHook(() => useSpeech({ onEntryEnd, provider: 'browser' }))
 
       await act(async () => {
@@ -345,7 +403,7 @@ describe('ТЗ-262 — marking по завершении карточки в use
       expect(onEntryEnd).toHaveBeenCalledWith(expect.objectContaining({ id: 'n1' }))
     })
 
-    it('9. browser speakCustom (isCustom) доигрывает → onEntryEnd НЕ вызван', async () => {
+    it('10. browser speakCustom (isCustom) доигрывает → onEntryEnd НЕ вызван', async () => {
       const onComplete = vi.fn()
       const { result } = renderHook(() => useSpeech({ onEntryEnd, provider: 'browser' }))
 
