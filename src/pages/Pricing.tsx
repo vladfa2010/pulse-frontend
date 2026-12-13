@@ -661,6 +661,11 @@ export default function Pricing() {
                       )
                       : state.text}
                 </button>
+                {isInGrace(user) && !isCurrent && !isComingSoon && plan.planLevel > currentPlanLevel && (
+                  <p className="text-[11px] mt-2 text-center" style={{ color: '#9CA3AF' }}>
+                    В грейсе новый тариф оформляется по полной цене
+                  </p>
+                )}
               </div>
             )
           })}

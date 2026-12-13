@@ -90,6 +90,10 @@ describe('Pricing — RENEW-1 (продление тарифа)', () => {
     expect(screen.getAllByText('Ваш тариф')).toHaveLength(1)
     expect(screen.getByText(/⚠️ Грейс-период: осталось 2 дн\./)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Снизить до Free' })).toBeTruthy()
+    // NIT-1: подсказка о полной цене — только на карточке апгрейда (Club)
+    expect(screen.getByRole('button', { name: 'Тариф Club' }).textContent).toContain('В грейсе новый тариф оформляется по полной цене')
+    expect(screen.getByRole('button', { name: 'Тариф Premium' }).textContent).not.toContain('В грейсе новый тариф оформляется по полной цене')
+    expect(screen.getByRole('button', { name: 'Тариф Free' }).textContent).not.toContain('В грейсе новый тариф оформляется по полной цене')
 
     // Промокод активен для авто-выбранного premium
     expect((screen.getByPlaceholderText('Введите код') as HTMLInputElement).disabled).toBe(false)
@@ -134,6 +138,7 @@ describe('Pricing — RENEW-1 (продление тарифа)', () => {
     expect(screen.getByRole('button', { name: 'Снизить до Base' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Перейти на Club/ })).toBeTruthy()
     expect(screen.getByText(/Действует до 25\.12\.2026/)).toBeTruthy()
+    expect(screen.queryByText('В грейсе новый тариф оформляется по полной цене')).toBeNull()
     expect(scrollMock).not.toHaveBeenCalled()
 
     fireEvent.click(currentBtn)

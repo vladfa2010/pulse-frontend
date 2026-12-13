@@ -77,8 +77,12 @@
 - Жизненный цикл подписки (состояния, грейс, auto-fallback, downgrade) — см. канон: `pulse/PRODUCT_CONTEXT.md`, раздел «Тарифы и жизненный цикл подписки».
 - Frontend-helpers — `src/lib/subscription.ts` (`getEffectivePlanId`, `isPaidFeatureAccessible`, `isInGrace`, `isExpiredPaidPlan`, `getEffectiveTagLimit`).
 - Компоненты: `GracePeriodBanner` (глобальный баннер в `Layout.tsx`, непрозрачный фон `#221a06`; кнопка «Оплатить» сразу создаёт платёж за `subscription.plan` с `isUpgrade: false`, при ошибке — фолбэк на `/pricing`), `FreezeTagsBanner` (слушает `subscription:refresh` + `visibilitychange`).
-- Продление в грейсе и после грейса (RENEW-1): на `/pricing` «текущей» считается карточка `badgePlanId` (`rawPlanId` из БД, пока `isInGrace || isExpiredPaidPlan`), на ней активная кнопка «Продлить» с ценой (`POST /payment/create` с `isUpgrade: false`, промокод разрешён), авто-выбор и однократный автоскролл к ней; free после грейса бейдж «Ваш тариф» не получает и предлагает «Снизить до Free».
+- Продление в грейсе и после грейса (RENEW-1): на `/pricing` «текущей» считается карточка `badgePlanId` (`rawPlanId` из БД, пока `isInGrace || isExpiredPaidPlan`), на ней активная кнопка «Продлить» с ценой (`POST /payment/create` с `isUpgrade: false`, промокод разрешён), авто-выбор и однократный автоскролл к ней; free после грейса бейдж «Ваш тариф» не получает и предлагает «Снизить до Free». Апгрейд из грейса на более высокий тариф идёт по полной цене нового тарифа (с подсказкой под кнопкой).
 - Факт-чекинг и значок на карточке новости — доступны при `isPaidFeatureAccessible` (включая грейс-период).
+
+## Радио (`/radio`)
+- Каноническая документация — `pulse-backend/docs/radio.md`. Приветствие звучит один раз на эфир (шаг 1 `greeting.ts`); диалог сводки (`radioPodcast.ts`) и персональное саммари (`summary.ts`) начинаются сразу с темы, без `helloWord` (ТЗ-261).
+- Гость (ТЗ-259): свои формулировки приветствия/счётчика и CTA с `<#0.5#>`; кнопка «◉ моё саммари» видна гостю (`buildGuestPersonalSummary`, без 401 `/user/summary`); пустые котировки — CTA «Наблюдение за активами — после входа…».
 
 ## Источники новостей (32)
 - 13 русских, 19 английских (см. DESIGN_SPEC.md)
