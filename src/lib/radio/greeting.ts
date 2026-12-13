@@ -1,6 +1,6 @@
 /** приветствие по времени суток — радио знает, когда юзер пришёл.
  *  Порт radio-app/src/lib/greeting.ts (ТЗ-44 задача 2; ТЗ-256 задачи 2–5). */
-import { unreadWord } from './plural'
+import { pluralNews, unreadWord } from './plural'
 
 export function timeOfDay(d = new Date()): 'night' | 'morning' | 'day' | 'evening' {
   const h = d.getHours()
@@ -77,7 +77,8 @@ export function greetingShort(d = new Date()): string {
 /** голосовое приветствие при запуске эфира
  *  ТЗ-64: isLoggedIn — гостю добавляется CTA-блок про персонализацию.
  *  ТЗ-256 задачи 2/4/5: moodOverride (утренняя/вечерняя сводка каскадов вместо MOOD),
- *  плюрализация непрочитанных и связка pickedCount из unreadCount. */
+ *  плюрализация непрочитанных и связка pickedCount из unreadCount.
+ *  ТЗ-259: у гостя свои формулировки состояния/счётчика (без «у вас непрочитанных»). */
 export function buildGreeting(
   unreadCount: number,
   pickedCount: number,
@@ -90,19 +91,23 @@ export function buildGreeting(
   // уезжала в англо-подобное прочтение.
   const hello = `${HELLO[timeOfDay(d)]}! С вами радио ПУЛЬС. Сегодня ${DOW[d.getDay()]}, на часах ${time}.`
   const mood = moodOverride ?? pick(MOOD[timeOfDay(d)])
-  const state =
-    unreadCount <= 0
+  const guestCount = pickedCount > 0 ? pickedCount : unreadCount
+  const state = !isLoggedIn
+    ? guestCount > 0
+      ? `Собрал ${guestCount} ${pluralNews(guestCount)} — начну с самого важного.`
+      : 'Смотрю без персонализации — расскажу, что происходит на рынке в целом.'
+    : unreadCount <= 0
       ? 'Нового для вас пока нет — можно расслабиться. Но мы обсудим, что происходит в мире.'
       : unreadCount === pickedCount
         ? `У вас ${unreadCount} ${unreadWord(unreadCount)} — зачитаю все.`
         : `Собрал для вас ${pickedCount} главных из ваших ${unreadCount} ${unreadWord(unreadCount)}. Начну с самого важного.`
-  // ТЗ-64: гостевой CTA — отдельный блок ПОСЛЕ стандартного приветствия.
+  // ТЗ-64 / ТЗ-259: гостевой CTA — отдельный блок ПОСЛЕ стандартного приветствия.
   // Sound tag <#0.5#> — пауза speech-2.8-hd (ТЗ-61) между аргументом и punchline.
   // Текст входит в ключ mp3-кеша — смена паузы просто родит новый ключ.
   const guestCta = isLoggedIn
     ? ''
-    : ' Войдите в аккаунт, если хотите персональную подборку под ваши интересы. ' +
-      'Так мы сэкономим ваше время <#0.5#> а время это деньги. ' +
-      'А нет — не страшно, обсудим что происходит на рынке в целом.'
+    : ' Войдите в аккаунт — будет персональная подборка под ваши интересы. ' +
+      'Так мы сэкономим ваше время, <#0.5#> а время — это деньги. ' +
+      'Без входа тоже послушаем: разберу главное по рынку в целом.'
   return `${hello} ${mood} ${state}${guestCta}`
 }

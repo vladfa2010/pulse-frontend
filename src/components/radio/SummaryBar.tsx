@@ -91,7 +91,7 @@ interface Props {
   onReadQuotes: () => void
   onDismissMarketCached: () => void
   onDismissMarketFresh: () => void
-  /** ТЗ-64: гостю персональное саммари недоступно — кнопка скрыта */
+  /** ТЗ-259: кнопка «моё саммари» видна и гостю (он слышит ценность персонализации) */
   isLoggedIn?: boolean
   /** ТЗ-251: топ виральных каскадов для чипа */
   viralTop?: ViralTopItem[] | null
@@ -151,15 +151,14 @@ export function SummaryBar({
           mobileOpen ? 'flex' : 'hidden'
         } flex-col items-stretch gap-2 px-4 py-2 sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1.5 sm:py-1.5`}
       >
-        {isLoggedIn && (
-          <button
-            onClick={onReadPersonal}
-            className="rounded-full border border-[#00D4FF]/50 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-[#00D4FF] transition-colors hover:bg-[#00D4FF]/10"
-            title="Прочитать, что важного вы пропустили"
-          >
-            ◉ моё саммари
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onReadPersonal}
+          className="focusable rounded-full border border-[#00D4FF]/50 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-[#00D4FF] transition-colors hover:bg-[#00D4FF]/10"
+          title={isLoggedIn ? 'Прочитать, что важного вы пропустили' : 'Персональная подборка после входа — нажмите, чтобы услышать'}
+        >
+          ◉ моё саммари
+        </button>
 
         {/* ТЗ-55: кэш крона — бесплатно, 0 LLM; спиннер пока кэш не пришёл */}
         <button

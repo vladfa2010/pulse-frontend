@@ -48,6 +48,7 @@ import { beep, beepCritical, unlockAudio } from '@/lib/radio/sound'
 import { playSfxCueFromLibrary } from '@/lib/radio/sfx' // TZ71: SFX-библиотека
 import {
   buildPersonalSummary,
+  buildGuestPersonalSummary,
   buildMarketSummary,
   buildQuotesSegments,
   type MarketSummary,
@@ -617,6 +618,13 @@ export default function RadioPage() {
   // ─── Саммари-кнопки (сценарий 3/5): API первичен, клиентский билдер — фолбэк ───
   const readPersonalSummary = useCallback(() => {
     unlockAudio()
+    // ТЗ-259 задача 3: гостю /user/summary не дёргаем (401) — общая картина или CTA после входа
+    if (!isLoggedIn) {
+      const guestFeed = feedRef.current.length > 0 ? feedRef.current : [...liveItems, ...baseFeed]
+      const result = buildGuestPersonalSummary(guestFeed, readIds, quotesRef.current, cfgRef.current.summaryTopN)
+      speech.speakCustom('Персональное саммари', result.segments)
+      return
+    }
     ;(async () => {
       try {
         const data = (await api.get('/user/summary?hours=12')) as { summary?: string }
@@ -637,7 +645,7 @@ export default function RadioPage() {
         speech.speakCustom('Персональное саммари', result.segments)
       }
     })()
-  }, [speech, readIds, userTagNames, isLoggedIn, baseFeed.length, liveItems.length])
+  }, [speech, readIds, userTagNames, isLoggedIn, baseFeed, liveItems])
 
   const readCalendar = useCallback(() => {
     unlockAudio()
@@ -646,8 +654,8 @@ export default function RadioPage() {
 
   const readQuotes = useCallback(() => {
     unlockAudio()
-    speech.speakCustom('Котировки наблюдения', buildQuotesSegments(quotesRef.current))
-  }, [speech])
+    speech.speakCustom('Котировки наблюдения', buildQuotesSegments(quotesRef.current, isLoggedIn))
+  }, [speech, isLoggedIn])
 
   // ТЗ-57: префетч диалога сводки — как только появился кэш крона, дёргаем
   // /api/market/market-dialog (бэк кэширует 6ч, in-flight lock). К запуску

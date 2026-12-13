@@ -184,10 +184,35 @@ export function buildPersonalSummary(
   return { segments: segs, pickedIds: new Set(picked.map((n) => n.id)) }
 }
 
-/** зачитать котировки наблюдения голосом */
-export function buildQuotesSegments(quotes: RadioQuote[]): RadioSegment[] {
+/** ТЗ-259 задача 3: on-demand саммари для гостя (без /user/summary).
+ *  Есть лента → общая картина (no-interests); пусто → короткая CTA после входа. */
+export function buildGuestPersonalSummary(
+  feed: RadioNewsItem[],
+  readIds: ReadonlySet<string>,
+  quotes: RadioQuote[],
+  topN = 4,
+): PersonalSummaryResult {
+  if (feed.length === 0) {
+    return {
+      segments: [{
+        role: 'single',
+        text: 'Персональное саммари доступно после входа. Тогда я соберу эфир под ваши интересы.',
+      }],
+      pickedIds: new Set<string>(),
+    }
+  }
+  return buildPersonalSummary(feed, readIds, quotes, topN, [], { isLoggedIn: false, hasAnyItems: true })
+}
+
+/** зачитать котировки наблюдения голосом (ТЗ-259: гостю — CTA после входа) */
+export function buildQuotesSegments(quotes: RadioQuote[], isLoggedIn = true): RadioSegment[] {
   if (quotes.length === 0) {
-    return [{ role: 'single', text: 'Наблюдение пусто — добавьте активы, и я буду следить за ними.' }]
+    return [{
+      role: 'single',
+      text: isLoggedIn
+        ? 'Наблюдение пусто — добавьте активы, и я буду следить за ними.'
+        : 'Наблюдение за активами — после входа. Добавите интересные инструменты, и я буду следить за ними в каждом эфире.',
+    }]
   }
   const segs: RadioSegment[] = [{ role: 'single', text: 'Котировки вашего наблюдения на текущий момент.' }]
   for (const q of quotes) {
