@@ -193,6 +193,22 @@ describe('buildPersonalSummary — фолбэк (ТЗ-44)', () => {
     expect(segs.some((s) => s.text.includes('Главные темы'))).toBe(true)
   })
 
+  // ТЗ-261: приветствие звучит один раз в начале эфира (шаг 1) — саммари начинается сразу с сути
+  it('ТЗ-261: первые сегменты всех трёх веток без приветствий (helloWord удалён)', () => {
+    const greetingRe = /Доброе утро|Добрый день|Добрый вечер|Доброй ночи|Здравствуйте|Привет/i
+    const empty = buildPersonalSummary([item({ id: 'a' })], new Set(['a']), [], 4, ['нефть'])
+    expect(empty.segments[0].text.startsWith('Персональное саммари. ')).toBe(true)
+    expect(empty.segments[0].text).not.toMatch(greetingRe)
+
+    const noInterests = buildPersonalSummary([item({ id: 'a' })], new Set(), [], 4, [])
+    expect(noInterests.segments[0].text.startsWith('Ваши интересы пока не заданы')).toBe(true)
+    expect(noInterests.segments[0].text).not.toMatch(greetingRe)
+
+    const personal = buildPersonalSummary([item({ id: 'a' })], new Set(), [], 4, ['нефть'])
+    expect(personal.segments[0].text.startsWith('Персональное саммари. ')).toBe(true)
+    expect(personal.segments[0].text).not.toMatch(greetingRe)
+  })
+
   it('котировки наблюдения озвучиваются', () => {
     const { segments: segs } = buildPersonalSummary([item({ id: 'a' })], new Set(), QUOTES, 4, ['нефть'])
     expect(segs.some((s) => s.text.includes('В вашем наблюдении'))).toBe(true)

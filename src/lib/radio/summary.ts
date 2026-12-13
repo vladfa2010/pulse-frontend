@@ -15,7 +15,6 @@
  */
 import type { RadioNewsItem, RadioQuote, RadioSegment } from '@/types/radio'
 import { formatPrice } from '@/lib/format'
-import { helloWord } from './greeting'
 import { pluralHours } from './plural'
 
 /** ТЗ-256 задача 7: короткая новость без дубля «заголовок = текст» */
@@ -91,7 +90,7 @@ export function buildPersonalSummary(
           : 'Вы всё прочитали — непропущенных новостей нет. Рынок никуда не убежал.'
     segs.push({
       role: 'single',
-      text: `${helloWord()}! Персональное саммари. ${reason}`,
+      text: `Персональное саммари. ${reason}`,
     })
     return { segments: segs, pickedIds: new Set<string>() }
   }
@@ -106,7 +105,7 @@ export function buildPersonalSummary(
     const top = [...unread].sort((a, b) => b.score - a.score).slice(0, topN)
     segs.push({
       role: 'single',
-      text: `${helloWord()}! Ваши интересы пока не заданы, поэтому расскажу общую картину: главные сюжеты и темы. Непрочитанных сюжетов: ${unread.length}. ${hiddenLine}`,
+      text: `Ваши интересы пока не заданы, поэтому расскажу общую картину: главные сюжеты и темы. Непрочитанных сюжетов: ${unread.length}. ${hiddenLine}`,
     })
     if (themes.length > 0) {
       segs.push({
@@ -138,7 +137,7 @@ export function buildPersonalSummary(
 
   segs.push({
     role: 'single',
-    text: `${helloWord()}! Персональное саммари. Непрочитанных сюжетов: ${unread.length}. ${hiddenLine}${
+    text: `Персональное саммари. Непрочитанных сюжетов: ${unread.length}. ${hiddenLine}${
       mine.length > 0
         ? `По вашим темам — ${userTagNames.slice(0, 3).join(', ')} — ${mine.length} сюжетов. Начну с них.`
         : 'По вашим темам сегодня тихо, расскажу главное в целом.'

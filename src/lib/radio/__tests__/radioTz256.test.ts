@@ -187,8 +187,11 @@ describe('ТЗ-256 задачи 2/3/5/14: приветствие и вираль
     expect(seen.size).toBeGreaterThanOrEqual(4)
   })
 
-  it('fetchTodayCascadesGreeting: утро 5–12 и вечер 18–24 по МСК; днём и при пустом окне → null', async () => {
-    const mskMidnight = Math.floor((Date.now() + 3 * 3600_000) / 86_400_000) * 86_400_000 - 3 * 3600_000
+  it('fetchTodayCascadesGreeting: утро 5–12 и вечер 18–24; днём и при пустом окне → null', async () => {
+    // ТЗ-261: фикстуры и вызовы от одной опорной даты в локальной TZ (как d.getHours() в viralAdapter),
+    // иначе тест падал днём и в UTC-окружении (смешение Date.now() и 2026-12-11).
+    const ref = new Date(2026, 11, 11, 8, 0, 0)
+    const mskMidnight = Math.floor((ref.getTime() + 3 * 3600_000) / 86_400_000) * 86_400_000 - 3 * 3600_000
     const todayTs = new Date(mskMidnight + 3600_000).toISOString()
     const yesterdayTs = new Date(mskMidnight - 3600_000).toISOString()
     vi.mocked(api.get).mockResolvedValue({
@@ -198,16 +201,16 @@ describe('ТЗ-256 задачи 2/3/5/14: приветствие и вираль
         { cluster_id: 'c3', size: 9, first_news: { title: 'Вчерашний', published_at: yesterdayTs } },
       ],
     })
-    const morning = await fetchTodayCascadesGreeting(new Date('2026-12-11T08:00:00+03:00'))
+    const morning = await fetchTodayCascadesGreeting(new Date(2026, 11, 11, 8, 0, 0))
     expect(morning).toBe('Пока вы отдыхали, произошло: 2 каскада, крупнейший — Главный сюжет, 6 источников.')
-    const evening = await fetchTodayCascadesGreeting(new Date('2026-12-11T20:00:00+03:00'))
+    const evening = await fetchTodayCascadesGreeting(new Date(2026, 11, 11, 20, 0, 0))
     expect(evening).toBe('За день — 2 каскада, самый обсуждаемый — Главный сюжет.')
-    expect(await fetchTodayCascadesGreeting(new Date('2026-12-11T14:00:00+03:00'))).toBeNull()
+    expect(await fetchTodayCascadesGreeting(new Date(2026, 11, 11, 14, 0, 0))).toBeNull()
     expect(api.get).toHaveBeenCalledTimes(1) // общий кэш 24h-окна
 
     resetViralAdapterCaches()
     vi.mocked(api.get).mockResolvedValueOnce({ cascades: [] })
-    expect(await fetchTodayCascadesGreeting(new Date('2026-12-11T09:00:00+03:00'))).toBeNull()
+    expect(await fetchTodayCascadesGreeting(new Date(2026, 11, 11, 9, 0, 0))).toBeNull()
   })
 
   it('в viralAdapter «за последние сутки» вместо «за сегодня»', async () => {
