@@ -11,11 +11,20 @@ import DeleteConfirmModal from '@/components/admin/DeleteConfirmModal'
 import TagMarketTimeline from '@/components/admin/TagMarketTimeline'
 import InstrumentSearchInput from '@/components/admin/InstrumentSearchInput'
 import FinamStatusBadge from '@/components/admin/FinamStatusBadge'
+import { useToast } from '@/hooks/useToast'
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—'
   const d = new Date(iso)
   return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+function formatInterval(min: number): string {
+  if (min >= 60 && min % 60 === 0) {
+    const h = min / 60
+    return `каждые ${h} ч`
+  }
+  return `каждые ${min} мин`
 }
 
 interface DailyStat {
@@ -134,6 +143,7 @@ function ActivityChart({ data }: { data: DailyStat[] }) {
 }
 
 export default function TagDetailModal({ tagId, onClose }: Props) {
+  const { toast } = useToast()
   const [data, setData] = useState<TagDetailResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [backfillResult, setBackfillResult] = useState<string | null>(null)
@@ -451,6 +461,7 @@ export default function TagDetailModal({ tagId, onClose }: Props) {
     try {
       const res = await adminApi.get(`/api/admin/tags/${tagId}/proactive-autofill`)
       updateEditValue('proactive_prompt', res.prompt || '')
+      toast('Промпт собран в черновик — нажмите ✓ или «Сохранить»')
     } catch (err: any) {
       setSaveError(err.message || 'Failed to autofill prompt')
     } finally {
@@ -838,15 +849,26 @@ export default function TagDetailModal({ tagId, onClose }: Props) {
                     className="w-full px-3 py-2 rounded-lg text-xs border outline-none resize-y"
                     style={{ backgroundColor: '#060606', borderColor: '#222222', color: '#E5E7EB' }}
                   />
-                  <button
-                    type="button"
-                    disabled={autofillLoading}
-                    onClick={handleAutofillPrompt}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border disabled:opacity-50 hover:border-[#00D4FF]"
-                    style={{ borderColor: '#333333', color: '#9CA3AF' }}
-                  >
-                    <Sparkles size={12} /> {autofillLoading ? 'Собираю…' : 'Собрать автоматически'}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={autofillLoading}
+                      onClick={handleAutofillPrompt}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border disabled:opacity-50 hover:border-[#00D4FF]"
+                      style={{ borderColor: '#333333', color: '#9CA3AF' }}
+                    >
+                      <Sparkles size={12} /> {autofillLoading ? 'Собираю…' : 'Собрать автоматически'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saveStatus === 'saving'}
+                      onClick={() => handleSave('proactive_prompt')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50"
+                      style={{ backgroundColor: '#00D4FF', color: '#062530' }}
+                    >
+                      Сохранить
+                    </button>
+                  </div>
                 </div>
               }
             >
@@ -887,7 +909,7 @@ export default function TagDetailModal({ tagId, onClose }: Props) {
               )}
             </EditableCard>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
               <div className="rounded-lg border p-2.5" style={{ backgroundColor: '#0E0E0E', borderColor: '#1a1a1a' }}>
                 <div className="text-[10px]" style={{ color: '#6B7280' }}>Последний забег</div>
                 <div className="text-xs font-semibold mt-0.5" style={{ color: '#E5E7EB' }}>{formatDate(t.proactive_last_run_at)}</div>
@@ -899,12 +921,29 @@ export default function TagDetailModal({ tagId, onClose }: Props) {
               <div className="rounded-lg border p-2.5" style={{ backgroundColor: '#0E0E0E', borderColor: '#1a1a1a' }}>
                 <div className="text-[10px]" style={{ color: '#6B7280' }}>Интервал</div>
                 <div className="text-xs font-semibold mt-0.5" style={{ color: '#E5E7EB' }}>
-                  {t.proactive_summary ? `каждые ${t.proactive_summary.interval_min} мин` : '—'}
+                  {t.proactive_summary ? formatInterval(t.proactive_summary.interval_min) : '—'}
+                </div>
+              </div>
+              <div className="rounded-lg border p-2.5" style={{ backgroundColor: '#0E0E0E', borderColor: '#1a1a1a' }}>
+                <div className="text-[10px]" style={{ color: '#6B7280' }}>Находок 7д</div>
+                <div className="text-xs font-semibold mt-0.5" style={{ color: '#E5E7EB' }}>
+                  {t.proactive_summary ? t.proactive_summary.findings_7d : '—'}
                 </div>
               </div>
               <div className="rounded-lg border p-2.5" style={{ backgroundColor: '#0E0E0E', borderColor: '#1a1a1a' }}>
                 <div className="text-[10px]" style={{ color: '#6B7280' }}>Accept rate 7д</div>
-                <div className="text-xs font-semibold mt-0.5" style={{ color: '#34D399' }}>
+                <div
+                  className="text-xs font-semibold mt-0.5"
+                  style={{
+                    color: t.proactive_summary?.accept_rate_7d == null
+                      ? '#6B7280'
+                      : t.proactive_summary.accept_rate_7d >= 50
+                        ? '#34D399'
+                        : t.proactive_summary.accept_rate_7d >= 25
+                          ? '#F59E0B'
+                          : '#EF4444',
+                  }}
+                >
                   {t.proactive_summary?.accept_rate_7d != null ? `${t.proactive_summary.accept_rate_7d}%` : '—'}
                 </div>
               </div>

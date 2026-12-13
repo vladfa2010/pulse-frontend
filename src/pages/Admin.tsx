@@ -670,6 +670,7 @@ export default function Admin() {
   }, [activeTab])
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null)
+  const [tagModalClosedKey, setTagModalClosedKey] = useState(0)
   // TZ-102: счётчик pending-UGC для бейджа на табе «Образование». Лёгкий запрос
   // один раз при входе в админку; точное значение при открытом табе шлёт
   // EducationTab через onModerationCount (после approve/reject — без перезагрузки).
@@ -1844,7 +1845,7 @@ export default function Admin() {
         {activeTab === 'tags' && <TagsTab onSelectTag={setSelectedTagId} />}
 
         {/* ─── Radar Tab (ТЗ-256: Proactive engine) ─────────────────── */}
-        {activeTab === 'radar' && <RadarTab onSelectTag={setSelectedTagId} />}
+        {activeTab === 'radar' && <RadarTab onSelectTag={setSelectedTagId} refreshKey={tagModalClosedKey} />}
 
         {/* ─── Tariffs Tab ──────────────────────────────────────────── */}
         {activeTab === 'tariffs' && <TariffsTab />}
@@ -1908,7 +1909,10 @@ export default function Admin() {
       {selectedTagId && (
         <TagDetailModal
           tagId={selectedTagId}
-          onClose={() => setSelectedTagId(null)}
+          onClose={() => {
+            setSelectedTagId(null)
+            setTagModalClosedKey((k) => k + 1)
+          }}
         />
       )}
 

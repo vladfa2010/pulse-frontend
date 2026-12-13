@@ -452,7 +452,7 @@ export default function NewsCard({ article, index = 0, tagLabel, tagsMap, varian
               )}
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="text-[10px] text-text-muted truncate max-w-[80px]">{displayNewsSource(article)}</span>
+              <span className="text-[10px] text-text-muted truncate max-w-[130px]" title={displayNewsSource(article)}>{displayNewsSource(article)}</span>
               {/* Чип каскада — в одну линию с источником */}
               {hasCascade && cascadeChip}
               {/* ТЗ-229: чип материалов — рядом с чипом каскада */}
@@ -631,7 +631,7 @@ export default function NewsCard({ article, index = 0, tagLabel, tagsMap, varian
         {/* Bottom meta */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[10px] text-text-muted">
-            <span className="truncate max-w-[80px]">{displayNewsSource(article)}</span>
+            <span className="truncate max-w-[130px]" title={displayNewsSource(article)}>{displayNewsSource(article)}</span>
             <span>·</span>
             <span>{timeAgo}</span>
             {/* ТЗ-161/ТЗ-213: бейдж смыслового совпадения — в одну линию с источником */}

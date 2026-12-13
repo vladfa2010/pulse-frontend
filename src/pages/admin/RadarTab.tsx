@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { Fragment, useEffect, useState, useCallback, useRef } from 'react'
 import { adminApi } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import { Pencil, Play, RefreshCw, Search, AlertTriangle, X } from 'lucide-react'
@@ -101,9 +101,11 @@ function Switch({ on, disabled, onClick }: { on: boolean; disabled?: boolean; on
 
 interface RadarTabProps {
   onSelectTag: (tagId: string) => void
+  /** Инкрементируется родителем при закрытии карточки тега — перечитываем таблицу */
+  refreshKey?: number
 }
 
-export default function RadarTab({ onSelectTag }: RadarTabProps) {
+export default function RadarTab({ onSelectTag, refreshKey = 0 }: RadarTabProps) {
   const { toast, toastError } = useToast()
   const [settings, setSettings] = useState<ProactiveSettings | null>(null)
   const [tags, setTags] = useState<ProactiveTagStat[]>([])
@@ -117,12 +119,16 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
   const [savingSettings, setSavingSettings] = useState(false)
 
   const [addSearch, setAddSearch] = useState('')
+  const [addOpen, setAddOpen] = useState(false)
   const [togglingTag, setTogglingTag] = useState<string | null>(null)
+  const addBoxRef = useRef<HTMLDivElement>(null)
 
   const [logTag, setLogTag] = useState('')
   const [logDecision, setLogDecision] = useState('')
+  const logFiltersRef = useRef({ tag: '', decision: '' })
   const [logLoading, setLogLoading] = useState(false)
   const [openNewsId, setOpenNewsId] = useState<string | null>(null)
+  const [expandedErrorKey, setExpandedErrorKey] = useState<string | null>(null)
 
   const wasRunningRef = useRef(false)
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -132,12 +138,14 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
     setTags(data.tags || [])
   }, [])
 
-  const loadLog = useCallback(async (tagFilter = logTag, decisionFilter = logDecision) => {
+  const loadLog = useCallback(async (tagFilter?: string, decisionFilter?: string) => {
+    const tf = tagFilter ?? logFiltersRef.current.tag
+    const df = decisionFilter ?? logFiltersRef.current.decision
     setLogLoading(true)
     try {
       const params = new URLSearchParams({ limit: '50' })
-      if (tagFilter) params.set('tag_id', tagFilter)
-      if (decisionFilter) params.set('decision', decisionFilter)
+      if (tf) params.set('tag_id', tf)
+      if (df) params.set('decision', df)
       const data = await adminApi.get(`/api/admin/proactive/log?${params.toString()}`)
       setEntries(data.entries || [])
     } catch (err: any) {
@@ -145,7 +153,7 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
     } finally {
       setLogLoading(false)
     }
-  }, [logTag, logDecision, toastError])
+  }, [toastError])
 
   const loadSettings = useCallback(async () => {
     const data = await adminApi.get('/api/admin/proactive/settings')
@@ -176,10 +184,10 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
       setStatus(s)
       if (wasRunningRef.current && !s.running) {
         stopPolling()
-        if (s.last_result) {
-          toast(`Забег завершён: сканировано ${s.last_result.scanned} · принято ${s.last_result.accepted} · отклонено ${s.last_result.rejected}`)
-        } else if (s.last_error) {
+        if (s.last_error) {
           toastError(`Ошибка забега: ${s.last_error}`)
+        } else if (s.last_result) {
+          toast(`Забег завершён: сканировано ${s.last_result.scanned} · принято ${s.last_result.accepted} · отклонено ${s.last_result.rejected}`)
         }
         await Promise.all([loadStats(), loadLog()])
       }
@@ -191,6 +199,7 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
 
   const startPolling = useCallback(() => {
     if (pollTimerRef.current) return
+    void pollStatus()
     pollTimerRef.current = setInterval(pollStatus, 5000)
   }, [pollStatus])
 
@@ -198,6 +207,8 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
     loadAll()
     adminApi.get('/api/admin/proactive/status')
       .then((s: ProactiveStatus) => {
+        // Если админ уже нажал «Запустить сейчас» до ответа mount-запроса — не затираем running
+        if (pollTimerRef.current) return
         setStatus(s)
         wasRunningRef.current = s.running
         if (s.running) startPolling()
@@ -207,8 +218,28 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  useEffect(() => {
+    if (refreshKey > 0) loadStats().catch(() => {})
+  }, [refreshKey, loadStats])
+
+  useEffect(() => {
+    if (!addOpen) return
+    const onPointerDown = (e: MouseEvent) => {
+      if (addBoxRef.current && !addBoxRef.current.contains(e.target as Node)) setAddOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAddOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [addOpen])
+
   const startEditSettings = () => {
-    if (!settings) return
+    if (!settings || editingSettings) return
     setDraft({
       tags_per_run: String(settings.tagsPerRun),
       interval_min: String(settings.intervalMin),
@@ -222,7 +253,29 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
     setEditingSettings(true)
   }
 
+  const updateDraft = (field: string, value: string) => {
+    setDraft((prev) => ({ ...prev, [field]: value }))
+    setFieldError((prev) => (prev === field ? null : prev))
+  }
+
   const saveSettings = async () => {
+    const intRanges: Array<[string, number, number]> = [
+      ['tags_per_run', 1, 50],
+      ['interval_min', 5, 10080],
+      ['score_threshold', 0, 100],
+      ['results_per_query', 1, 20],
+      ['max_result_age_days', 0, 90],
+    ]
+    for (const [field, min, max] of intRanges) {
+      const raw = (draft[field] ?? '').trim()
+      const n = raw === '' ? NaN : Number(raw)
+      if (!Number.isInteger(n) || n < min || n > max) {
+        setFieldError(field)
+        toastError(`${field}: целое число от ${min} до ${max}`)
+        return
+      }
+    }
+
     setSavingSettings(true)
     setFieldError(null)
     try {
@@ -259,6 +312,8 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
       if (err?.status === 409) {
         toast('Забег уже выполняется — дождёмся завершения')
         wasRunningRef.current = true
+        const srvStatus = err?.data?.status as ProactiveStatus | undefined
+        setStatus(srvStatus ?? { running: true, started_at: null, run_id: null, last_result: null, last_error: null })
         startPolling()
       } else {
         toastError(err?.message || 'Не удалось запустить забег')
@@ -270,6 +325,10 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
     setTogglingTag(tag.tag_id)
     try {
       await adminApi.put(`/api/admin/tags/${encodeURIComponent(tag.tag_id)}`, { proactive_enabled: !tag.proactive_enabled })
+      if (!tag.proactive_enabled) {
+        setAddSearch('')
+        setAddOpen(false)
+      }
       await loadStats()
       toast(tag.proactive_enabled ? `Радар выключен: ${tag.tag_name}` : `Радар включён: ${tag.tag_name} — тег в очереди`)
     } catch (err: any) {
@@ -312,9 +371,11 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
       <div className="rounded-lg border p-4" style={{ backgroundColor: '#0A0A0A', borderColor: fieldError ? '#EF4444' : '#222222' }}>
         <div className="flex items-center gap-2 mb-3">
           <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: '#9CA3AF' }}>Настройки радара</span>
-          <button type="button" onClick={startEditSettings} className="hover:opacity-80" title="Редактировать настройки">
-            <Pencil size={13} style={{ color: '#6B7280' }} />
-          </button>
+          {!editingSettings && (
+            <button type="button" onClick={startEditSettings} className="hover:opacity-80" title="Редактировать настройки">
+              <Pencil size={13} style={{ color: '#6B7280' }} />
+            </button>
+          )}
           <span className="ml-auto text-[11px]" style={{ color: '#6B7280' }}>_llm_settings · применяется ≤ 30 с, без редеплоя</span>
         </div>
 
@@ -356,31 +417,31 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
           <div className="mt-3 pt-3 border-t flex flex-wrap gap-3" style={{ borderColor: '#222222' }}>
             <div className="flex-1 min-w-[140px]">
               <label className="block text-[11px] mb-1" style={{ color: '#6B7280' }}>Тегов за забег (1–50)</label>
-              <input type="number" min={1} max={50} value={draft.tags_per_run || ''} onChange={(e) => setDraft({ ...draft, tags_per_run: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('tags_per_run')} />
+              <input type="number" min={1} max={50} value={draft.tags_per_run || ''} onChange={(e) => updateDraft('tags_per_run', e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('tags_per_run')} />
             </div>
             <div className="flex-1 min-w-[140px]">
               <label className="block text-[11px] mb-1" style={{ color: '#6B7280' }}>Интервал забега, мин (5–10080)</label>
-              <input type="number" min={5} max={10080} value={draft.interval_min || ''} onChange={(e) => setDraft({ ...draft, interval_min: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('interval_min')} />
+              <input type="number" min={5} max={10080} value={draft.interval_min || ''} onChange={(e) => updateDraft('interval_min', e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('interval_min')} />
             </div>
             <div className="flex-1 min-w-[140px]">
               <label className="block text-[11px] mb-1" style={{ color: '#6B7280' }}>Порог гейта (0–100)</label>
-              <input type="number" min={0} max={100} value={draft.score_threshold || ''} onChange={(e) => setDraft({ ...draft, score_threshold: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('score_threshold')} />
+              <input type="number" min={0} max={100} value={draft.score_threshold || ''} onChange={(e) => updateDraft('score_threshold', e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('score_threshold')} />
             </div>
             <div className="w-full">
               <label className="block text-[11px] mb-1" style={{ color: '#6B7280' }}>Шаблон запроса — {'{tag_name} {ticker} {synonyms} {prompt}'}</label>
-              <input value={draft.query_template || ''} onChange={(e) => setDraft({ ...draft, query_template: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm border outline-none font-mono" style={inputStyle('query_template')} />
+              <input value={draft.query_template || ''} onChange={(e) => updateDraft('query_template', e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm border outline-none font-mono" style={inputStyle('query_template')} />
             </div>
             <div className="flex-1 min-w-[140px]">
               <label className="block text-[11px] mb-1" style={{ color: '#6B7280' }}>Результатов на запрос (1–20)</label>
-              <input type="number" min={1} max={20} value={draft.results_per_query || ''} onChange={(e) => setDraft({ ...draft, results_per_query: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('results_per_query')} />
+              <input type="number" min={1} max={20} value={draft.results_per_query || ''} onChange={(e) => updateDraft('results_per_query', e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('results_per_query')} />
             </div>
             <div className="flex-1 min-w-[140px]">
               <label className="block text-[11px] mb-1" style={{ color: '#6B7280' }}>Макс. возраст, дней (0–90, 0 = выкл)</label>
-              <input type="number" min={0} max={90} value={draft.max_result_age_days || ''} onChange={(e) => setDraft({ ...draft, max_result_age_days: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('max_result_age_days')} />
+              <input type="number" min={0} max={90} value={draft.max_result_age_days || ''} onChange={(e) => updateDraft('max_result_age_days', e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('max_result_age_days')} />
             </div>
             <div className="w-full">
               <label className="block text-[11px] mb-1" style={{ color: '#6B7280' }}>Чёрный список доменов (через запятую, ≤ 20)</label>
-              <input value={draft.blocked_domains || ''} onChange={(e) => setDraft({ ...draft, blocked_domains: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('blocked_domains')} />
+              <input value={draft.blocked_domains || ''} onChange={(e) => updateDraft('blocked_domains', e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm border outline-none" style={inputStyle('blocked_domains')} />
             </div>
             <div className="w-full flex gap-2">
               <button type="button" disabled={savingSettings} onClick={saveSettings} className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: '#00D4FF', color: '#062530' }}>
@@ -417,23 +478,26 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
       </div>
 
       {/* ─── Добавить тег в радар ─────────────────────────────────────── */}
-      <div className="relative">
+      <div className="relative" ref={addBoxRef}>
         <div className="flex items-center gap-2 px-3 py-2 rounded-lg border" style={{ backgroundColor: '#0A0A0A', borderColor: '#222222' }}>
           <Search size={14} style={{ color: '#6B7280' }} />
           <input
             value={addSearch}
-            onChange={(e) => setAddSearch(e.target.value)}
+            onFocus={() => setAddOpen(true)}
+            onChange={(e) => { setAddSearch(e.target.value); setAddOpen(true) }}
             placeholder="+ Добавить тег в радар (поиск по названию, tag_id или тикеру)"
             className="flex-1 bg-transparent outline-none text-sm"
             style={{ color: '#E5E7EB' }}
           />
           {addSearch && (
-            <button type="button" onClick={() => setAddSearch('')}><X size={14} style={{ color: '#6B7280' }} /></button>
+            <button type="button" onClick={() => { setAddSearch(''); setAddOpen(false) }}><X size={14} style={{ color: '#6B7280' }} /></button>
           )}
         </div>
-        {addCandidates.length > 0 && (
+        {addOpen && addSearch.trim() && (
           <div className="absolute z-20 left-0 right-0 mt-1 rounded-lg border overflow-hidden" style={{ backgroundColor: '#0E0E0E', borderColor: '#333333' }}>
-            {addCandidates.map((t) => (
+            {addCandidates.length === 0 ? (
+              <div className="px-4 py-3 text-xs" style={{ color: '#6B7280' }}>Ничего не найдено среди выключенных тегов</div>
+            ) : addCandidates.map((t) => (
               <div key={t.tag_id} className="flex items-center gap-3 px-4 py-2.5 border-b last:border-b-0 hover:bg-white/5" style={{ borderColor: '#1a1a1a' }}>
                 <div className="flex-1 min-w-0">
                   <span className="text-sm font-medium" style={{ color: '#E5E7EB' }}>{t.tag_name}</span>
@@ -506,7 +570,11 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <select
               value={logTag}
-              onChange={(e) => { setLogTag(e.target.value); loadLog(e.target.value, logDecision) }}
+              onChange={(e) => {
+                setLogTag(e.target.value)
+                logFiltersRef.current = { tag: e.target.value, decision: logDecision }
+                loadLog(e.target.value, logDecision)
+              }}
               className="px-2.5 py-1.5 rounded-lg text-xs border outline-none"
               style={{ backgroundColor: '#060606', borderColor: '#222222', color: '#E5E7EB' }}
             >
@@ -515,7 +583,11 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
             </select>
             <select
               value={logDecision}
-              onChange={(e) => { setLogDecision(e.target.value); loadLog(logTag, e.target.value) }}
+              onChange={(e) => {
+                setLogDecision(e.target.value)
+                logFiltersRef.current = { tag: logTag, decision: e.target.value }
+                loadLog(logTag, e.target.value)
+              }}
               className="px-2.5 py-1.5 rounded-lg text-xs border outline-none"
               style={{ backgroundColor: '#060606', borderColor: '#222222', color: '#E5E7EB' }}
             >
@@ -553,42 +625,72 @@ export default function RadarTab({ onSelectTag }: RadarTabProps) {
                   </td>
                 </tr>
               ) : entries.map((e, idx) => {
+                const rowKey = `${e.run_id}-${idx}`
                 const tagName = tags.find((t) => t.tag_id === e.tag_id)?.tag_name || e.tag_id
                 const title = e.found_title || (e.found_url ? truncate(e.found_url) : '—')
+                const isExpanded = expandedErrorKey === rowKey
                 return (
-                  <tr key={`${e.run_id}-${idx}`} style={{ borderBottom: '1px solid #0f0f0f' }}>
-                    <td className="px-3 py-2.5 text-xs whitespace-nowrap" style={{ color: '#6B7280' }}>{formatDate(e.created_at)}</td>
-                    <td className="px-3 py-2.5 text-xs font-semibold" style={{ color: '#E5E7EB' }}>{tagName}</td>
-                    <td className="px-3 py-2.5 text-xs" style={{ color: '#6B7280' }}>{e.provider}</td>
-                    <td className="px-3 py-2.5 max-w-[320px]">
-                      <div className="text-xs truncate" style={{ color: '#D1D5DB' }} title={e.found_url || title}>{title}</div>
-                      {e.query && <div className="text-[10px] truncate" style={{ color: '#6B7280' }} title={e.query}>{e.query}</div>}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span
-                        className="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold border whitespace-nowrap"
-                        style={{ ...decisionStyle(e.decision), cursor: e.error ? 'help' : 'default' }}
-                        title={e.error ? `${e.decision}: ${e.error}` : e.decision}
-                      >
-                        {DECISION_LABELS[e.decision] || e.decision}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-xs" style={{ color: '#D1D5DB' }}>{e.score ?? '—'}</td>
-                    <td className="px-3 py-2.5 text-xs">
-                      {e.news_id ? (
-                        <button type="button" onClick={() => setOpenNewsId(e.news_id)} className="hover:underline" style={{ color: '#00D4FF' }}>
-                          открыть
-                        </button>
-                      ) : '—'}
-                    </td>
-                  </tr>
+                  <Fragment key={rowKey}>
+                    <tr style={{ borderBottom: isExpanded ? 'none' : '1px solid #0f0f0f' }}>
+                      <td className="px-3 py-2.5 text-xs whitespace-nowrap" style={{ color: '#6B7280' }}>{formatDate(e.created_at)}</td>
+                      <td className="px-3 py-2.5 text-xs font-semibold" style={{ color: '#E5E7EB' }}>{tagName}</td>
+                      <td className="px-3 py-2.5 text-xs" style={{ color: '#6B7280' }}>{e.provider}</td>
+                      <td className="px-3 py-2.5 max-w-[320px]">
+                        <div className="text-xs truncate" style={{ color: '#D1D5DB' }} title={e.found_url || title}>{title}</div>
+                        {e.query && <div className="text-[10px] truncate" style={{ color: '#6B7280' }} title={e.query}>{e.query}</div>}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {e.error ? (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedErrorKey(isExpanded ? null : rowKey)}
+                            className="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold border whitespace-nowrap"
+                            style={decisionStyle(e.decision)}
+                            title="Нажмите, чтобы увидеть текст ошибки"
+                            aria-expanded={isExpanded}
+                          >
+                            {DECISION_LABELS[e.decision] || e.decision}
+                          </button>
+                        ) : (
+                          <span
+                            className="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold border whitespace-nowrap"
+                            style={decisionStyle(e.decision)}
+                          >
+                            {DECISION_LABELS[e.decision] || e.decision}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-xs" style={{ color: '#D1D5DB' }}>{e.score ?? '—'}</td>
+                      <td className="px-3 py-2.5 text-xs">
+                        {e.news_id ? (
+                          <button type="button" onClick={() => setOpenNewsId(e.news_id)} className="hover:underline" style={{ color: '#00D4FF' }}>
+                            открыть
+                          </button>
+                        ) : '—'}
+                      </td>
+                    </tr>
+                    {isExpanded && e.error && (
+                      <tr style={{ borderBottom: '1px solid #0f0f0f' }}>
+                        <td colSpan={7} className="px-3 pb-3 pt-0">
+                          <div className="rounded-lg px-3 py-2 text-xs break-all" style={{ backgroundColor: '#060606', border: '1px solid #222222', color: '#F87171' }}>
+                            <span style={{ color: '#6B7280' }}>{e.decision}: </span>{e.error}
+                            {e.found_url && (
+                              <a href={e.found_url} target="_blank" rel="noopener noreferrer" className="block mt-1 hover:underline" style={{ color: '#00D4FF' }}>
+                                {e.found_url} ↗
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 )
               })}
             </tbody>
           </table>
         </div>
         <p className="text-[11px] mt-2" style={{ color: '#6B7280' }}>
-          Показаны последние 50 записей · наведите курсор на решение, чтобы увидеть текст ошибки.
+          Показаны последние 50 записей · нажмите на цветной бейдж решения, чтобы увидеть текст ошибки.
         </p>
       </div>
 

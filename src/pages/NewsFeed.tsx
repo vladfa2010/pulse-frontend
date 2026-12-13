@@ -421,8 +421,10 @@ export default function NewsFeed() {
         {/* Tag filters + ТЗ-256: чип «Радар» */}
         <div className="flex flex-wrap gap-2 mb-2">
           <button
+            type="button"
             onClick={handleAllClick}
-            className="px-4 py-2 rounded-full text-sm transition-colors"
+            aria-pressed={!activeTagId}
+            className="focusable px-4 py-2 rounded-full text-sm transition-colors"
             style={{
               backgroundColor: !activeTagId ? 'rgba(0, 212, 255, 0.15)' : '#161616',
               border: `1px solid ${!activeTagId ? '#00D4FF' : '#222222'}`,
@@ -435,8 +437,9 @@ export default function NewsFeed() {
             type="button"
             onClick={handleRadarToggle}
             aria-pressed={radarOnly}
-            title={radarOnly && isSearching ? 'Поиск ищет по всем источникам — фильтр «Радар» временно не применяется' : 'Только новости, найденные проактивным поиском'}
-            className="px-4 py-2 rounded-full text-sm transition-colors inline-flex items-center gap-1.5"
+            aria-label={radarOnly && isSearching ? 'Снять приостановленный фильтр Радар' : 'Фильтр Радар'}
+            title={radarOnly && isSearching ? 'Поиск ищет по всем источникам — нажмите, чтобы снять фильтр «Радар»' : 'Только новости, найденные проактивным поиском'}
+            className="focusable px-4 py-2 rounded-full text-sm transition-colors inline-flex items-center gap-1.5"
             style={{
               backgroundColor: radarOnly && !isSearching ? 'rgba(0, 212, 255, 0.15)' : '#161616',
               border: radarOnly && isSearching ? '1px dashed #F59E0B' : `1px solid ${radarOnly ? '#00D4FF' : '#222222'}`,
@@ -444,22 +447,15 @@ export default function NewsFeed() {
             }}
           >
             Радар
-            {radarOnly && isSearching && (
-              <span
-                role="button"
-                aria-label="Снять фильтр Радар"
-                onClick={(e) => { e.stopPropagation(); handleRadarToggle() }}
-                className="inline-flex hover:opacity-70"
-              >
-                <X size={12} />
-              </span>
-            )}
+            {radarOnly && isSearching && <X size={12} aria-hidden="true" />}
           </button>
           {tags.map(tag => (
             <button
               key={tag.tag_id}
+              type="button"
               onClick={() => handleTagClick(tag)}
-              className="px-4 py-2 rounded-full text-sm transition-colors"
+              aria-pressed={activeTagId === tag.tag_id}
+              className="focusable px-4 py-2 rounded-full text-sm transition-colors"
               style={{
                 backgroundColor: activeTagId === tag.tag_id ? 'rgba(0, 212, 255, 0.15)' : '#161616',
                 border: `1px solid ${activeTagId === tag.tag_id ? '#00D4FF' : '#222222'}`,
@@ -497,10 +493,11 @@ export default function NewsFeed() {
                 <button
                   key={label}
                   type="button"
+                  aria-pressed={unreadOnly === mode}
                   onClick={() =>
                     setSearchParams(buildFeedParams(activeTagName, null, mode, radarOnly ? 'proactive' : null), { replace: false })
                   }
-                  className="px-3 py-1 rounded-full text-[11px] font-semibold transition-colors"
+                  className="focusable px-3 py-1 rounded-full text-[11px] font-semibold transition-colors"
                   style={{
                     backgroundColor: unreadOnly === mode ? 'rgba(0,212,255,.12)' : '#161616',
                     border: `1px solid ${unreadOnly === mode ? '#00D4FF' : '#222222'}`,

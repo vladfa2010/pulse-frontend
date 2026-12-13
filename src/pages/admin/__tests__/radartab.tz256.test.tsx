@@ -8,7 +8,7 @@
 
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import RadarTab from '@/pages/admin/RadarTab'
 
@@ -171,6 +171,52 @@ describe('RadarTab (ТЗ-256)', () => {
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith('interval_min: целое число от 5 до 10080')
       expect((intervalInput as HTMLInputElement).style.border).toContain('239, 68, 68')
+      expect(putMock).not.toHaveBeenCalled()
     })
+  })
+
+  it('клик по бейджу с ошибкой раскрывает текст ошибки (доступно без hover)', async () => {
+    setupApi()
+    render(<MemoryRouter><RadarTab onSelectTag={() => {}} /></MemoryRouter>)
+
+    const badge = await screen.findByRole('button', { name: 'RSS не найден' })
+    expect(screen.queryByText(/rss_not_found:/)).toBeNull()
+    fireEvent.click(badge)
+    expect(await screen.findByText(/rss_not_found:/)).toBeTruthy()
+    expect(screen.getByText('HTTP 404')).toBeTruthy()
+  })
+
+  it('при завершении забега last_error имеет приоритет над старым last_result', async () => {
+    vi.useFakeTimers()
+    try {
+      setupApi()
+      let statusCalls = 0
+      getMock.mockImplementation(async (url: string) => {
+        if (url.includes('/proactive/settings')) return { settings: SETTINGS }
+        if (url.includes('/proactive/stats')) return { tags: TAGS }
+        if (url.includes('/proactive/log')) return { entries: LOG }
+        if (url.includes('/proactive/status')) {
+          statusCalls++
+          if (statusCalls <= 1) return { running: false, started_at: null, run_id: null, last_result: null, last_error: null }
+          if (statusCalls === 2) return { running: true, started_at: '2026-12-13T10:00:00Z', run_id: 'r2', last_result: null, last_error: null }
+          return {
+            running: false, started_at: null, run_id: null,
+            last_result: { scanned: 5, accepted: 1, rejected: 2 },
+            last_error: 'DB connection lost',
+          }
+        }
+        return {}
+      })
+
+      render(<MemoryRouter><RadarTab onSelectTag={() => {}} /></MemoryRouter>)
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      await act(async () => { fireEvent.click(screen.getByText('Запустить сейчас')) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+
+      expect(toastErrorMock).toHaveBeenCalledWith('Ошибка забега: DB connection lost')
+      expect(toastMock).not.toHaveBeenCalledWith(expect.stringContaining('Забег завершён'))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

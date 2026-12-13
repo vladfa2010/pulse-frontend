@@ -100,7 +100,7 @@ describe('NewsFeed — чип «Радар» (ТЗ-256)', () => {
     fireEvent.click(screen.getAllByText('Все')[0])
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/news?all=true&source=proactive'), { timeout: 2000 })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Радар' }))
+    fireEvent.click(screen.getByRole('button', { name: /Радар/ }))
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/news?all=true'), { timeout: 2000 })
     expect(screen.getByTestId('loc').textContent).not.toContain('source=')
   })
