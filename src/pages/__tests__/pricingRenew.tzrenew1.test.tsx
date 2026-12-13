@@ -12,11 +12,12 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { MemoryRouter } from 'react-router'
 import Pricing from '@/pages/Pricing'
 
-const { getMock, postMock, authState, scrollMock } = vi.hoisted(() => ({
+const { getMock, postMock, authState, scrollMock, refreshMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
   authState: { user: null as any, isLoggedIn: false },
   scrollMock: vi.fn(),
+  refreshMock: vi.fn(async () => {}),
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -28,7 +29,7 @@ vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
     user: authState.user,
     isLoggedIn: authState.isLoggedIn,
-    refreshUser: vi.fn(async () => {}),
+    refreshUser: refreshMock,
   }),
 }))
 vi.mock('@/contexts/AuthModalContext', () => ({
@@ -147,5 +148,77 @@ describe('Pricing — RENEW-1 (продление тарифа)', () => {
     const payBtns = await screen.findAllByRole('button', { name: /Оплатить/ })
     expect(payBtns.length).toBeGreaterThanOrEqual(3)
     expect(scrollMock).not.toHaveBeenCalled()
+  })
+
+  it('ревью MAJOR-1: после грейса клик «Снизить до Free» вызывает /user/downgrade (не глотается ранним выходом)', async () => {
+    authState.isLoggedIn = true
+    authState.user = makeUser('premium', false, false, 0, '2026-12-08T00:00:00Z')
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    postMock.mockImplementation(async (url: string) => {
+      if (url === '/user/downgrade') return { mode: 'immediate' }
+      return {}
+    })
+    render(<MemoryRouter><Pricing /></MemoryRouter>)
+
+    const freeBtn = await screen.findByRole('button', { name: 'Снизить до Free' })
+    fireEvent.click(freeBtn)
+    await waitFor(() => {
+      expect(confirmSpy).toHaveBeenCalled()
+      expect(postMock).toHaveBeenCalledWith('/user/downgrade', { targetPlan: 'free' })
+      expect(refreshMock).toHaveBeenCalled()
+    })
+    confirmSpy.mockRestore()
+  })
+
+  it('ревью MAJOR-2: legacy-тариф из /user/my-plan (camelCase) корректно маппит planLevel/tagLimit и даёт «Продлить» + даунгрейды', async () => {
+    authState.isLoggedIn = true
+    authState.user = makeUser('legacy_gold', true, true, 3, '2026-12-11T00:00:00Z')
+    getMock.mockImplementation(async (url: string) => {
+      if (url === '/plans') return { plans: PLANS }
+      if (url === '/features') return { features: [] }
+      if (url === '/user/my-plan') {
+        return {
+          plan: {
+            id: 'legacy_gold', name: 'Gold', price: 500, billingFrequency: 'monthly',
+            yearlyDiscount: 10, tagLimit: 10, planLevel: 4, isActive: true, features: {},
+          },
+        }
+      }
+      return {}
+    })
+    render(<MemoryRouter><Pricing /></MemoryRouter>)
+
+    const renewBtn = await screen.findByRole('button', { name: /Продлить 500 ₽/ })
+    const goldCard = screen.getByRole('button', { name: 'Тариф Gold' })
+    expect(goldCard.textContent).toContain('До 10 тегов')
+    expect(goldCard.textContent).not.toContain('Безлимит тегов')
+    for (const name of ['Снизить до Free', 'Снизить до Base', 'Снизить до Premium', 'Снизить до Club']) {
+      expect(screen.getByRole('button', { name })).toBeTruthy()
+    }
+    expect(screen.getByText(/Оплаченный период до 11\.12\.2026/)).toBeTruthy()
+
+    fireEvent.click(renewBtn)
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith('/payment/create', {
+        planId: 'legacy_gold', billingCycle: 'monthly', isUpgrade: false,
+      })
+    })
+  })
+
+  it('ревью UX: карточки доступны с клавиатуры (role/tabIndex/focusable, Enter выбирает карточку под промокод)', async () => {
+    authState.isLoggedIn = true
+    authState.user = makeUser('premium', false, false, 0, '2026-12-08T00:00:00Z')
+    render(<MemoryRouter><Pricing /></MemoryRouter>)
+
+    await screen.findByRole('button', { name: /Продлить 990 ₽/ })
+    const baseCard = screen.getByRole('button', { name: 'Тариф Base' })
+    expect(baseCard.getAttribute('tabindex')).toBe('0')
+    expect(baseCard.className).toContain('focusable')
+    expect(baseCard.getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.keyDown(baseCard, { key: 'Enter' })
+    await waitFor(() => expect(baseCard.getAttribute('aria-pressed')).toBe('true'))
+    fireEvent.change(screen.getByPlaceholderText('Введите код'), { target: { value: 'SALE20' } })
+    expect((screen.getByPlaceholderText('Введите код') as HTMLInputElement).value).toBe('SALE20')
   })
 })

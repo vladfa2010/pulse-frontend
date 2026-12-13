@@ -30,6 +30,15 @@ export default function GracePeriodBanner() {
     }
   }, [isLoggedIn])
 
+  // RENEW-1 ревью: возврат с ЮKassa кнопкой «назад» (bfcache) — оживляем кнопку
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setPaying(false)
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
+
   const handleDismiss = () => {
     try { sessionStorage.setItem(SESSION_DISMISS_KEY, '1') } catch {}
     setDismissed(true)
@@ -52,7 +61,7 @@ export default function GracePeriodBanner() {
         isUpgrade: false,
       })
       if (payment.activated) {
-        await refreshUser()
+        await refreshUser().catch(() => {})
         return
       }
       if (payment.confirmation_url) {
@@ -80,9 +89,9 @@ export default function GracePeriodBanner() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -12 }}
           transition={{ duration: 0.35, ease: easeOutExpo }}
-          className="sticky top-16 z-40 px-4 py-3 border-b border-amber-500/20 bg-[#221a06]"
+          className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-40 px-4 py-3 border-b border-amber-500/20 bg-[#221a06]"
         >
-          <div className="max-w-[1200px] mx-auto flex items-center justify-between gap-4">
+          <div className="max-w-[1200px] mx-auto flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex items-start gap-3 min-w-0">
               <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
               <div className="min-w-0">
@@ -94,12 +103,12 @@ export default function GracePeriodBanner() {
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 shrink-0 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={handlePay}
                 disabled={paying}
-                className="focusable inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all hover:brightness-115 disabled:opacity-70"
+                className="focusable inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg text-xs font-semibold whitespace-nowrap transition-all hover:brightness-115 disabled:opacity-70"
                 style={{ background: 'linear-gradient(135deg, #F59E0B, #D97706)', color: '#060606' }}
               >
                 {paying && <Loader2 size={12} className="animate-spin" />}
@@ -108,7 +117,7 @@ export default function GracePeriodBanner() {
               <button
                 type="button"
                 onClick={handleDismiss}
-                className="p-1 text-amber-200/70 hover:text-amber-100 transition-colors"
+                className="focusable inline-flex items-center justify-center min-w-10 min-h-10 text-amber-200/70 hover:text-amber-100 transition-colors"
                 aria-label="Скрыть"
               >
                 <X size={18} />

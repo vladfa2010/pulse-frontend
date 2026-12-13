@@ -124,4 +124,30 @@ describe('GracePeriodBanner — RENEW-1', () => {
     const { container } = render(<MemoryRouter><GracePeriodBanner /></MemoryRouter>)
     expect(container.firstChild).toBeNull()
   })
+
+  it('ревью UX: возврат из bfcache (pageshow persisted=true) сбрасывает paying и оживляет кнопку', async () => {
+    let resolvePay: (v: any) => void = () => {}
+    postMock.mockImplementation(() => new Promise((res) => { resolvePay = res }))
+    render(<MemoryRouter><GracePeriodBanner /></MemoryRouter>)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Оплатить' }))
+    expect((screen.getByRole('button', { name: /Создаём платёж/ }) as HTMLButtonElement).disabled).toBe(true)
+
+    const ev = new Event('pageshow') as PageTransitionEvent
+    Object.defineProperty(ev, 'persisted', { value: true })
+    window.dispatchEvent(ev)
+
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: 'Оплатить' }) as HTMLButtonElement).disabled).toBe(false)
+    })
+    resolvePay({ confirmation_url: 'https://yookassa.test/late' })
+  })
+
+  it('ревью UX: мобильная раскладка, тач-цели h-10 / min-w-10 и safe-area отступ сверху', () => {
+    const { container } = render(<MemoryRouter><GracePeriodBanner /></MemoryRouter>)
+    const banner = container.querySelector('.sticky') as HTMLElement
+    expect(banner.className).toContain('safe-area-inset-top')
+    expect(screen.getByRole('button', { name: 'Оплатить' }).className).toContain('h-10')
+    expect(screen.getByRole('button', { name: 'Скрыть' }).className).toContain('min-w-10')
+  })
 })
