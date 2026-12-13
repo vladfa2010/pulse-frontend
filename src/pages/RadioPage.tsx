@@ -18,9 +18,10 @@
  *   - саммари: «Моё» → /api/user/summary?hours=12, «Рынка» →
  *     /api/user/summary-global (кэш 6 ч, повтор без refresh=1; клиентские
  *     buildPersonalSummary/buildMarketSummary — фолбэк при недоступности LLM);
- *   - прочитанность: озвученное = прочитано (все источники: эфир, авточтение,
- *     по запросу); пометка по факту старта звука — тишина/пауза не помечает
- *     (ТЗ-254 v4). Через useSpeech.onEntryStart → POST /api/news/:id/read (ТЗ-43);
+ *   - прочитанность: прослушанное = прочитано (все источники: эфир, авточтение,
+ *     по запросу); пометка по натуральному завершении карточки — пауза/стоп/скип
+ *     не помечают (ТЗ-262). Через useSpeech.onEntryEnd → POST /api/news/:id/read;
+ *     автопоток SSE работает только в активном эфире (started && !userStopped && current);
  *   - ТЗ-50/51: до первого запуска колонка ленты под блюр-оверлеем с большой
  *     Liquid Glass-кнопкой play (снимается только play, флаг localStorage
  *     radio-started-v1); нижний плеер скрыт до первого старта, после — живёт
@@ -223,7 +224,7 @@ export default function RadioPage() {
   const openingRef = useRef<OpeningBlock | null>(null)
   const [cascadesGreetingSettled, setCascadesGreetingSettled] = useState(false)
 
-  // ─── Прочитанность: озвученное = прочитано (ТЗ-254 v4) — пометка по факту старта звука ───
+  // ─── Прочитанность: прослушанное = прочитано (ТЗ-262) — пометка по завершении карточки ───
   // ТЗ-50: после POST /read — дебаунс-инвалидация ['radio','feed'], иначе счётчик
   // «непрочитано» в плеере показывает старое значение из кэша (2 мин staleTime).
   const invalidateFeedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -231,7 +232,7 @@ export default function RadioPage() {
     if (invalidateFeedTimerRef.current) clearTimeout(invalidateFeedTimerRef.current)
     invalidateFeedTimerRef.current = setTimeout(() => {
       queryClient.invalidateQueries({ queryKey: ['radio', 'feed'] })
-      // ТЗ-260 Задача 7: озвученное = прочитанное — бейджи облака тоже
+      // ТЗ-260 Задача 7: прослушанное = прочитанное — бейджи облака тоже
       queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     }, 1000)
   }, [queryClient])
@@ -250,8 +251,8 @@ export default function RadioPage() {
     return () => window.removeEventListener('focus', onFocus)
   }, [queryClient])
 
-  const handleEntryStart = useCallback((id: string) => {
-    // ТЗ-251/ТЗ-52: свёрнутый каскад помечает прочитанными все id группы,
+  const handleEntryEnd = useCallback((id: string) => {
+    // ТЗ-251/ТЗ-52: дослушанный свёрнутый каскад помечает прочитанными все id группы,
     // иначе перепечатки останутся «непрочитанными» и накопятся.
     const item = feedRef.current.find((n) => n.id === id)
     const idsToMark = new Set<string>([id])
@@ -312,7 +313,7 @@ export default function RadioPage() {
   // прокидываем их в общий экземпляр через updateOptions (паттерн latest-ref).
   useEffect(() => {
     speech.updateOptions({
-      onEntryStart: (item) => handleEntryStart(item.id),
+      onEntryEnd: (item) => handleEntryEnd(item.id),
       // ТЗ-46: kill-switch сработал на 503 → инвалидируем конфиг, страница
       // перечитает флаги и покажет заглушку «Радио временно отключено»
       onServiceDisabled: () => {
@@ -324,7 +325,7 @@ export default function RadioPage() {
       userTagIds,
       tagMap,
     })
-  }, [speech, handleEntryStart, queryClient, serverConfig, userTagIds, tagMap])
+  }, [speech, handleEntryEnd, queryClient, serverConfig, userTagIds, tagMap])
 
   // свежие настройки для SSE-колбэка (ref-ы, не переподписка)
   const cfgRef = useRef(config)
@@ -337,6 +338,8 @@ export default function RadioPage() {
   soundRef.current = soundOn
   const speechRef = useRef(speech)
   speechRef.current = speech
+  const startedRef = useRef(started)
+  startedRef.current = started
   const feedRef = useRef<RadioNewsItem[]>([])
   /** ТЗ-47: метка запуска эфира (кулдаун авто-потока 30 с) */
   const broadcastStartTsRef = useRef(0)
@@ -371,15 +374,19 @@ export default function RadioPage() {
       // свежими считаем только новые сюжеты — перепечатки свежести не добавляют
       if (!item.reprint) setFreshAcc((c) => c + 1)
 
-      // все или ничего: фильтра важности при авточтении нет (осознанное v1)
-      // серверный флаг больше не участвует: авточтение — чисто юзерская настройка
-      // (blocks.autoRead); серверный kill-switch — radio_service_enabled, ТЗ-46.
-      // ТЗ-47: + кулдаун 30 с после ▶ Эфир — приветствие не перебивается
+      // ТЗ-262 Задача 1: автопоток только в активном эфире (после явного ▶, без ■ стопа,
+      // пока текущая карточка не доиграла). После стопа/окончания очереди новость идёт
+      // только в liveItems — без самозапуска звука и пометки. На паузе внутри эфира
+      // (current !== null, speakingRef=true) enqueue лишь пополняет очередь до resume.
+      // Читаем флаги из ref — без stale-замыкания. Кулдаун ТЗ-47 (30 с после ▶) сохранён.
+      const s = speechRef.current
+      const broadcastActive = startedRef.current && !s.userStopped && s.current !== null
       if (
+        broadcastActive &&
         cfgRef.current.blocks.autoRead &&
         Date.now() - broadcastStartTsRef.current > AUTOREAD_COOLDOWN_MS
       ) {
-        speechRef.current.enqueue(item, 'автоэфир', readModeRef.current)
+        s.enqueue(item, 'автоэфир', readModeRef.current)
       }
     },
     [seenIdsRef]
@@ -598,7 +605,7 @@ export default function RadioPage() {
     }
 
     // 4. Топ непрочитанных по score; новости из персонального саммари
-    //    исключаем, чтобы не озвучивать дважды (onEntryStart → POST /read)
+    //    исключаем, чтобы не озвучивать дважды (onEntryEnd → POST /read)
     unreadForNews
       .filter((n) => !pickedIds.has(n.id))
       .forEach((n, i, arr) => {

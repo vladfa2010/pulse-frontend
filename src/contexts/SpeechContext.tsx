@@ -9,7 +9,7 @@
  * при mount провайдера. Все потребители (GlobalPlayerBar, RadioPage и др.)
  * читают state через useSpeechContext().
  *
- * Опции useSpeech (onEntryStart, provider, голоса, tagMap) зависят от RadioPage
+ * Опции useSpeech (onEntryEnd, provider, голоса, tagMap) зависят от RadioPage
  * — провайдер создаёт хук БЕЗ опций, а RadioPage прокидывает их через
  * speech.updateOptions() (паттерн «latest ref» внутри useSpeech).
  */

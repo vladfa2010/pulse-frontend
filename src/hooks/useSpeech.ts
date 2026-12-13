@@ -59,7 +59,9 @@ function defaultRu(offset: number): SpeechSynthesisVoice | undefined {
 }
 
 export interface SpeechOptions {
-  onEntryStart?: (item: RadioNewsItem) => void
+  /** ТЗ-262: натуральное завершение карточки (последний сегмент доиграл).
+   *  Не вызывается при stopAll, скипе, паузе и для speakCustom (isCustom). */
+  onEntryEnd?: (item: RadioNewsItem) => void
   /** ТЗ-46: сервер вернул 503 radio_service_disabled (kill-switch админа) —
    * эфир остановлен без фолбэка; страница должна показать заглушку. */
   onServiceDisabled?: () => void
@@ -97,8 +99,6 @@ export function useSpeech(opts?: SpeechOptions) {
   const queueRef = useRef<RadioQueueEntry[]>([])
   const segRef = useRef(0)
   const entryStartedRef = useRef(false)
-  /** ТЗ-254: пометка «прочитано» — по факту старта звука, не по входу в очередь */
-  const entryMarkedRef = useRef(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   /** поколение сессии: любой стоп/пропуск инвалидирует старые асинхронные колбэки */
@@ -106,7 +106,7 @@ export function useSpeech(opts?: SpeechOptions) {
   const minimaxDownRef = useRef(false)
   const refs = useRef({ hostVoiceURI, guestVoiceURI, rate })
   refs.current = { hostVoiceURI, guestVoiceURI, rate }
-  const onEntryStartRef = useRef(opts?.onEntryStart)
+  const onEntryEndRef = useRef(opts?.onEntryEnd)
   const onServiceDisabledRef = useRef(opts?.onServiceDisabled)
   const providerRef = useRef<RadioVoiceProvider>(
     opts?.provider === 'minimax' ? 'minimax' : 'browser'
@@ -129,7 +129,7 @@ export function useSpeech(opts?: SpeechOptions) {
   // НЕ вызывайте useSpeech() напрямую вне SpeechProvider — используйте
   // useSpeechContext() (см. contexts/SpeechContext.tsx).
   const updateOptions = useCallback((next: SpeechOptions) => {
-    onEntryStartRef.current = next.onEntryStart
+    onEntryEndRef.current = next.onEntryEnd
     onServiceDisabledRef.current = next.onServiceDisabled
     providerRef.current = next.provider === 'minimax' ? 'minimax' : 'browser'
     minimaxVoicesRef.current = {
@@ -174,15 +174,6 @@ export function useSpeech(opts?: SpeechOptions) {
     if (supported) window.speechSynthesis.cancel()
   }, [supported])
 
-  /** ТЗ-254 (D2/D4): пометка «прочитано» по факту старта звука.
-   *  Вызывается один раз на запись; speakCustom (isCustom) — пропускается. */
-  const markEntryIfNeeded = useCallback((entry: RadioQueueEntry) => {
-    if (entryMarkedRef.current) return
-    if (entry.isCustom) return // D4: speakCustom не помечает
-    entryMarkedRef.current = true
-    onEntryStartRef.current?.(entry.item)
-  }, [])
-
   /** браузерный синтез одного сегмента (общий для штатного пути и 503-фолбэка) */
   const speakBrowserSegment = useCallback(
     (seg: RadioSegment, gen: number) => {
@@ -196,12 +187,6 @@ export function useSpeech(opts?: SpeechOptions) {
       }
       u.rate = seg.role === 'guest' ? refs.current.rate * 0.97 : refs.current.rate
       u.pitch = pitch
-      // ТЗ-254 (D2): пометка по факту старта звука (utterance.onstart)
-      u.onstart = () => {
-        if (gen !== genRef.current) return
-        const entry = queueRef.current[0]
-        if (entry) markEntryIfNeeded(entry)
-      }
       const next = () => {
         if (gen !== genRef.current) return
         segRef.current += 1
@@ -211,7 +196,7 @@ export function useSpeech(opts?: SpeechOptions) {
       u.onerror = next
       window.speechSynthesis.speak(u)
     },
-    [voiceFor, markEntryIfNeeded]
+    [voiceFor]
   )
 
   const speakSegment = useCallback(() => {
@@ -226,7 +211,6 @@ export function useSpeech(opts?: SpeechOptions) {
 
     if (!entryStartedRef.current) {
       entryStartedRef.current = true
-      // ТЗ-254: пометка НЕ здесь — по факту старта звука (D2)
       setCurrent(entry)
     }
 
@@ -234,12 +218,15 @@ export function useSpeech(opts?: SpeechOptions) {
     if (!seg) {
       // карточка/блок дочитаны до конца — колбэк завершения (ТЗ-256: архивация бакетов)
       entry.onComplete?.()
+      // ТЗ-262: пометка «прочитано» по натуральному завершении карточки (speakCustom не помечает).
+      // Сюда попадаем только из onended последнего сегмента; stopAll/скип бампят genRef
+      // и снимают запись из queueRef до этого места.
+      if (!entry.isCustom) onEntryEndRef.current?.(entry.item)
       // карточка дочитана — следующая в очереди
       queueRef.current = queueRef.current.slice(1)
       setQueue(queueRef.current)
       segRef.current = 0
       entryStartedRef.current = false
-      entryMarkedRef.current = false
       speakSegment()
       return
     }
@@ -301,14 +288,10 @@ export function useSpeech(opts?: SpeechOptions) {
           // не стартуем звук. Элемент собран и сидит в pause — повторный
           // togglePause даст play() через ветку audioRef выше.
           if (!pausedRef.current) {
-            // ТЗ-254 (D2/D3): пометка по факту старта звука; reject → пауза, не перескок
-            void audio.play().then(() => {
+            // ТЗ-254 (D3): reject play() → пауза, НЕ молчаливый перескок.
+            // Повторный togglePause даст retry play() (togglePause → audioRef.play()).
+            void audio.play().catch(() => {
               if (gen !== genRef.current) return
-              markEntryIfNeeded(entry)
-            }).catch(() => {
-              if (gen !== genRef.current) return
-              // D3: отклонённый play() — пауза, НЕ молчаливый перескок.
-              // Повторный togglePause даст retry play() (togglePause → audioRef.play()).
               pausedRef.current = true
               setPaused(true)
             })
@@ -327,7 +310,6 @@ export function useSpeech(opts?: SpeechOptions) {
               setQueue([])
               segRef.current = 0
               entryStartedRef.current = false
-              entryMarkedRef.current = false
               speakingRef.current = false
               cancelAudio()
               setCurrent(null)
@@ -356,7 +338,7 @@ export function useSpeech(opts?: SpeechOptions) {
     // провайдер браузера: speechSynthesis
     const gen = genRef.current
     speakBrowserSegment(seg, gen)
-  }, [supported, speakBrowserSegment, cancelAudio, markEntryIfNeeded])
+  }, [supported, speakBrowserSegment, cancelAudio])
 
   // ref-обёртка: speakBrowserSegment колбэком ссылается на speakSegment
   const speakSegmentRef = useRef(speakSegment)
@@ -394,7 +376,6 @@ export function useSpeech(opts?: SpeechOptions) {
         speakingRef.current = true
         segRef.current = 0
         entryStartedRef.current = false
-        entryMarkedRef.current = false
         speakSegment()
       }
     },
@@ -440,7 +421,6 @@ export function useSpeech(opts?: SpeechOptions) {
         speakingRef.current = true
         segRef.current = 0
         entryStartedRef.current = false
-        entryMarkedRef.current = false
         speakSegment()
       }
     },
@@ -455,7 +435,6 @@ export function useSpeech(opts?: SpeechOptions) {
     }
     segRef.current = 0
     entryStartedRef.current = false
-    entryMarkedRef.current = false
     speakingRef.current = false
     cancelAudio()
     pausedRef.current = false
@@ -471,7 +450,6 @@ export function useSpeech(opts?: SpeechOptions) {
     setQueue([])
     segRef.current = 0
     entryStartedRef.current = false
-    entryMarkedRef.current = false
     speakingRef.current = false
     cancelAudio()
     setCurrent(null)
@@ -487,11 +465,8 @@ export function useSpeech(opts?: SpeechOptions) {
     if (audioRef.current) {
       // minimax: настоящий плеер
       if (audioRef.current.paused) {
-        // ТЗ-254 (D3): retry play() после паузы — пометка по факту звука
-        void audioRef.current.play().then(() => {
-          const e = queueRef.current[0]
-          if (e) markEntryIfNeeded(e)
-        }).catch(() => {})
+        // ТЗ-262: резюм ≠ дослушал — пометка только в onEntryEnd
+        void audioRef.current.play().catch(() => {})
         pausedRef.current = false
         setPaused(false)
       } else {
@@ -523,7 +498,7 @@ export function useSpeech(opts?: SpeechOptions) {
         setPaused(true)
       }
     }
-  }, [current, supported, markEntryIfNeeded])
+  }, [current, supported])
 
   return {
     supported,

@@ -200,10 +200,10 @@ function setup(opts: { isLoggedIn?: boolean; globalError?: boolean } = {}) {
   return { client }
 }
 
-function fireEntryStart(item: Partial<RadioNewsItem> & { id: string }) {
+function fireEntryEnd(item: Partial<RadioNewsItem> & { id: string }) {
   const calls = speechMock.updateOptions.mock.calls
-  const opts = calls[calls.length - 1][0] as { onEntryStart: (i: { id: string }) => void }
-  act(() => opts.onEntryStart(item))
+  const opts = calls[calls.length - 1][0] as { onEntryEnd: (i: { id: string }) => void }
+  act(() => opts.onEntryEnd(item))
 }
 
 describe('ТЗ-260: гостевой эфир из /news/global', () => {
@@ -252,7 +252,7 @@ describe('ТЗ-260: гостевой эфир из /news/global', () => {
 
     // Маркировка прочитанного у гостя — только локальный readIds, без POST /news/:id/read
     vi.mocked(api.post).mockClear()
-    fireEntryStart({ id: 'g2' })
+    fireEntryEnd({ id: 'g2' })
     await waitFor(() => {
       const lastProps = newsFeedMock.mock.calls[newsFeedMock.mock.calls.length - 1][0]
       expect(lastProps.readIds.has('g2')).toBe(true)
@@ -280,7 +280,7 @@ describe('ТЗ-260: гостевой эфир из /news/global', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
-  it('авторизованный: лента с /news, /news/global не вызывается, onEntryStart шлёт POST /news/:id/read', async () => {
+  it('авторизованный: лента с /news, /news/global не вызывается, onEntryEnd шлёт POST /news/:id/read', async () => {
     setup({ isLoggedIn: true })
 
     await waitFor(() => expect(screen.getByTestId('news-feed-count').textContent).toBe('1'))
@@ -292,7 +292,7 @@ describe('ТЗ-260: гостевой эфир из /news/global', () => {
     await waitFor(() => expect(speechMock.enqueue).toHaveBeenCalledTimes(1))
     expect((speechMock.enqueue.mock.calls[0][0] as RadioNewsItem).id).toBe('u1')
 
-    fireEntryStart({ id: 'u1' })
+    fireEntryEnd({ id: 'u1' })
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith('/news/u1/read', {})
     )
