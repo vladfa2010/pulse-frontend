@@ -133,15 +133,24 @@ export default function RadioPage() {
   const userTagNames = useMemo(() => userTags.map((t) => t.tag_name), [userTags])
 
   // ─── Лента: непрочитанные по тегам (GET /api/news) ───
-  const { data: feedResponse } = useQuery({
+  const { data: userFeedResponse } = useQuery({
     queryKey: ['radio', 'feed'],
     queryFn: async (): Promise<{ articles: NewsArticle[]; buckets?: BucketPayload[] }> =>
       (await api.get('/news')) as { articles: NewsArticle[]; buckets?: BucketPayload[] },
     enabled: isLoggedIn && userTags.length > 0,
     staleTime: 30 * 1000,
   })
+  // ─── ТЗ-260 Задача 1: гостевая лента из публичного GET /api/news/global ───
+  const { data: guestFeedResponse, isError: guestFeedError } = useQuery({
+    queryKey: ['radio', 'feed', 'global'],
+    queryFn: async (): Promise<{ articles: NewsArticle[]; buckets?: BucketPayload[] }> =>
+      (await api.get('/news/global')) as { articles: NewsArticle[]; buckets?: BucketPayload[] },
+    enabled: !isLoggedIn,
+    staleTime: 30 * 1000,
+  })
+  const feedResponse = isLoggedIn ? userFeedResponse : guestFeedResponse
   const rawArticles = feedResponse?.articles ?? []
-  // ТЗ-256 задача 16: закрытые непросмотренные бакеты из того же ответа /api/news
+  // ТЗ-256 задача 16: закрытые непросмотренные бакеты из того же ответа /api/news (у гостя пусто)
   const radioBuckets = feedResponse?.buckets ?? []
   const baseFeed = useMemo(
     () => rawArticles.map((a) => adaptPulseToNewsItem(a, userTagIds, tagMap)),
@@ -262,6 +271,8 @@ export default function RadioPage() {
       }
       return changed ? next : prev
     })
+    // ТЗ-260 Задача 2: гостю POST /news/:id/read не шлём (401-шторм) — только локальная пометка на сессию
+    if (!isLoggedIn) return
     // POST /read для каждого id (параллельно, с откатом при ошибке)
     Promise.allSettled([...idsToMark].map((nid) => api.post(`/news/${nid}/read`, {})))
       .then((results) => {
@@ -276,7 +287,7 @@ export default function RadioPage() {
           scheduleFeedInvalidate()
         }
       })
-  }, [scheduleFeedInvalidate])
+  }, [scheduleFeedInvalidate, isLoggedIn])
 
   const speech = useSpeechContext()
   // ТЗ-51: единственный экземпляр useMusicOnIdle живёт в MusicProvider (App) —
@@ -424,6 +435,7 @@ export default function RadioPage() {
       }
 
       try {
+        if (!isLoggedIn) throw new Error('guest')
         const data = (await api.get('/user/summary-global')) as { summary?: string }
         const next: MarketSummary = {
           id: `ms-${Date.now()}`,
@@ -435,7 +447,7 @@ export default function RadioPage() {
         setMarketFresh(next)
         if (next.segments.length > 0) speech.speakCustom('Свежий обзор', next.segments)
       } catch {
-        // фолбэк: клиентское саммари из ленты (LLM-эндпоинт недоступен)
+        // фолбэк: клиентское саммари из ленты (LLM-эндпоинт недоступен или гость)
         const fallback = buildMarketSummary(
           feedRef.current,
           quotesRef.current,
@@ -447,7 +459,7 @@ export default function RadioPage() {
         speech.speakCustom('Свежий обзор', fallback.segments)
       }
     })()
-  }, [speech, marketFresh, freshAcc])
+  }, [speech, marketFresh, freshAcc, isLoggedIn])
 
   // ─── Запуск эфира (ТЗ-53 + ТЗ-256): приветствие → IMOEX → ближайшее событие →
   // бакеты «Пока вас не было» → общее саммари → виральность → персональное →
@@ -696,9 +708,13 @@ export default function RadioPage() {
   const isMinimaxProvider = serverConfig.radio_voice_provider === 'minimax'
   // ТЗ-258 (ревью): хуки выполняются и на заглушках — гейтим kill-switch и юзера
   // без тегов (включая период до tagsLoaded), чтобы не жечь TTS впустую.
+  // ТЗ-260: гость дожидается /news/global (иначе N=0 в прогретом приветствии),
+  // но при ошибке публичной ленты не зависает и стартует с гостевым CTA.
   const openingReady =
     serverConfig.radio_service_enabled &&
-    (!isLoggedIn || (tagsLoaded && userTags.length > 0 && feedResponse !== undefined))
+    (isLoggedIn
+      ? tagsLoaded && userTags.length > 0 && feedResponse !== undefined
+      : feedResponse !== undefined || guestFeedError)
 
   // ─── ТЗ-258: warm-start прелоад стартовых сегментов (≤ 4 mp3) в idle до 1-го ▶ ───
   useEffect(() => {

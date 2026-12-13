@@ -19,6 +19,7 @@ import { fetchIndexQuote } from '@/lib/radio/adapters/indexAdapter'
 import { fetchTodayCascadesGreeting, fetchViralTop } from '@/lib/radio/viralAdapter'
 import { fetchUserTags } from '@/lib/radio/tagMap'
 import { getCalendar } from '@/lib/calendarApi'
+import { api } from '@/lib/api'
 import { sanitizeForTts } from '@/lib/radio/ttsSanitizer'
 import { DEFAULT_RADIO_LOCAL_CONFIG } from '@/lib/radio/config'
 import { DEFAULT_RADIO_CONFIG } from '@/hooks/useRadioConfig'
@@ -37,6 +38,9 @@ const speechMock = {
 }
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: vi.fn() }))
+vi.mock('@/lib/api', () => ({
+  api: { get: vi.fn(), post: vi.fn().mockResolvedValue({}) },
+}))
 vi.mock('@/hooks/useRadioConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/useRadioConfig')>()),
   useRadioConfig: vi.fn(),
@@ -228,6 +232,7 @@ describe('ТЗ-258: warm-start прелоад в RadioPage', () => {
     speechMock.paused = false
     speechMock.rate = 1.05
     speechMock.speakCustom.mockReturnValue(undefined)
+    vi.mocked(api.get).mockResolvedValue({ articles: [] })
     mockMp3SingleFlight()
   })
 
