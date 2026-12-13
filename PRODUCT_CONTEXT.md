@@ -76,7 +76,8 @@
 ## Тарифы и жизненный цикл подписки
 - Жизненный цикл подписки (состояния, грейс, auto-fallback, downgrade) — см. канон: `pulse/PRODUCT_CONTEXT.md`, раздел «Тарифы и жизненный цикл подписки».
 - Frontend-helpers — `src/lib/subscription.ts` (`getEffectivePlanId`, `isPaidFeatureAccessible`, `isInGrace`, `isExpiredPaidPlan`, `getEffectiveTagLimit`).
-- Компоненты: `GracePeriodBanner` (глобальный баннер в `Layout.tsx`), `FreezeTagsBanner` (слушает `subscription:refresh` + `visibilitychange`).
+- Компоненты: `GracePeriodBanner` (глобальный баннер в `Layout.tsx`, непрозрачный фон `#221a06`; кнопка «Оплатить» сразу создаёт платёж за `subscription.plan` с `isUpgrade: false`, при ошибке — фолбэк на `/pricing`), `FreezeTagsBanner` (слушает `subscription:refresh` + `visibilitychange`).
+- Продление в грейсе и после грейса (RENEW-1): на `/pricing` «текущей» считается карточка `badgePlanId` (`rawPlanId` из БД, пока `isInGrace || isExpiredPaidPlan`), на ней активная кнопка «Продлить» с ценой (`POST /payment/create` с `isUpgrade: false`, промокод разрешён), авто-выбор и однократный автоскролл к ней; free после грейса бейдж «Ваш тариф» не получает и предлагает «Снизить до Free».
 - Факт-чекинг и значок на карточке новости — доступны при `isPaidFeatureAccessible` (включая грейс-период).
 
 ## Источники новостей (32)

@@ -7,7 +7,7 @@
  * Поддержка промокодов и trial-периодов.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
@@ -142,11 +142,20 @@ export default function Pricing() {
     api.post('/events/page-view', { page: 'plans' }).catch(() => {})
   }, [isLoggedIn])
 
+  const effectivePlanId = getEffectivePlanId(user)
+  // RENEW-1: в грейсе и после грейса тариф из БД сохраняется — его и продлеваем
+  const rawPlanId = user?.subscription?.plan
+  const renewState = (isInGrace(user) || isExpiredPaidPlan(user)) && !!rawPlanId && rawPlanId !== 'free'
+  const badgePlanId = renewState ? rawPlanId : effectivePlanId
+  const currentIsActive = user?.subscription?.active ?? false
+  const daysLeft = user?.subscription?.daysLeft ?? 0
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const didAutoScrollRef = useRef(false)
+
   // Load current plan if missing from public catalog
   useEffect(() => {
     if (!isLoggedIn || loading || plans.length === 0) return
-    const effectivePlanId = getEffectivePlanId(user)
-    if (!plans.find(p => p.id === effectivePlanId)) {
+    if (!plans.find(p => p.id === badgePlanId)) {
       api.get('/user/my-plan')
         .then(data => {
           const mp = data.plan
@@ -170,20 +179,25 @@ export default function Pricing() {
         })
         .catch(() => {})
     }
-  }, [isLoggedIn, loading, plans, user])
+  }, [isLoggedIn, loading, plans, badgePlanId])
 
-  const effectivePlanId = getEffectivePlanId(user)
-  const currentIsActive = user?.subscription?.active ?? false
-  const daysLeft = user?.subscription?.daysLeft ?? 0
-
-  // TZ_AUTO_SELECT_PLAN2: auto-select current plan so promo field is active
+  // TZ_AUTO_SELECT_PLAN2 (+ RENEW-1): auto-select current plan so promo field is active
   useEffect(() => {
-    if (isLoggedIn && effectivePlanId && !selectedPlanId) {
-      setSelectedPlanId(effectivePlanId)
+    if (isLoggedIn && !selectedPlanId) {
+      setSelectedPlanId(renewState ? badgePlanId : effectivePlanId)
     }
-  }, [isLoggedIn, effectivePlanId])
+  }, [isLoggedIn, effectivePlanId, renewState, badgePlanId, selectedPlanId])
 
-  const currentPlan = plans.find(p => p.id === effectivePlanId)
+  // RENEW-1 §2.5: автоскролл к своей карточке только в renewState и только один раз
+  useEffect(() => {
+    if (loading || !renewState || !badgePlanId || didAutoScrollRef.current) return
+    const el = cardRefs.current[badgePlanId]
+    if (!el) return
+    didAutoScrollRef.current = true
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [loading, renewState, badgePlanId, plans])
+
+  const currentPlan = plans.find(p => p.id === badgePlanId)
   const currentPlanLevel = currentPlan?.planLevel ?? 0
 
   const selectedPlan = plans.find(p => p.id === selectedPlanId)
@@ -249,7 +263,9 @@ export default function Pricing() {
       return
     }
 
-    if (plan.id === effectivePlanId) return
+    // RENEW-1 §2.2: продление своего тарифа в грейсе/после грейса не блокируем
+    const isRenew = renewState && plan.id === rawPlanId
+    if (plan.id === effectivePlanId && !isRenew) return
 
     // Downgrade → schedule or immediate, depending on subscription state
     if (plan.planLevel < currentPlanLevel) {
@@ -287,7 +303,8 @@ export default function Pricing() {
     // Upgrade / purchase
     setPayingPlan(plan.id)
     try {
-      const isUpgrade = effectivePlanId !== 'free' && currentIsActive
+      // RENEW-1 §2.2: продление — покупка своего тарифа без апгрейд-скидки (isUpgrade=false)
+      const isUpgrade = !isRenew && effectivePlanId !== 'free' && currentIsActive
       const billingCycle = plan.billingFrequency === 'monthly' ? billing : plan.billingFrequency
       const body: any = {
         planId: plan.id,
@@ -331,7 +348,10 @@ export default function Pricing() {
 
   const buttonState = (plan: Plan): { text: string; disabled: boolean; showPrice?: boolean } => {
     if (plan.comingSoonLabel) return { text: plan.comingSoonLabel, disabled: true }
-    if (plan.id === effectivePlanId) return { text: '✓ Ваш текущий тариф', disabled: true }
+    // RENEW-1: своей карточке в грейсе/после грейса — «Продлить», а не disabled-бейдж
+    if (renewState && plan.id === rawPlanId) return { text: 'Продлить', disabled: false, showPrice: true }
+    // В renewState после грейса effective='free' — free не «текущий», а доступен для даунгрейда (§2.1)
+    if (!renewState && plan.id === effectivePlanId) return { text: '✓ Ваш текущий тариф', disabled: true }
 
     if (plan.planLevel < currentPlanLevel) {
       return { text: `Снизить до ${plan.name}`, disabled: false }
@@ -440,8 +460,10 @@ export default function Pricing() {
         <div className="flex flex-wrap justify-center gap-4">
           {plans.map((plan) => {
             const state = buttonState(plan)
-            const isCurrent = plan.id === effectivePlanId
+            const isCurrent = plan.id === badgePlanId
             const isComingSoon = !!plan.comingSoonLabel
+            const isRenew = renewState && plan.id === rawPlanId && !isComingSoon
+            const isCurrentDisabled = isCurrent && state.disabled
             const isSelected = selectedPlanId === plan.id
             const { price, period, basePrice } = displayPrice(plan)
 
@@ -453,6 +475,7 @@ export default function Pricing() {
             return (
               <div
                 key={plan.id}
+                ref={(el) => { cardRefs.current[plan.id] = el }}
                 onClick={() => handleSelectPlan(plan)}
                 className={`relative rounded-2xl border p-5 flex flex-col cursor-pointer transition-all w-full sm:w-[calc(50%-0.5rem)] lg:w-[calc(20%-0.7rem)] max-w-[270px] ${isComingSoon ? 'opacity-60' : ''} ${isSelected ? (isCurrent ? 'ring-2 ring-[#34D399]' : 'ring-2 ring-[#00D4FF]') : ''}`}
                 style={{
@@ -504,7 +527,7 @@ export default function Pricing() {
                   )}
                 </div>
 
-                {isCurrent && user?.subscription?.expiresAt && (
+                {isCurrent && user?.subscription?.expiresAt && !isExpiredPaidPlan(user) && (
                   <p className="text-xs mb-4" style={{ color: '#34D399' }}>
                     Действует до {formatDateOnly(user.subscription.expiresAt)}
                   </p>
@@ -513,6 +536,12 @@ export default function Pricing() {
                 {isCurrent && isInGrace(user) && (
                   <div className="mb-3 p-2 rounded-lg border text-xs" style={{ backgroundColor: '#111111', borderColor: '#F59E0B33', color: '#FBBF24' }}>
                     ⚠️ Грейс-период: осталось {user?.subscription?.daysLeft} дн. Оплатите тариф, чтобы избежать заморозки тегов.
+                  </div>
+                )}
+
+                {isCurrent && isExpiredPaidPlan(user) && (
+                  <div className="mb-3 p-2 rounded-lg border text-xs" style={{ backgroundColor: '#111111', borderColor: '#EF444433', color: '#F87171' }}>
+                    Подписка истекла. Продлите тариф, чтобы восстановить доступ.
                   </div>
                 )}
 
@@ -560,18 +589,22 @@ export default function Pricing() {
                   onClick={(e) => { e.stopPropagation(); handleAction(plan) }}
                   disabled={state.disabled || payingPlan === plan.id}
                   className={`flex items-center justify-center w-full h-11 rounded-xl text-sm font-semibold transition-all hover:brightness-115 disabled:opacity-70 ${
-                    isCurrent
+                    isCurrentDisabled
                       ? 'border border-[#34D399] text-[#34D399] cursor-default'
-                      : plan.isPopular && !isComingSoon
-                        ? 'text-[#060606]'
-                        : 'border border-[#222222] text-white hover:bg-[#222222]'
+                      : isRenew
+                        ? 'text-[#060606] cursor-pointer'
+                        : plan.isPopular && !isComingSoon
+                          ? 'text-[#060606]'
+                          : 'border border-[#222222] text-white hover:bg-[#222222]'
                   }`}
                   style={
-                    isCurrent
+                    isCurrentDisabled
                       ? { backgroundColor: 'rgba(52, 211, 153, 0.08)' }
-                      : isComingSoon || !plan.isPopular
-                        ? {}
-                        : { background: 'linear-gradient(135deg, #00D4FF, #0099CC)' }
+                      : isRenew
+                        ? { background: 'linear-gradient(135deg, #34D399, #10B981)' }
+                        : isComingSoon || !plan.isPopular
+                          ? {}
+                          : { background: 'linear-gradient(135deg, #00D4FF, #0099CC)' }
                   }
                 >
                   {payingPlan === plan.id && <Loader2 size={16} className="animate-spin mr-2" />}
