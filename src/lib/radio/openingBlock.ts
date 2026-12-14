@@ -20,7 +20,7 @@ export interface OpeningBlock {
   imoex?: RadioSegment[]
   calendarLine?: RadioSegment[]
   bucketStep: BucketStep | null
-  /** Для loadMp3: приветствие + IMOEX? + календарная строка? + ТОЛЬКО первый слот бакетов (≤ 4). */
+  /** Для loadMp3: приветствие + IMOEX? + календарная строка? + вводный сегмент бакетов (ТЗ-263, ≤ 4). */
   preloadSegments: RadioSegment[]
 }
 
