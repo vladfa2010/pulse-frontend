@@ -283,13 +283,15 @@ describe('ТЗ-256 задача 16 + ТЗ-257: шаг «Пока вас не б�
       bucket({ key: 'older', range_start: null, range_end: '2026-12-10T21:00:00.000Z', count: 40, summary: 'Многодневный хвост', sentiment: { pos: 2, neg: 2 } }),
     ])!
     expect(step.spokenKeys).toEqual(['night', 'morning', 'day'])
-    expect(step.segments).toHaveLength(4)
+    expect(step.segments).toHaveLength(5)
     const allText = step.segments.map((s) => s.text).join(' ')
     expect(allText).not.toContain('прошлые дни')
     expect(allText).not.toContain('Многодневный хвост')
-    expect(step.segments[0].text).toBe('Ночью — 1 новость, главное: Главная ночная.')
-    expect(step.segments[1].text).toBe('Утром — 3 новости, тона негативный. Утренняя сводка. Виральных сюжетов: 2.')
-    expect(step.segments[3].text).toBe('И ещё 1 слот — полная сводка на главной.')
+    // ТЗ-263: вводная рамка шага + пометка периода отсутствия в каждом слоте
+    expect(step.segments[0].text).toBe('Пока вас не было — пройдусь по времени, что накопилось.')
+    expect(step.segments[1].text).toBe('Ночью, пока вас не было, — 1 новость, главное: Главная ночная.')
+    expect(step.segments[2].text).toBe('Утром, пока вас не было, — 3 новости, тона негативный. Утренняя сводка. Виральных сюжетов: 2.')
+    expect(step.segments[4].text).toBe('И ещё 1 слот — полная сводка на главной.')
   })
 
   it('ТЗ-257: [older, night, morning] → архивируются только night/morning; только older → шага нет', () => {
@@ -303,11 +305,14 @@ describe('ТЗ-256 задача 16 + ТЗ-257: шаг «Пока вас не б�
     expect(buildBucketStep([bucket({ key: 'older', range_start: null, count: 15, summary: 'Старое' })])).toBeNull()
   })
 
-  it('слот без summary → top_news[0]; пустой пейлоад → null', () => {
+  it('слот без summary → top_news[0], без текста → только head; пустой пейлоад → null', () => {
     const step = buildBucketStep([
       bucket({ key: 'day', range_start: '2026-12-11T12:00:00.000Z', count: 5, summary: null, sentiment: { pos: 5, neg: 1 }, top_news: [{ id: 'd1', slug: 's', title: 'Дневное главное', source: 'ТАСС', sentiment: 'positive' }] }),
+      bucket({ key: 'evening', range_start: '2026-12-11T18:00:00.000Z', count: 2, summary: null, sentiment: { pos: 1, neg: 0 }, top_news: [] }),
     ])!
-    expect(step.segments[0].text).toBe('Днём — 5 новостей, тона позитивный, главное: Дневное главное.')
+    expect(step.segments[0].text).toBe('Пока вас не было — пройдусь по времени, что накопилось.')
+    expect(step.segments[1].text).toBe('Днём, пока вас не было, — 5 новостей, тона позитивный, главное: Дневное главное.')
+    expect(step.segments[2].text).toBe('Вечером, пока вас не было, — 2 новости.')
     expect(buildBucketStep([])).toBeNull()
     expect(buildBucketStep([bucket({ count: 0 })])).toBeNull()
   })

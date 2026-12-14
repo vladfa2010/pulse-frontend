@@ -241,7 +241,7 @@ describe('ТЗ-258: warm-start прелоад в RadioPage', () => {
     vi.restoreAllMocks()
   })
 
-  it('тёплый Minimax: прелоадит ≤ 4 сегментов (приветствие, IMOEX, календарь, первый слот бакетов), ▶ берёт те же тексты', async () => {
+  it('тёплый Minimax: прелоадит ≤ 4 сегментов (приветствие, IMOEX, календарь, вводная бакетов), ▶ берёт те же тексты', async () => {
     setup()
     await waitFor(() => expect(vi.mocked(loadMp3).mock.calls.length).toBe(4))
 
@@ -253,7 +253,7 @@ describe('ТЗ-258: warm-start прелоад в RadioPage', () => {
     const preloadedTexts = vi.mocked(loadMp3).mock.calls.map((c) => c[0] as string)
     expect(preloadedTexts.some((t) => t.includes('Индекс Мосбиржи'))).toBe(true)
     expect(preloadedTexts.some((t) => t.includes('Ближайшее в календаре'))).toBe(true)
-    expect(preloadedTexts.some((t) => t.includes('Ночная сводка'))).toBe(true)
+    expect(preloadedTexts.some((t) => t.includes('Пока вас не было — пройдусь по времени'))).toBe(true)
 
     fireEvent.click(screen.getByText('PLAY'))
     await waitFor(() => expect(speechMock.speakCustom).toHaveBeenCalled())
@@ -269,7 +269,8 @@ describe('ТЗ-258: warm-start прелоад в RadioPage', () => {
     expect(sanitizeForTts(imoexCall[1][0].text)).toBe(preloadedTexts[1])
     expect(sanitizeForTts(calCall[1][0].text)).toBe(preloadedTexts[2])
     expect(sanitizeForTts(bucketCall[1][0].text)).toBe(preloadedTexts[3])
-    // В эфир ушёл ПОЛНЫЙ шаг бакетов и onComplete
+    // В эфир ушёл ПОЛНЫЙ шаг бакетов (вводная + слот) и onComplete
+    expect(bucketCall[1].length).toBeGreaterThan(1)
     expect(typeof bucketCall[2]).toBe('function')
   })
 
@@ -281,7 +282,7 @@ describe('ТЗ-258: warm-start прелоад в RadioPage', () => {
     const rand = vi.spyOn(Math, 'random').mockReturnValue(0.01)
     setup({ withImoex: false, withCalendar: false, deferImoex: true })
 
-    await waitFor(() => expect(vi.mocked(loadMp3).mock.calls.length).toBe(2)) // приветствие + слот бакетов
+    await waitFor(() => expect(vi.mocked(loadMp3).mock.calls.length).toBe(2)) // приветствие + вводная бакетов
     const greetingKey = vi.mocked(loadMp3).mock.calls[0][0]
 
     rand.mockReturnValue(0.99)
@@ -297,7 +298,7 @@ describe('ТЗ-258: warm-start прелоад в RadioPage', () => {
     const greetingTexts = new Set(
       vi.mocked(loadMp3).mock.calls
         .map((c) => String(c[0]))
-        .filter((t) => !t.includes('Индекс Мосбиржи') && !t.includes('Ночная сводка'))
+        .filter((t) => !t.includes('Индекс Мосбиржи') && !t.includes('Пока вас не было'))
     )
     expect(greetingTexts.size).toBe(1)
     expect(greetingTexts.has(String(greetingKey))).toBe(true)

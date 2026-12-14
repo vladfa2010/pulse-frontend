@@ -51,21 +51,25 @@ export function buildBucketStep(buckets: BucketPayload[] | null | undefined): Bu
   if (ordered.length === 0) return null
 
   const spoken = ordered.slice(0, MAX_FULL_SLOTS)
-  const segments: RadioSegment[] = spoken.map((b) => {
-    const title = SLOT_TITLE[b.key] ?? b.label
-    const count = Number(b.count)
-    const head = `${title} — ${count} ${pluralNews(count)}${tonePhrase(b.sentiment)}`
-    const summary = (b.summary ?? '').trim().replace(/[.\s]+$/, '')
-    const viral = Number(b.viral_stories) > 0 ? ` Виральных сюжетов: ${Number(b.viral_stories)}.` : ''
-    if (summary) {
-      return { role: 'single', text: `${head}. ${summary}.${viral}` }
-    }
-    const topTitle = (b.top_news?.[0]?.title ?? '').trim()
-    return {
-      role: 'single',
-      text: topTitle ? `${head}, главное: ${topTitle}.${viral}` : `${head}.${viral}`,
-    }
-  })
+  // ТЗ-263: вводная рамка шага + пометка периода отсутствия в каждом слоте
+  const segments: RadioSegment[] = [
+    { role: 'single', text: 'Пока вас не было — пройдусь по времени, что накопилось.' },
+    ...spoken.map((b): RadioSegment => {
+      const title = SLOT_TITLE[b.key] ?? b.label
+      const count = Number(b.count)
+      const head = `${title}, пока вас не было, — ${count} ${pluralNews(count)}${tonePhrase(b.sentiment)}`
+      const summary = (b.summary ?? '').trim().replace(/[.\s]+$/, '')
+      const viral = Number(b.viral_stories) > 0 ? ` Виральных сюжетов: ${Number(b.viral_stories)}.` : ''
+      if (summary) {
+        return { role: 'single', text: `${head}. ${summary}.${viral}` }
+      }
+      const topTitle = (b.top_news?.[0]?.title ?? '').trim()
+      return {
+        role: 'single',
+        text: topTitle ? `${head}, главное: ${topTitle}.${viral}` : `${head}.${viral}`,
+      }
+    }),
+  ]
 
   const rest = ordered.length - spoken.length
   if (rest > 0) {

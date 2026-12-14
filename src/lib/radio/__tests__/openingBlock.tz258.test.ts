@@ -117,8 +117,8 @@ describe('ТЗ-258: buildOpeningBlock — посимвольная иденти�
       block.calendarLine![0].text,
       block.bucketStep!.segments[0].text,
     ])
-    // Полный шаг бакетов НЕ обрезан до прелоад-лимита
-    expect(block.bucketStep!.segments).toHaveLength(2)
+    // Полный шаг бакетов (вводная ТЗ-263 + 1 слот) НЕ обрезан до прелоад-лимита
+    expect(block.bucketStep!.segments).toHaveLength(3)
   })
 
   it('гость без ленты/IMOEX/календаря: только приветствие с CTA; без IMOEX/календаря бакеты не раздувают прелоад', () => {
@@ -132,7 +132,7 @@ describe('ТЗ-258: buildOpeningBlock — посимвольная иденти�
     const withBuckets = buildOpeningBlock({
       feed: [], broadcastLimit: 8, now: NOW, isLoggedIn: false, moodOverride: MOOD, buckets: BUCKETS,
     })
-    // IMOEX и календаря нет → прелоадим greeting + ТОЛЬКО первый слот бакетов (не оба!)
+    // IMOEX и календаря нет → прелоадим greeting + ТОЛЬКО вводную бакетов (не весь шаг!)
     expect(withBuckets.preloadSegments).toHaveLength(2)
     expect(withBuckets.preloadSegments[1].text).toBe(withBuckets.bucketStep!.segments[0].text)
   })
