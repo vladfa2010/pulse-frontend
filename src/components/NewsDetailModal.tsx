@@ -41,7 +41,7 @@ interface TagEnrichment {
 
 interface NewsDetail {
   id: string
-  slug: string
+  slug: string | null
   title_ru: string | null
   summary_ru: string | null
   title_original: string | null
@@ -146,11 +146,22 @@ export default function NewsDetailModal({ slugOrId, onClose, onPrev, onNext }: P
         })
         .catch(() => null)
     } catch (err: any) {
-      if (loadSeq.current === seq) setError(err.message || 'Failed to load article')
+      if (loadSeq.current === seq) {
+        if (err?.status === 404) {
+          // ТЗ-274: новость удалена/дедуплицирована — рефетчим карусели, чтобы мёртвая карточка ушла
+          queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
+          queryClient.invalidateQueries({ queryKey: ['historyNews'] })
+          queryClient.invalidateQueries({ queryKey: ['globalNews'] })
+          queryClient.invalidateQueries({ queryKey: ['demoFeed'] })
+          setError('Новость недоступна — удалена или объединена с дубликатом')
+        } else {
+          setError(err.message || 'Failed to load article')
+        }
+      }
     } finally {
       if (loadSeq.current === seq) setLoading(false)
     }
-  }, [slugOrId])
+  }, [slugOrId, queryClient])
 
   useEffect(() => { load() }, [load])
 
@@ -298,7 +309,7 @@ export default function NewsDetailModal({ slugOrId, onClose, onPrev, onNext }: P
       document.head.appendChild(link)
     }
     const originalHref = link.getAttribute('href')
-    link.href = `${BASE_URL}/news/${article.slug}`
+    link.href = `${BASE_URL}/news/${article.slug || article.id}`
     return () => {
       document.title = originalTitle
       if (created) {
@@ -311,7 +322,7 @@ export default function NewsDetailModal({ slugOrId, onClose, onPrev, onNext }: P
 
   const handleCopyLink = async () => {
     if (!article) return
-    const url = `${BASE_URL}/news/${article.slug}`
+    const url = `${BASE_URL}/news/${article.slug || article.id}`
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
@@ -323,7 +334,7 @@ export default function NewsDetailModal({ slugOrId, onClose, onPrev, onNext }: P
 
   const handleShare = async () => {
     if (!article) return
-    const url = `${BASE_URL}/news/${article.slug}`
+    const url = `${BASE_URL}/news/${article.slug || article.id}`
     const title = article.title_ru || article.title_original || 'PULSE'
 
     if (Capacitor.isNativePlatform()) {

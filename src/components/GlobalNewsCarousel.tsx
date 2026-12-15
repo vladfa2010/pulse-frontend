@@ -69,7 +69,8 @@ export default function GlobalNewsCarousel() {
   const navigate = useNavigate()
 
   const handleCardClick = useCallback((article: NewsArticle) => {
-    navigate(`/news/${article.slug}`, { state: { background: location } })
+    // ТЗ-274: fallback на id, пока slug не проставлен
+    navigate(`/news/${article.slug || article.id}`, { state: { background: location } })
   }, [navigate, location])
 
   // Sentinel для бесконечного скролла

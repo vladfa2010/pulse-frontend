@@ -289,9 +289,8 @@ export default function AdviserClientPage() {
     // ТЗ-260 Задача 7: бейджи облака тегов на главной
     queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
     setReadIds(prev => new Set(prev).add(article.id))
-    if (article.slug) {
-      navigate(`/news/${article.slug}`, { state: { background: location } })
-    }
+    // ТЗ-274: fallback на id, пока slug не проставлен
+    navigate(`/news/${article.slug || article.id}`, { state: { background: location } })
   }
 
   const restore = async () => {

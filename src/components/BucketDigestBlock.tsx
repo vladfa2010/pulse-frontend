@@ -471,7 +471,8 @@ function BucketContent({
 
   const openArticle = useCallback(
     (item: { id: string; slug: string | null }) => {
-      if (item.slug) navigate(`/news/${item.slug}`, { state: { background: location } })
+      // ТЗ-274: fallback на id, пока slug не проставлен (раньше клик молча игнорировался)
+      navigate(`/news/${item.slug || item.id}`, { state: { background: location } })
       api.post(`/news/${item.id}/read`, {}).catch(() => {})
       queryClient.invalidateQueries({ queryKey: ['unreadNews'] })
       queryClient.invalidateQueries({ queryKey: ['historyNews'] })

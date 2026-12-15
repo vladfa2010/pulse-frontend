@@ -334,7 +334,8 @@ export default function NewsFeed() {
     api.post(`/news/${article.id}/read`, {}).catch(() => {})
     // ТЗ-260 Задача 7: пометка прочитанным → бейджи облака на главной
     queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
-    navigate(`/news/${article.slug}`, { state: { background: location } })
+    // ТЗ-274: fallback на id, пока slug не проставлен
+    navigate(`/news/${article.slug || article.id}`, { state: { background: location } })
   }
 
   // ТЗ-101: клик по стопке/чипу каскада — разъезд панели под сеткой ленты

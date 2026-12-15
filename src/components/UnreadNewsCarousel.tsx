@@ -404,7 +404,8 @@ export default function UnreadNewsCarousel({
   }
 
   const handleCardClick = useCallback((item: { id: string; data: NewsArticle }) => {
-    navigate(`/news/${item.data.slug}`, { state: { background: location } })
+    // ТЗ-274: у свежей новости slug может ещё не проставиться — открываем по id
+    navigate(`/news/${item.data.slug || item.data.id}`, { state: { background: location } })
     markAsRead(item.id)
   }, [markAsRead, navigate, location])
 

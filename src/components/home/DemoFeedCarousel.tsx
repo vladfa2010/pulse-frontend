@@ -61,9 +61,10 @@ export default function DemoFeedCarousel() {
   const location = useLocation()
   const navigate = useNavigate()
 
-  // Клик → детальная страница новости (публичная, /api/news/:id без auth)
+  // Клик → детальная страница новости (публичная, /api/news/by-slug/:slugOrId без auth)
   const handleCardClick = (article: NewsArticle) => {
-    navigate(`/news/${article.slug}`, { state: { background: location } })
+    // ТЗ-274: fallback на id, пока slug не проставлен
+    navigate(`/news/${article.slug || article.id}`, { state: { background: location } })
   }
 
   // Ошибка, пусто или ещё грузится → блок скрыт/не рендерим (гостю
