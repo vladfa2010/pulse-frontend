@@ -16,6 +16,7 @@
  */
 import type { RadioNewsItem, RadioReadMode, RadioSegment, RadioSpeaker } from '@/types/radio'
 import { pluralSources } from './plural'
+import { stripTitlePrefix } from './textClean'
 
 export type { RadioSegment, RadioSpeaker }
 export { pluralSources }
@@ -81,19 +82,24 @@ export function buildSegments(
   mode: RadioReadMode,
   reflectReasoning: string
 ): RadioSegment[] {
-  // ТЗ-256 задача 7: короткая новость (text пуст или text === title) звучит один раз
+  // ТЗ-256 задача 7 + ТЗ-264 задача 3: короткая новость и текст с префиксом заголовка звучат один раз
   const title = (item.title ?? '').trim()
-  const body = (item.text ?? '').trim()
-  const core = body && body !== title ? `${title}. ${body}` : title
+  const body = stripTitlePrefix(title, item.text ?? '')
+  const core = body ? `${title}. ${body}` : title
   const scoreLine = scorePhrase(item.score)
-  // ТЗ-251: каскадная реплика вместо generic reprintNote
+  // ТЗ-251: каскадная реплика вместо generic reprintNote; ТЗ-264 задача 2: ед.ч. при 1 доп. источнике
   let reprintNote = ''
   if (item.clusterSize && item.clusterSize > 1) {
+    const extra = item.clusterSize - 1
     if (item.clusterPosition === 1) {
-      reprintNote = `Сюжет подали ещё ${item.clusterSize - 1} ${pluralSources(item.clusterSize - 1)}. `
+      reprintNote = extra === 1
+        ? 'Сюжет подал ещё один источник. '
+        : `Сюжет подали ещё ${extra} ${pluralSources(extra)}. `
     } else {
       const firstSource = item.sources[0] ?? item.source
-      reprintNote = `Сюжет первым подал ${firstSource}, перепечатали ещё ${item.clusterSize - 1} ${pluralSources(item.clusterSize - 1)}. `
+      reprintNote = extra === 1
+        ? `Сюжет первым подал ${firstSource}, перепечатал ещё один источник. `
+        : `Сюжет первым подал ${firstSource}, перепечатали ещё ${extra} ${pluralSources(extra)}. `
     }
     // ТЗ-256 задача 11: живой каскад (last_seen < 2 ч)
     if (item.clusterGrowing === true) {

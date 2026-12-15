@@ -16,12 +16,13 @@
 import type { RadioNewsItem, RadioQuote, RadioSegment } from '@/types/radio'
 import { formatPrice } from '@/lib/format'
 import { pluralHours } from './plural'
+import { stripTitlePrefix } from './textClean'
 
-/** ТЗ-256 задача 7: короткая новость без дубля «заголовок = текст» */
+/** ТЗ-256 задача 7 + ТЗ-264 задача 3: короткая новость и префикс заголовка без дубля */
 function titleWithText(n: Pick<RadioNewsItem, 'title' | 'text'>): string {
   const title = (n.title ?? '').trim()
-  const text = (n.text ?? '').trim()
-  return text && text !== title ? `${title}. ${text}` : title
+  const body = stripTitlePrefix(title, n.text ?? '')
+  return body ? `${title}. ${body}` : title
 }
 
 /** ТЗ-256 задача 9: changePct Finam — от закрытия предыдущей сессии, не «за сутки» */

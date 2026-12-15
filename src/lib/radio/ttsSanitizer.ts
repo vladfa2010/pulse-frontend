@@ -9,7 +9,9 @@
  * Правила:
  *   - sound-теги пауз Minimax `<#0.5#>`, токены с латиницей (USD000UTSTOM,
  *     COVID-19, H100), номера с «№» и календарные даты DD.MM.YYYY не трогаем;
- *   - годы 19xx/20xx и целые ≥ 100 (в т.ч. «3 152» с NBSP/пробелом) — прописью;
+ *   - годы со словом «год/года/году/годе» — порядковые со склонением (ТЗ-264:
+ *     «в 2027 году» → «в две тысячи двадцать седьмом году», «в 2000 году» →
+ *     «в двухтысячном году»); без слова «год» и прочие целые ≥ 100 — кардинальные;
  *   - дробные — прописью в женском роде («152,7» → «сто пятьдесят две целых
  *     семь десятых», «0,54» → «ноль целых пятьдесят четыре сотых»);
  *   - счётчики 1–99 оставляем цифрами (MiniMax склоняет их корректно, без
@@ -89,6 +91,77 @@ function decimalToWords(intRaw: string, fracRaw: string): string {
 const TRAILING_STOPWORDS =
   /\s+(?:и|а|но|или|либо|что|как|чтобы|если|когда|пока|в|во|на|с|со|к|ко|от|до|по|за|из|у|о|об|обо|при|для|без|про|над|под|между|через|после|перед|около|против|вместо|кроме)\.?$/i
 
+const ORDINAL_ONES = [
+  'ноль', 'первый', 'второй', 'третий', 'четвертый', 'пятый',
+  'шестой', 'седьмой', 'восьмой', 'девятый',
+]
+const ORDINAL_TEENS = [
+  'десятый', 'одиннадцатый', 'двенадцатый', 'тринадцатый', 'четырнадцатый',
+  'пятнадцатый', 'шестнадцатый', 'семнадцатый', 'восемнадцатый', 'девятнадцатый',
+]
+const ORDINAL_TENS = [
+  '', '', 'двадцатый', 'тридцатый', 'сороковой', 'пятидесятый',
+  'шестидесятый', 'семидесятый', 'восьмидесятый', 'девяностый',
+]
+const ORDINAL_ROUND_HUNDREDS = [
+  '', 'сотый', 'двухсотый', 'трехсотый', 'четырехсотый',
+  'пятисотый', 'шестисотый', 'семисотый', 'восьмисотый', 'девятисотый',
+]
+const ORDINAL_ROUND_THOUSANDS: Record<number, string> = {
+  1000: 'тысячный',
+  2000: 'двухтысячный',
+  3000: 'трехтысячный',
+  4000: 'четырехтысячный',
+  5000: 'пятитысячный',
+  6000: 'шеститысячный',
+  7000: 'семитысячный',
+  8000: 'восьмитысячный',
+  9000: 'девятитысячный',
+}
+
+type YearCase = 'nom' | 'gen' | 'dat' | 'prep'
+
+function ordinalUnder100(n: number): string {
+  if (n < 10) return ORDINAL_ONES[n]
+  if (n < 20) return ORDINAL_TEENS[n - 10]
+  const t = Math.floor(n / 10)
+  const o = n % 10
+  return o === 0 ? ORDINAL_TENS[t] : `${TENS[t]} ${ORDINAL_ONES[o]}`
+}
+
+function ordinalUnder1000(n: number): string {
+  const h = Math.floor(n / 100)
+  const rem = n % 100
+  if (h === 0) return ordinalUnder100(rem)
+  if (rem === 0) return ORDINAL_ROUND_HUNDREDS[h]
+  return `${HUNDREDS[h]} ${ordinalUnder100(rem)}`
+}
+
+/** Склонение последнего слова года: им./вин. — как есть, род. — -ого/-ьего, дат. — -ому/-ьему, предл. — -ом/-ьем. */
+function inflectOrdinalLastWord(ordinal: string, form: YearCase): string {
+  if (form === 'nom') return ordinal
+  const m = ordinal.match(/^(.*\s)?(.*?)(ый|ой|ий)$/)
+  if (!m) return ordinal
+  const soft = m[3] === 'ий'
+  const suffix = form === 'gen'
+    ? (soft ? 'ьего' : 'ого')
+    : form === 'dat'
+      ? (soft ? 'ьему' : 'ому')
+      : (soft ? 'ьем' : 'ом')
+  return `${m[1] ?? ''}${m[2]}${suffix}`
+}
+
+/** ТЗ-264, задача 1: год порядковым числительным (тысячи/сотни кардинальные, последний разряд — порядковый). */
+export function yearToOrdinalWords(year: number, form: YearCase = 'nom'): string {
+  const rem = year % 1000
+  if (rem === 0) {
+    const round = ORDINAL_ROUND_THOUSANDS[year] ?? `${intToWords(year, false)}ный`
+    return inflectOrdinalLastWord(round, form)
+  }
+  const prefix = year >= 1000 ? `${intToWords(Math.floor(year / 1000) * 1000, false)} ` : ''
+  return prefix + inflectOrdinalLastWord(ordinalUnder1000(rem), form)
+}
+
 function normalizeAfterUrlRemoval(text: string): string {
   let out = text.replace(/[ \t\u00A0\u202F]+/g, ' ').replace(/\s+([,.;:!?])/g, '$1').trim()
   let prev = ''
@@ -130,6 +203,21 @@ export function sanitizeForTts(raw: string): string {
     const sepIdx = Math.max(m.lastIndexOf(','), m.lastIndexOf('.'))
     return decimalToWords(m.slice(0, sepIdx), m.slice(sepIdx + 1))
   })
+
+  // 4.5. ТЗ-264: годы со словом «год» — порядковые со склонением («в 2027 году» →
+  //      «в две тысячи двадцать седьмом году», «к 2026 году» → «к две тысячи двадцать шестому году»).
+  //      Без «года/году/год» — шаг 5 (кардинальные).
+  s = s.replace(
+    /(^|[^\p{L}\p{N}])(?:(к|ко|по)[ \t]+)?(\d{4})\s+(год(?:а|у|е)?)(?![\p{L}\p{N}])/giu,
+    (_m, lead: string, prep: string | undefined, yearStr: string, yearWord: string) => {
+      const w = yearWord.toLowerCase()
+      let form: YearCase = 'nom'
+      if (w === 'года') form = 'gen'
+      else if (w === 'году' || w === 'годе') form = prep ? 'dat' : 'prep'
+      const prefix = prep ? `${lead}${prep} ` : lead
+      return `${prefix}${yearToOrdinalWords(parseInt(yearStr, 10), form)} ${yearWord}`
+    }
+  )
 
   // 5. Целые ≥ 100 (включая 4-значные годы 19xx/20xx) и разряды «3 152»
   s = s.replace(/\d{1,3}(?:[ \u00A0\u202F]\d{3})+|\d{3,}/g, (m) => {

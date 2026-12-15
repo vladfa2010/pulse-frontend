@@ -1,7 +1,7 @@
 /**
  * =============================================================================
  * PULSE — Радио: адаптер новости Pulse → карточка эфира (ТЗ-43, задача 2;
- * ТЗ-54: чистка HTML из title/summary)
+ * ТЗ-54: чистка HTML из title/summary; ТЗ-264: эмодзи и markdown)
  * =============================================================================
  *
  * score (без severity!): max |tag_impact[].score| по тегам юзера →
@@ -12,11 +12,13 @@
  * напр. <a href="https://…/150-символов…">. В ленте это мусорный текст,
  * непереносимый URL растягивал колонку (QueuePanel уезжал за экран),
  * в TTS разметка уходила голосом. stripHtml срезает теги, оставляя
- * текстовое содержимое («Далее» вместо тега ссылки).
+ * текстовое содержимое («Далее» вместо тега ссылки), cleanRadioText (ТЗ-264)
+ * убирает эмодзи/ZWJ и markdown-разметку.
  */
 import type { NewsArticle } from '@/types/news'
 import type { RadioNewsItem } from '@/types/radio'
 import { tagName, type TagMap } from './tagMap'
+import { cleanRadioText } from './textClean'
 
 /** Срезать HTML-теги, оставив текстовое содержимое. Без '<' — возврат как есть (дешёвый путь). */
 export function stripHtml(s: string): string {
@@ -47,8 +49,9 @@ export function adaptPulseToNewsItem(
   return {
     id: article.id,
     time: article.published_at ?? '',
-    title: stripHtml(article.title_ru ?? article.title_original ?? ''),
-    text: stripHtml(article.summary_ru ?? article.summary_original ?? ''),
+    // ТЗ-264 задача 5: после HTML снимаем эмодзи/markdown и схлопываем двойные пробелы
+    title: cleanRadioText(stripHtml(article.title_ru ?? article.title_original ?? '')),
+    text: cleanRadioText(stripHtml(article.summary_ru ?? article.summary_original ?? '')),
     source: article.source,
     url: article.url ?? '',
     tags: (article.matched_tags ?? []).map((id) => tagName(tagMap, id)),

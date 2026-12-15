@@ -30,10 +30,22 @@ function pickDefault(item: RadioNewsItem): string {
   return REFLECT_DEFAULT[hash % REFLECT_DEFAULT.length]
 }
 
+/** Тег юзера с максимальным |score| среди непустых reasoning (тот, что даст префикс «По вашей теме …»), либо null. */
+export function getTopUserTheme(
+  item: RadioNewsItem,
+  userTagIds: ReadonlySet<string>
+): string | null {
+  const userImpacts = item.tagImpact
+    .filter((i) => userTagIds.has(i.tag) && i.reasoning?.trim())
+    .sort((a, b) => Math.abs(b.score ?? 0) - Math.abs(a.score ?? 0))
+  return userImpacts[0]?.tag ?? null
+}
+
 export function buildReflectReasoning(
   item: RadioNewsItem,
   userTagIds: ReadonlySet<string>,
-  tagMap: TagMap
+  tagMap: TagMap,
+  prevUserTheme?: string | null
 ): string {
   const withReasoning = item.tagImpact.filter((i) => i.reasoning?.trim())
 
@@ -43,6 +55,8 @@ export function buildReflectReasoning(
     .sort((a, b) => Math.abs(b.score ?? 0) - Math.abs(a.score ?? 0))
   if (userImpacts.length > 0) {
     const top = userImpacts[0]
+    // ТЗ-264, задача 4: в серии новостей одной темы префикс звучит только на первой
+    if (top.tag === prevUserTheme) return top.reasoning!.trim()
     return `По вашей теме ${tagName(tagMap, top.tag)}: ${top.reasoning!.trim()}`
   }
 

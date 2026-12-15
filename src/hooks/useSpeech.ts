@@ -31,7 +31,7 @@ import type {
   RadioVoiceProvider,
 } from '@/types/radio'
 import { buildSegments } from '@/lib/radio/scripts'
-import { buildReflectReasoning } from '@/lib/radio/buildReflectReasoning'
+import { buildReflectReasoning, getTopUserTheme } from '@/lib/radio/buildReflectReasoning'
 import { RadioTtsError } from '@/lib/radio/ttsApi'
 import { loadMp3, getMinimaxVoiceParams } from '@/lib/radio/mp3Cache'
 import { sanitizeForTts } from '@/lib/radio/ttsSanitizer'
@@ -103,6 +103,8 @@ export function useSpeech(opts?: SpeechOptions) {
   const abortRef = useRef<AbortController | null>(null)
   /** поколение сессии: любой стоп/пропуск инвалидирует старые асинхронные колбэки */
   const genRef = useRef(0)
+  /** ТЗ-264: тема предыдущей карточки в очереди — префикс «По вашей теме …» один раз на серию */
+  const lastUserThemeRef = useRef<string | null>(null)
   const minimaxDownRef = useRef(false)
   const refs = useRef({ hostVoiceURI, guestVoiceURI, rate })
   refs.current = { hostVoiceURI, guestVoiceURI, rate }
@@ -354,11 +356,15 @@ export function useSpeech(opts?: SpeechOptions) {
         console.warn(`[Radio] Queue full (${MAX_QUEUE}), dropping ${item.id}`)
         return
       }
+      const userTagIds = reflectCtxRef.current.userTagIds ?? new Set<string>()
+      // ТЗ-264: префикс «По вашей теме …» — только на первой новости серии одной темы
       const reflectReasoning = buildReflectReasoning(
         item,
-        reflectCtxRef.current.userTagIds ?? new Set<string>(),
-        reflectCtxRef.current.tagMap ?? new Map()
+        userTagIds,
+        reflectCtxRef.current.tagMap ?? new Map(),
+        lastUserThemeRef.current
       )
+      lastUserThemeRef.current = getTopUserTheme(item, userTagIds)
       const entry: RadioQueueEntry = {
         id: `q-${item.id}-${Date.now()}`,
         item,
@@ -450,6 +456,7 @@ export function useSpeech(opts?: SpeechOptions) {
     setQueue([])
     segRef.current = 0
     entryStartedRef.current = false
+    lastUserThemeRef.current = null // ТЗ-264: новый эфир после стопа начинает серию тем заново
     speakingRef.current = false
     cancelAudio()
     setCurrent(null)
