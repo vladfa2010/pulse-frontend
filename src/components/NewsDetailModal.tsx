@@ -19,7 +19,9 @@ import { Share } from '@capacitor/share'
 import { Capacitor } from '@capacitor/core'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
-const BASE_URL = import.meta.env.VITE_FRONTEND_URL || 'https://pulse.inside-trade.ru'
+// Фиксированный прод-домен: не window.location.origin (в Capacitor это https://localhost)
+// и не VITE_FRONTEND_URL (в сборочном .env.production оставался старый IP sslip.io).
+const BASE_URL = 'https://pulse.inside-trade.ru'
 
 interface TagImpact {
   tag: string

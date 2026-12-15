@@ -123,6 +123,7 @@ describe('ТЗ-274: fallback slug → id и обработка 404', () => {
     cleanup()
     vi.clearAllMocks()
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   it('UnreadNewsCarousel: клик по новости со slug=null ведёт на /news/<id>, а не /news/null', async () => {
@@ -257,14 +258,15 @@ describe('ТЗ-274: fallback slug → id и обработка 404', () => {
       </QueryClientProvider>,
     )
 
+    // Даже если в сборочном окружении остался старый sslip.io — ссылки идут на прод-домен
+    vi.stubEnv('VITE_FRONTEND_URL', 'https://155.212.216.142.sslip.io')
+
     await screen.findByText('Новость без slug')
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
-    expect(canonical?.getAttribute('href')).toContain(`/news/${UUID_1}`)
-    expect(canonical?.getAttribute('href')).not.toContain('/news/null')
+    expect(canonical?.getAttribute('href')).toBe(`https://pulse.inside-trade.ru/news/${UUID_1}`)
 
     fireEvent.click(screen.getByTitle('Копировать ссылку'))
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
-    expect(writeText.mock.calls[0][0]).toContain(`/news/${UUID_1}`)
-    expect(writeText.mock.calls[0][0]).not.toContain('/news/null')
+    expect(writeText.mock.calls[0][0]).toBe(`https://pulse.inside-trade.ru/news/${UUID_1}`)
   })
 })
