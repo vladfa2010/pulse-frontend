@@ -179,7 +179,7 @@ describe('ТЗ-272: useSpatialNavigation', () => {
     expect(document.activeElement).toBe(only)
   })
 
-  it('soft-gate (2px): выступ меньше 20px, но ≥2px — кандидат находится повторным проходом', async () => {
+  it('soft-gate (2px): выступ меньше 20px, но ≥2px — кандидат находится одиночным проходом (ТЗ-273)', async () => {
     document.body.classList.add('is-tv')
     const a = addFocusable('a', { left: 0, top: 0, width: 100, height: 40 })
     const b = addFocusable('b', { left: 105, top: 0, width: 100, height: 40 }) // зазор 5px < 20px
@@ -275,5 +275,80 @@ describe('ТЗ-272: useSpatialNavigation', () => {
     pressKey('ArrowDown', a)
     expect(document.activeElement).toBe(div)
     expect(div.tabIndex).toBe(-1)
+  })
+
+  // ─── ТЗ-273: один проход с SOFT_GATE_PX — сосед с зазором < 20px не пропускается ───
+
+  it('ТЗ-273: три пункта меню в ряд с зазором 16px — Right и Left идут строго по одному пункту', async () => {
+    document.body.classList.add('is-tv')
+    const home = addFocusable('home', { left: 0, top: 0, width: 100, height: 40 })
+    const radio = addFocusable('radio', { left: 116, top: 0, width: 100, height: 40 }) // зазор 16px
+    const feed = addFocusable('feed', { left: 232, top: 0, width: 100, height: 40 }) // зазор 16px
+    await renderEngine()
+
+    home.focus()
+    pressKey('ArrowRight', home)
+    expect(document.activeElement).toBe(radio)
+    pressKey('ArrowRight', radio)
+    expect(document.activeElement).toBe(feed)
+    pressKey('ArrowRight', feed)
+    expect(document.activeElement).toBe(feed)
+
+    pressKey('ArrowLeft', feed)
+    expect(document.activeElement).toBe(radio)
+    pressKey('ArrowLeft', radio)
+    expect(document.activeElement).toBe(home)
+    pressKey('ArrowLeft', home)
+    expect(document.activeElement).toBe(home)
+  })
+
+  it('ТЗ-273: ряд с зазором 40px (≥ старого strict-гейта) не регрессирует', async () => {
+    document.body.classList.add('is-tv')
+    const a = addFocusable('a40', { left: 0, top: 0, width: 100, height: 40 })
+    const b = addFocusable('b40', { left: 140, top: 0, width: 100, height: 40 })
+    const c = addFocusable('c40', { left: 280, top: 0, width: 100, height: 40 })
+    await renderEngine()
+
+    a.focus()
+    pressKey('ArrowRight', a)
+    expect(document.activeElement).toBe(b)
+    pressKey('ArrowRight', b)
+    expect(document.activeElement).toBe(c)
+    pressKey('ArrowLeft', c)
+    expect(document.activeElement).toBe(b)
+    pressKey('ArrowLeft', b)
+    expect(document.activeElement).toBe(a)
+  })
+
+  it('ТЗ-273: вертикальный ряд с большими промежутками не регрессирует', async () => {
+    document.body.classList.add('is-tv')
+    const top = addFocusable('vTop', { left: 0, top: 0, width: 200, height: 50 })
+    const mid = addFocusable('vMid', { left: 0, top: 120, width: 200, height: 50 })
+    const bottom = addFocusable('vBottom', { left: 0, top: 260, width: 200, height: 50 })
+    await renderEngine()
+
+    top.focus()
+    pressKey('ArrowDown', top)
+    expect(document.activeElement).toBe(mid)
+    pressKey('ArrowDown', mid)
+    expect(document.activeElement).toBe(bottom)
+    pressKey('ArrowUp', bottom)
+    expect(document.activeElement).toBe(mid)
+    pressKey('ArrowUp', mid)
+    expect(document.activeElement).toBe(top)
+  })
+
+  it('ТЗ-273: перпендикулярный элемент с малым выступом < 2px («вспять») не побеждает выровненного соседа', async () => {
+    document.body.classList.add('is-tv')
+    const cur = addFocusable('cur273', { left: 100, top: 0, width: 100, height: 40 }) // 100..200, Y 0..40
+    // Выступ вправо всего 1px (< SOFT_GATE_PX=2 отбрасывает), центр ниже cur → overlap=0
+    const sliver = addFocusable('sliver', { left: 199, top: 44, width: 100, height: 40 })
+    const neighbor = addFocusable('neighbor273', { left: 240, top: 0, width: 100, height: 40 }) // зазор 40px, overlap=1
+    await renderEngine()
+
+    cur.focus()
+    pressKey('ArrowRight', cur)
+    expect(document.activeElement).toBe(neighbor)
+    expect(document.activeElement).not.toBe(sliver)
   })
 })

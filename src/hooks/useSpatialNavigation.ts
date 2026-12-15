@@ -40,7 +40,8 @@ export interface SpatialCandidate<T> {
   rect: RectLike
 }
 
-const STRICT_GATE_PX = 20
+// ТЗ-273: единственный проход с мягким гейтом 2px — strict 20px отбрасывал
+// соседа с зазором 12–16px и перепрыгивал через пункт меню.
 const SOFT_GATE_PX = 2
 const SECONDARY_WEIGHT = 1.2
 // Ревью UX ТЗ-272: бонус 200 за overlap позволял далёкому элементу через весь
@@ -66,7 +67,8 @@ function overlapRatio(aMin: number, aMax: number, bMin: number, bMax: number): n
 }
 
 /**
- * Выбор кандидата по геометрии (ТЗ-272 + ревью UX):
+ * Выбор кандидата по геометрии (ТЗ-272 + ревью UX + ТЗ-273):
+ *  - один проход с gate = SOFT_GATE_PX (2px) — отсекает элементы «вспять»;
  *  - primary — выступ за край текущего элемента в сторону движения;
  *  - secondary — расстояние от центра кандидата до точки, зажатой (clamp) в спан
  *    текущего элемента по поперечной оси (не от центра широкого элемента);
@@ -213,9 +215,7 @@ export function useSpatialNavigation(): void {
           .filter((_, i) => i !== currentIdx)
           .map((el) => ({ item: el, rect: toRect(el.getBoundingClientRect()) }))
 
-        const next =
-          pickSpatialCandidate(currentRect, candidates, direction, STRICT_GATE_PX) ??
-          pickSpatialCandidate(currentRect, candidates, direction, SOFT_GATE_PX)
+        const next = pickSpatialCandidate(currentRect, candidates, direction, SOFT_GATE_PX)
 
         // Кандидата нет — не блокируем: страница скроллится на краю.
         if (!next) return
