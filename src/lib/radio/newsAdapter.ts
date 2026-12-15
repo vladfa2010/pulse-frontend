@@ -20,9 +20,10 @@ import type { RadioNewsItem } from '@/types/radio'
 import { tagName, type TagMap } from './tagMap'
 import { cleanRadioText } from './textClean'
 
-/** Срезать HTML-теги, оставив текстовое содержимое. Без '<' — возврат как есть (дешёвый путь). */
+/** Срезать HTML-теги и декодировать сущности (&nbsp;, &#xA0; и т.п.). Без '<' и сущностей — возврат как есть. */
 export function stripHtml(s: string): string {
-  if (!s || !s.includes('<')) return s
+  if (!s) return s
+  if (!s.includes('<') && !/&(?:[a-zA-Z][\da-zA-Z]*|#\d+|#x[\da-fA-F]+);/.test(s)) return s
   const doc = new DOMParser().parseFromString(s, 'text/html')
   return (doc.body.textContent ?? '').replace(/[ \t]+\n/g, '\n').trim()
 }

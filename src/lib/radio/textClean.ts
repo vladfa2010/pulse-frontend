@@ -6,6 +6,7 @@
 
 const EMOJI_RE =
   /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{1F3FB}-\u{1F3FF}\uFE0E\uFE0F\u200D\u20E3]/gu
+const FORMAT_CHARS_RE = /[\u200B-\u200D\uFE0E\uFE0F]/u
 
 /**
  * ТЗ-264, задача 5: снять эмодзи/ZWJ/Variation Selectors и markdown-разметку,
@@ -17,8 +18,10 @@ export function cleanRadioText(input: string): string {
   let s = input.replace(EMOJI_RE, '')
   // Markdown-ссылки [текст](url) → текст
   s = s.replace(/\[([^\]]*)\]\(\s*(?:https?:\/\/|www\.)[^)]*\)/gi, '$1')
-  // Парная markdown-разметка: **bold**, __bold__, ~~strike~~, `code`
-  s = s.replace(/(\*\*|__|~~|`)(?=\S)([\s\S]*?\S)\1/g, '$2')
+  // Парная markdown-разметка, включая TG-вариант с пробелами у маркеров («**Резаи: **»)
+  s = s.replace(/(\*\*|__|~~|`)[ \t]*([^*\n]*?\S)[ \t]*\1/g, ' $2 ')
+  // Незакрытые/лишние маркеры bold в TG-разметке
+  s = s.replace(/\*\*|__/g, '')
   // Одиночные *italic* / _italic_ — только не внутри слов/тикеров
   s = s.replace(/(?<![\p{L}\p{N}])\*(?=\S)([^*\n]*?\S)\*(?![\p{L}\p{N}])/gu, '$1')
   s = s.replace(/(?<![\p{L}\p{N}])_(?=\S)([^_\n]*?\S)_(?![\p{L}\p{N}])/gu, '$1')
@@ -32,22 +35,13 @@ export function cleanRadioText(input: string): string {
   return s
 }
 
-/** Нормализация для сравнения: только буквы/цифры Unicode и одиночные пробелы, lowercase. */
-export function normalizeForCompare(input: string): string {
-  return cleanRadioText(input)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
 interface NormChar {
   ch: string
   /** Индекс в исходной строке сразу после этого символа */
   end: number
 }
 
-/** Посимвольная нормализация с привязкой к позиции в исходной строке (для точного среза префикса). */
+/** Посимвольная нормализация с привязкой к позиции в исходной строке (единая для заголовка и текста). */
 function toNormChars(raw: string): NormChar[] {
   const out: NormChar[] = []
   let i = 0
@@ -71,47 +65,90 @@ function toNormChars(raw: string): NormChar[] {
     }
     const cp = raw.codePointAt(i)!
     const char = String.fromCodePoint(cp)
-    if (/\s/.test(char)) {
-      spacePending = out.length > 0
-    } else if (/[\p{L}\p{N}]/u.test(char)) {
+    if (/[\p{L}\p{N}]/u.test(char)) {
       if (spacePending) {
         out.push({ ch: ' ', end: i })
         spacePending = false
       }
       out.push({ ch: char.toLowerCase(), end: i + char.length })
+    } else if (!FORMAT_CHARS_RE.test(char)) {
+      // Пробелы, дефисы, пунктуация, эмодзи и markdown-символы — единая граница слова
+      spacePending = out.length > 0
     }
     i += char.length
   }
   return out
 }
 
-/**
- * ТЗ-264, задача 3: если текст начинается с заголовка (в т.ч. нормализованного —
- * без эмодзи/markdown/пунктуации), убирает повтор заголовка. Префикс срезается от
- * исходного текста до конца первого предложения/абзаца: обрезанный посреди слова
- * заголовок («…в Е» / «…в Европе, в самом разгаре. Далее…») не оставляет «в Е. вропе».
- * Возвращает остаток без висячей пунктуации в начале или '' (читается только заголовок).
- */
-export function stripTitlePrefix(title: string, text: string): string {
-  const rawTitle = (title ?? '').trim()
-  const rawText = (text ?? '').trim()
-  if (!rawTitle || !rawText) return rawText
+/** Нормализация для сравнения — строго тем же проходом, что и сопоставление префикса. */
+export function normalizeForCompare(input: string): string {
+  return toNormChars(input ?? '')
+    .map((c) => c.ch)
+    .join('')
+}
 
-  const normTitle = normalizeForCompare(rawTitle)
-  if (!normTitle) return rawText
+interface TitleSplit {
+  title: string
+  body: string
+  /** '' — склейка вплотную (оборванное слово/запятая), ' ' — через пробел, null — обычное «Заголовок. Тело» */
+  joiner: '' | ' ' | null
+}
 
-  const chars = toNormChars(rawText)
+function splitTitleBody(title: string, text: string): TitleSplit {
+  const t = (title ?? '').trim()
+  const raw = (text ?? '').trim()
+  if (!t) return { title: '', body: raw, joiner: null }
+  if (!raw) return { title: t, body: '', joiner: null }
+
+  const normTitle = normalizeForCompare(t)
+  // Короткие заголовки (< 4 букв/цифр: «А», «12») не дедупим — высокий риск ложного префикса
+  if (normTitle.length < 4) return { title: t, body: raw, joiner: null }
+
+  const chars = toNormChars(raw)
   const normText = chars.map((c) => c.ch).join('')
-  if (normText === normTitle) return ''
-  if (!normText.startsWith(normTitle)) return rawText
+  if (normText === normTitle) return { title: t, body: '', joiner: null }
+  if (!normText.startsWith(normTitle)) return { title: t, body: raw, joiner: null }
 
   const rawEnd = chars[normTitle.length - 1].end
-  const rest = rawText.slice(rawEnd)
-  const firstBreak = rest.match(/\n+|[.!?…]+["»)\]]*(?=\s|$)/)
-  if (!firstBreak) return ''
+  const rest = raw.slice(rawEnd)
 
-  return rest
-    .slice(firstBreak.index! + firstBreak[0].length)
-    .replace(/^[\s.,:;—–\-*#»"“”']+/, '')
-    .trim()
+  // Заголовок закончился на границе предложения/абзаца — срезаем первое предложение/абзац.
+  // Если дальше идёт текст без финальной точки (или «.Текст» без пробела), он сохраняется.
+  if (/^[ \t]*[.!?…\n]/.test(rest)) {
+    const firstBreak = rest.match(
+      /\n+|(?:[.!?…]+["»)\]]*(?:\s+|$))|(?<=[.!?…])(?=[\p{Lu}\p{N}])/u
+    )
+    const tail = firstBreak ? rest.slice(firstBreak.index! + firstBreak[0].length) : rest
+    const body = tail.replace(/^[\s.,:;—–\-*#»"“”']+/, '').trim()
+    return { title: t, body, joiner: null }
+  }
+
+  // Заголовок перетекает в то же предложение (обрезан посреди фразы/слова либо короткая тема):
+  // снимаем только повторённый префикс, не выбрасывая сказуемое первого предложения.
+  // Mid-word продолжение у короткого заголовка («Сбер» → «Сбербанк») не считаем дублем.
+  if (/[\p{L}\p{N}]/u.test(rest[0] ?? '')) {
+    const wordCount = cleanRadioText(t).split(/\s+/).filter(Boolean).length
+    if (wordCount < 5) return { title: t, body: raw, joiner: null }
+    return { title: t, body: rest, joiner: '' }
+  }
+  const trimmed = rest.replace(/^[ \t]+/, '')
+  return { title: t, body: trimmed, joiner: /^[,;:)\]»]/.test(trimmed) ? '' : ' ' }
+}
+
+/**
+ * ТЗ-264, задача 3: собрать «Заголовок. Тело» без повтора заголовка в начале текста
+ * и без двойной точки. Продолжение той же фразы склеивается без потери слов.
+ */
+export function formatTitleWithBody(title: string, text: string): string {
+  const { title: t, body, joiner } = splitTitleBody(title, text)
+  if (!t) return body
+  if (!body) return t
+  if (joiner !== null) return `${t}${joiner}${body}`
+  const sep = /[.!?…]$/.test(t) ? ' ' : '. '
+  return `${t}${sep}${body}`
+}
+
+/** Остаток текста после снятия префикса заголовка ('' — если текст сводится к заголовку). */
+export function stripTitlePrefix(title: string, text: string): string {
+  return splitTitleBody(title, text).body
 }

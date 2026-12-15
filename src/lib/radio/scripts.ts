@@ -16,7 +16,7 @@
  */
 import type { RadioNewsItem, RadioReadMode, RadioSegment, RadioSpeaker } from '@/types/radio'
 import { pluralSources } from './plural'
-import { stripTitlePrefix } from './textClean'
+import { formatTitleWithBody } from './textClean'
 
 export type { RadioSegment, RadioSpeaker }
 export { pluralSources }
@@ -82,10 +82,8 @@ export function buildSegments(
   mode: RadioReadMode,
   reflectReasoning: string
 ): RadioSegment[] {
-  // ТЗ-256 задача 7 + ТЗ-264 задача 3: короткая новость и текст с префиксом заголовка звучат один раз
-  const title = (item.title ?? '').trim()
-  const body = stripTitlePrefix(title, item.text ?? '')
-  const core = body ? `${title}. ${body}` : title
+  // ТЗ-256 задача 7 + ТЗ-264 задача 3: короткая новость и текст с префиксом заголовка без дубля и «..»
+  const core = formatTitleWithBody(item.title ?? '', item.text ?? '')
   const scoreLine = scorePhrase(item.score)
   // ТЗ-251: каскадная реплика вместо generic reprintNote; ТЗ-264 задача 2: ед.ч. при 1 доп. источнике
   let reprintNote = ''

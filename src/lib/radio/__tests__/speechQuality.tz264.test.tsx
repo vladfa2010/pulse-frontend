@@ -10,7 +10,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, renderHook, act, cleanup } from '@testing-library/react'
 import { sanitizeForTts, yearToOrdinalWords } from '@/lib/radio/ttsSanitizer'
-import { stripTitlePrefix, cleanRadioText } from '@/lib/radio/textClean'
+import { stripTitlePrefix, cleanRadioText, formatTitleWithBody } from '@/lib/radio/textClean'
 import { buildSegments } from '@/lib/radio/scripts'
 import { buildPersonalSummary, buildMarketSummary } from '@/lib/radio/summary'
 import { adaptPulseToNewsItem } from '@/lib/radio/newsAdapter'
@@ -167,21 +167,22 @@ describe('ТЗ-264 задача 3: дедуп префикса заголовк�
 
   it('заголовок с эмодзи и markdown совпадает с очищенным началом текста', () => {
     const title = '🚫 **ОПЕК+** сократила добычу'
-    const text = 'ОПЕК+ сократила добычу — решение принято. Детали встречи.'
-    expect(stripTitlePrefix(title, text)).toBe('Детали встречи.')
+    const text = 'ОПЕК+ сократила добычу. Решение принято. Детали встречи.'
+    expect(formatTitleWithBody(title, text)).toBe('🚫 **ОПЕК+** сократила добычу. Решение принято. Детали встречи.')
   })
 
-  it('обрезанный посреди слова/фразы заголовок Telegram не даёт «в Е. вропе» (реальные кейсы прода)', () => {
+  it('обрезанный посреди слова/фразы заголовок Telegram склеивается без повтора и без потери слов (ревью)', () => {
     const t1 = 'Размышления о том, какой будет архитектура безопасности в Е'
     const s1 = 'Размышления о том, какой будет архитектура безопасности в Европе, в самом разгаре.\n\nЕвропейцы рвутся на переговоры.'
-    expect(stripTitlePrefix(t1, s1)).toBe('Европейцы рвутся на переговоры.')
+    expect(formatTitleWithBody(t1, s1)).toBe(s1)
 
     const t2 = 'Путин заявил советникам, что он уверен в том, что'
     const s2 = 'Путин заявил советникам, что он уверен в том, что войска возьмут контроль к июню. Далее переговоры.'
-    expect(stripTitlePrefix(t2, s2)).toBe('Далее переговоры.')
+    expect(formatTitleWithBody(t2, s2)).toBe(s2)
 
     const t3 = 'Заголовок без продолжения'
-    expect(stripTitlePrefix(t3, 'Заголовок без продолжения, уточнённый в первом же предложении.')).toBe('')
+    expect(formatTitleWithBody(t3, 'Заголовок без продолжения, уточнённый в первом же предложении.'))
+      .toBe('Заголовок без продолжения, уточнённый в первом же предложении.')
   })
 
   it('текст без пересечения — без изменений; buildPersonalSummary и buildMarketSummary тоже без дубля', () => {
@@ -194,6 +195,64 @@ describe('ТЗ-264 задача 3: дедуп префикса заголовк�
     const market = buildMarketSummary([makeItem({ ...item, score: 9 })], [], 10, 50)
     expect(market.segments.some((s) => s.text.includes('Срочное: Нефть дорожает. Цены выросли.'))).toBe(true)
     expect(market.segments.some((s) => s.text.includes('Нефть дорожает. Нефть дорожает'))).toBe(false)
+  })
+})
+
+describe('ТЗ-264 регрессии ревью тимлида (прод-карточки и краевые случаи)', () => {
+  it('блокер: продолжение одним предложением без финальной точки и «.Текст» без пробела не теряются', () => {
+    const t = '#украина #геополитика #прогноз\nВладимир Путин заявил своим советникам, что он уверен в том, что'
+    const s = `${t} российские войска возьмут контроль над Донбассом к июню, и тогда он будет готов вести переговоры — BBG`
+    expect(formatTitleWithBody(t, s)).toBe(s)
+    expect(formatTitleWithBody('Нефть дорожает', 'Нефть дорожает. Цены выросли на 5%'))
+      .toBe('Нефть дорожает. Цены выросли на 5%')
+    expect(formatTitleWithBody('Нефть дорожает', 'Нефть дорожает.Цены выросли.'))
+      .toBe('Нефть дорожает. Цены выросли.')
+  })
+
+  it('major: заголовок с дефисами («когда-то») дедуплицируется так же, как без дефисов', () => {
+    const t = 'Когда-то популярный мемкоин'
+    expect(formatTitleWithBody(t, 'Когда-то популярный мемкоин. Взлетел на 40%.'))
+      .toBe('Когда-то популярный мемкоин. Взлетел на 40%.')
+    expect(formatTitleWithBody(t, 'Когда-то популярный мемкоин взлетел на 40%.'))
+      .toBe('Когда-то популярный мемкоин взлетел на 40%.')
+  })
+
+  it('major: TG-bold с пробелами у маркеров («**Резаи: **», «мемкоин** PNUT, **как») очищается', () => {
+    expect(cleanRadioText('**Резаи: **предпринимаются **шаги**')).toBe('Резаи: предпринимаются шаги')
+    expect(cleanRadioText('мемкоин** PNUT, **как')).toBe('мемкоин PNUT, как')
+  })
+
+  it('minor: короткие заголовки и mid-word совпадения не съедают первое предложение', () => {
+    expect(formatTitleWithBody('Нефть', 'Нефть подорожала на 5%. Далее детали.'))
+      .toBe('Нефть подорожала на 5%. Далее детали.')
+    expect(formatTitleWithBody('А', 'Абрикосы подорожали. Урожай.'))
+      .toBe('А. Абрикосы подорожали. Урожай.')
+    expect(formatTitleWithBody('12', '125 человек пострадали. Детали.'))
+      .toBe('12. 125 человек пострадали. Детали.')
+    expect(formatTitleWithBody('Сбер', 'Сбербанк отчитался. Далее.'))
+      .toBe('Сбер. Сбербанк отчитался. Далее.')
+  })
+
+  it('minor: HTML-сущности без тегов (<) декодируются в adaptPulseToNewsItem', () => {
+    const item = adaptPulseToNewsItem(
+      {
+        id: 'ent1',
+        title_ru: 'Kodiak: Win Doesn&#x27;t Address My&#xA0;Commercial Fears &amp; Risks',
+        summary_ru: 'Цена выросла на&nbsp;5%.',
+      } as any,
+      new Set(),
+      new Map(),
+    )
+    expect(item.title).toBe("Kodiak: Win Doesn't Address My Commercial Fears & Risks")
+    expect(item.text).toBe('Цена выросла на 5%.')
+  })
+
+  it('nit: заголовок, уже заканчивающийся на точку, не даёт двойную точку «..»', () => {
+    const t = 'Резаи: амбарная книга.'
+    const s = 'Резаи: амбарная книга.\n\nВооруженным силам отданы приказы.'
+    expect(formatTitleWithBody(t, s)).toBe('Резаи: амбарная книга. Вооруженным силам отданы приказы.')
+    expect(buildSegments(makeItem({ title: t, text: s, score: 0 }), 'text', '')[0].text)
+      .toBe('Резаи: амбарная книга. Вооруженным силам отданы приказы.')
   })
 })
 
