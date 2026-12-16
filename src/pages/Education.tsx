@@ -347,6 +347,7 @@ export default function Education() {
             return (
               <button
                 key={f.key}
+                ref={active ? (el) => { el?.scrollIntoView({ block: 'nearest', inline: 'center' }) } : undefined}
                 type="button"
                 onClick={() => applyFilter(f.key)}
                 className="flex-none rounded-full font-semibold transition-all hover:brightness-115"

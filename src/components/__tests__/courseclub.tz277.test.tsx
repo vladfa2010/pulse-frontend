@@ -139,6 +139,7 @@ describe('ТЗ-277: CourseCard — плашка «Клуб» и «Открыто
 
 describe('ТЗ-277: витрина Education — пилюля «Клуб»', () => {
   beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn()
     vi.mocked(useAuth).mockReturnValue({ isLoggedIn: false, user: null, isLoading: false } as any)
     vi.mocked(fetchPaths).mockResolvedValue([])
     vi.mocked(fetchMyCourses).mockResolvedValue({ courses: [], paths: [] } as any)
@@ -169,14 +170,17 @@ describe('ТЗ-277: витрина Education — пилюля «Клуб»', () 
     fireEvent.click(clubBtn)
     await waitFor(() => expect(fetchVitrine).toHaveBeenCalledWith('club'))
     await waitFor(() => expect(screen.getByTestId('search').textContent).toBe('?filter=club'))
+    expect(clubBtn.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'center' })
   })
 
-  it('прямой заход гостя по ?filter=club применяет фильтр клуба', async () => {
+  it('прямой заход гостя по ?filter=club применяет фильтр клуба и прокручивает активную пилюлю в видимую зону', async () => {
     render(
       <MemoryRouter initialEntries={['/education?filter=club']}>
         <Education />
       </MemoryRouter>,
     )
     await waitFor(() => expect(fetchVitrine).toHaveBeenCalledWith('club'))
+    const clubBtn = screen.getByRole('button', { name: 'Клуб' })
+    await waitFor(() => expect(clubBtn.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'center' }))
   })
 })

@@ -1782,7 +1782,9 @@ body.is-tv .pulse-line {
    свайпом/Shift+колесо сохраняется; padding-bottom — зазор под тени карточек. */
 .row-scroll{display:grid;grid-auto-flow:column;grid-auto-columns:280px;gap:16px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none;-ms-overflow-style:none}
 .row-scroll::-webkit-scrollbar{display:none}
-.edu-card{display:flex;flex-direction:column;border-radius:16px;overflow:hidden;background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.06);text-decoration:none;color:inherit;transition:transform .3s cubic-bezier(0.16,1,0.3,1),border-color .3s,box-shadow .3s}
+/* ТЗ-277 (UX-ревью): карточки курсов в рельсе равной высоты — футер прижат к низу ряда */
+.row-scroll>div:has(>.edu-card){display:flex}
+.edu-card{display:flex;flex-direction:column;height:100%;border-radius:16px;overflow:hidden;background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.06);text-decoration:none;color:inherit;transition:transform .3s cubic-bezier(0.16,1,0.3,1),border-color .3s,box-shadow .3s}
 .edu-card:hover{transform:translateY(-4px);border-color:#2e2e2e;box-shadow:0 16px 40px rgba(0,0,0,.5)}
 .edu-card-cover{position:relative;aspect-ratio:16/9;overflow:hidden;background:linear-gradient(135deg,hsl(200 55% 14%),hsl(240 45% 22%))}
 .edu-card-cover img{width:100%;height:100%;object-fit:cover;display:block;filter:saturate(.92);transition:transform .4s cubic-bezier(0.16,1,0.3,1)}
@@ -1800,7 +1802,7 @@ body.is-tv .pulse-line {
 .card-title{font-size:14px;font-weight:600;line-height:1.35;color:#FFFFFF}
 .card-meta{font-size:11px;color:#6B7280}
 .card-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.card-price{font-size:14px;font-weight:700;color:#FFFFFF}
+.card-price{font-size:14px;font-weight:700;color:#FFFFFF;white-space:nowrap;flex-shrink:0}
 .card-price.free{color:var(--text-success,#34D399)}
 .card-badges{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .badge{font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border-radius:999px;padding:3px 8px;display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;white-space:nowrap}
@@ -1808,7 +1810,7 @@ body.is-tv .pulse-line {
 .badge.new{color:#00D4FF;border-color:rgba(0,212,255,.35)}.badge.new i{background:#00D4FF}
 .badge.rec{color:#A78BFA;border-color:rgba(167,139,250,.4)}.badge.rec i{background:#A78BFA}
 .badge.pop{color:#FBBF24;border-color:rgba(251,191,36,.4)}.badge.pop i{background:#FBBF24}
-.card-club{margin-top:8px;display:flex}
+.card-club{display:flex}
 .badge.club{color:#c8ff00;border-color:rgba(200,255,0,.4)}.badge.club i{background:#c8ff00}
 .card-price.club{color:#c8ff00}
 .card-tariff{font-size:11px;color:#A78BFA}
