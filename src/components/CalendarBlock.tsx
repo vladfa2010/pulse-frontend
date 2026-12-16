@@ -100,15 +100,6 @@ function formatGeneratedAt(iso: string): string {
   })
 }
 
-/** ТЗ-279: «Дивиденд 37,64 RUB» при заголовке группы «Дивиденд» → «37,64 RUB». */
-function corpLabelDetail(label: string | undefined, title: string): string | null {
-  if (!label) return null
-  const detail = label.toLowerCase().startsWith(title.toLowerCase())
-    ? label.slice(title.length).trim()
-    : label.trim()
-  return detail || null
-}
-
 function findDefaultDate(days: CalendarDay[], serverDate: string): string {
   const map = new Map(days.map((d) => [d.date, d]))
   if (map.has(serverDate)) return serverDate
@@ -621,12 +612,13 @@ function CalendarContent({
           const isToday = day.date === data.server_date
           const isWeekend = day.weekday === 'сб' || day.weekday === 'вс'
           const dayNum = parseLocalDate(day.date).getDate()
-          const visibleKinds =
-            activeFilter === 'Все'
-              ? [...new Set(day.groups.map((g) => g.kind))]
-              : day.groups
-                  .filter((g) => g.kind === activeFilter)
-                  .map((g) => g.kind)
+          const visibleKinds = [
+            ...new Set(
+              day.groups
+                .filter((g) => activeFilter === 'Все' || g.kind === activeFilter)
+                .map((g) => g.kind)
+            ),
+          ]
           const hasPortfolioEvents =
             matchPortfolio(
               day.groups.flatMap((g) => g.companies),
@@ -884,14 +876,6 @@ function EventGroup({
           <h4 className="text-[13.5px] font-semibold text-white leading-snug">
             {group.title}
           </h4>
-          {group.source === 'timemachine' && (
-            <span
-              className="px-1.5 py-px rounded text-[9px] font-semibold tracking-wider text-[#9CA3AF] border border-[#333333]"
-              title="Автоматически из TimeMachine"
-            >
-              TM
-            </span>
-          )}
         </div>
         <span
           className="flex-shrink-0 px-2 py-0.5 rounded text-[10px] font-medium"
@@ -915,10 +899,9 @@ function EventGroup({
       <div className="space-y-1">
         {displayCompanies.map((company) => {
           const inPortfolio = selectedDayMatchedTickers.has(company.ticker)
-          const detail = company.source === 'timemachine' ? corpLabelDetail(company.label, group.title) : null
           return (
             <button
-              key={`${company.ticker}:${company.label || ''}`}
+              key={company.ticker}
               onClick={() =>
                 logAnalyticsEvent('calendar_company_click', {
                   ticker: company.ticker,
@@ -955,11 +938,6 @@ function EventGroup({
                   }}
                 >
                   {calendarCopy.portfolioBadge}
-                </span>
-              )}
-              {detail && (
-                <span className="text-xs text-[#9CA3AF] tabular-nums whitespace-nowrap">
-                  {detail}
                 </span>
               )}
               <span className="text-xs text-[#6B7280] font-mono tabular-nums">

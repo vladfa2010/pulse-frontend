@@ -1,6 +1,6 @@
 /**
  * =============================================================================
- * PULSE — ТЗ-279: тип «Облигации» и отображение corp-событий TimeMachine
+ * PULSE — ТЗ-279 v2: тип «Облигации» и отображение канонических событий TimeMachine
  * =============================================================================
  *
  * Прогон: npx vitest run src/components/__tests__/calendarCorp.tz279.test.tsx
@@ -28,6 +28,8 @@ vi.mock('@/lib/educationApi', () => ({
   fetchCoursesForEvent: vi.fn(async () => []),
 }))
 
+// Каноническая выдача после ingestProviderSlice('timemachine'): title = label фабрики,
+// ticker нормализован до короткого ('SBER', без '@MISX').
 const RESPONSE: CalendarResponse = {
   server_date: '2026-12-27',
   generated_at: '2026-12-27T08:00:00.000Z',
@@ -38,28 +40,22 @@ const RESPONSE: CalendarResponse = {
       weekday: 'вс',
       groups: [
         {
-          title: 'Совет директоров',
-          kind: 'СД',
-          status: 'confirmed',
-          companies: [{ name: 'Сбербанк (ручное)', ticker: 'SBER' }],
-        },
-        {
-          title: 'Дивиденд',
+          title: 'Дивиденд 37,64 RUB',
           kind: 'Дивиденды',
           status: 'confirmed',
-          source: 'timemachine',
-          companies: [
-            { name: 'Сбербанк ПАО', ticker: 'SBER', label: 'Дивиденд 37,64 RUB', source: 'timemachine' },
-          ],
+          companies: [{ name: 'Сбербанк', ticker: 'SBER' }],
         },
         {
-          title: 'Купон',
+          title: 'Купон 82,72₽',
           kind: 'Облигации',
           status: 'confirmed',
-          source: 'timemachine',
-          companies: [
-            { name: 'ОФЗ 29010', ticker: 'SU29010RMFS4', label: 'Купон 82,72₽', source: 'timemachine' },
-          ],
+          companies: [{ name: 'ОФЗ 29010', ticker: 'SU29010RMFS4' }],
+        },
+        {
+          title: 'Амортизация 1 000₽',
+          kind: 'Облигации',
+          status: 'confirmed',
+          companies: [{ name: 'Роснфт1P3', ticker: 'RU000A0JX413' }],
         },
       ],
     },
@@ -75,7 +71,7 @@ function renderBlock() {
   )
 }
 
-describe('CalendarBlock + TimeMachine (ТЗ-279)', () => {
+describe('CalendarBlock + ТЗ-279 v2 («Облигации» и канон TimeMachine)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
@@ -89,33 +85,33 @@ describe('CalendarBlock + TimeMachine (ТЗ-279)', () => {
     cleanup()
   })
 
-  it('каноническая группа идёт первой, corp-группы — после неё с бейджем TM и суммой из label', async () => {
+  it('канонические группы TimeMachine рендерятся с полным title=label, тикером и подсветкой портфеля', async () => {
     const { container } = renderBlock()
-    await waitFor(() => expect(screen.getByText('Сбербанк ПАО')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Сбербанк')).toBeTruthy())
 
     const headings = Array.from(container.querySelectorAll('h4')).map((h) => h.textContent)
-    expect(headings).toEqual(['Совет директоров', 'Дивиденд', 'Купон'])
-    expect(screen.getAllByText('TM').length).toBe(2)
-    expect(screen.getByText('37,64 RUB')).toBeTruthy()
-    expect(screen.getByText('82,72₽')).toBeTruthy()
-    // Подсветка портфеля по короткому тикеру SBER работает и у corp-события
-    expect(screen.getAllByText('в портфеле').length).toBe(2)
+    expect(headings).toEqual(['Дивиденд 37,64 RUB', 'Купон 82,72₽', 'Амортизация 1 000₽'])
+    expect(screen.getByText('SBER')).toBeTruthy()
+    expect(screen.queryByText('SBER@MISX')).toBeNull()
+    expect(screen.getByText('в портфеле')).toBeTruthy()
+    expect(container.textContent).not.toContain('TM')
   })
 
-  it('фильтр «Облигации» показывает только облигационные события, цвет #60A5FA', async () => {
+  it('фильтр «Облигации» показывает купон и амортизацию и скрывает дивиденд, цвет #60A5FA', async () => {
     renderBlock()
-    await waitFor(() => expect(screen.getByText('Сбербанк ПАО')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Сбербанк')).toBeTruthy())
 
-    const filterBtn = screen.getByRole('button', { name: 'Облигации' })
-    fireEvent.click(filterBtn)
+    fireEvent.click(screen.getByRole('button', { name: 'Облигации' }))
 
-    await waitFor(() => expect(screen.queryByText('Сбербанк ПАО')).toBeNull())
-    expect(screen.queryByText('Сбербанк (ручное)')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Сбербанк')).toBeNull())
     expect(screen.getByText('ОФЗ 29010')).toBeTruthy()
-    expect(screen.getByText('82,72₽')).toBeTruthy()
+    expect(screen.getByText('Роснфт1P3')).toBeTruthy()
+    expect(screen.getByText('Купон 82,72₽')).toBeTruthy()
+    expect(screen.getByText('Амортизация 1 000₽')).toBeTruthy()
 
-    const kindBadge = screen.getByText('Облигации', { selector: 'span.uppercase' })
-    expect(kindBadge.style.color).toBe('rgb(96, 165, 250)')
+    const kindBadges = screen.getAllByText('Облигации', { selector: 'span.uppercase' })
+    expect(kindBadges.length).toBe(2)
+    expect(kindBadges[0].style.color).toBe('rgb(96, 165, 250)')
     expect(KIND_COLORS['Облигации']).toBe('#60A5FA')
     expect(eventKindColor('Облигации')).toBe('#60A5FA')
     expect(localStorage.getItem('pulse_calendar_filter')).toBe('Облигации')
@@ -125,6 +121,6 @@ describe('CalendarBlock + TimeMachine (ТЗ-279)', () => {
     localStorage.setItem('pulse_calendar_filter', 'Облигации')
     renderBlock()
     await waitFor(() => expect(screen.getByText('ОФЗ 29010')).toBeTruthy())
-    expect(screen.queryByText('Сбербанк ПАО')).toBeNull()
+    expect(screen.queryByText('Сбербанк')).toBeNull()
   })
 })

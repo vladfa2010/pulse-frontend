@@ -84,8 +84,6 @@ export type EventStatus = 'confirmed' | 'expected'
 export interface CalendarCompany {
   name: string
   ticker: string
-  label?: string               // ТЗ-279: полный label TimeMachine с суммой
-  source?: 'timemachine'       // ТЗ-279: автозаполнение из фабрики
 }
 
 export interface CalendarEventGroup {
@@ -93,7 +91,6 @@ export interface CalendarEventGroup {
   kind: EventKind
   status: EventStatus
   companies: CalendarCompany[]
-  source?: 'timemachine'       // ТЗ-279: corp-группа (идёт после канонических)
 }
 
 export interface CalendarDay {
@@ -191,12 +188,12 @@ export async function getCalendar(): Promise<CalendarResponse>
 
 Выбранный фильтр сохраняется в `localStorage` (`pulse_calendar_filter`).
 
-### Автозаполнение из TimeMachine (ТЗ-279)
+### Автозаполнение из TimeMachine (ТЗ-279 v2)
 
-- Бэкенд добавляет события из `corp_events` отдельными группами (`source: 'timemachine'`) **после** канонических групп дня.
-- У corp-группы рядом с заголовком — мелкий нейтральный бейдж `TM` («Автоматически из TimeMachine»).
-- В строке компании перед тикером выводится параметр из `company.label` без повтора заголовка (`37,64 RUB`, `82,72₽`).
-- Подсветка «в портфеле» работает по короткому `ticker` (`SBER`), как у канонических событий. Тест: `src/components/__tests__/calendarCorp.tz279.test.tsx`.
+- Бэкенд импортирует поток `calendar` как источник `timemachine` через штатный `ingestProviderSlice` → события попадают в общий канон `calendar_events` (отдельной таблицы `corp_events` и специального рендера во фронте нет).
+- `title` группы равен `label` фабрики (`Дивиденд 37,64 RUB`, `Купон 82,72₽`), тикер нормализован до короткого (`SBER` без `@MISX`), поэтому подсветка «в портфеле» работает штатно.
+- Купоны, амортизация и оферты имеют `kind: 'Облигации'` (`#60A5FA`) и фильтруются кнопкой «Облигации». Точки типов на датах дедуплицируются и при активном фильтре.
+- Тест: `src/components/__tests__/calendarCorp.tz279.test.tsx`.
 
 Если для выбранного дня нет событий выбранного типа — показывается `calendarCopy.emptyFilter`.
 
