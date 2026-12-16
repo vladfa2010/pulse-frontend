@@ -11,8 +11,9 @@
  *
  * Тулбар: selectionchange (debounce 150 мс), pointerdown+preventDefault на
  * кнопках (иначе тап схлопывает selection до click — ловушка iOS, техлид),
- * позиция по getClientRects (последний rect — под выделением; системный
- * коллаут iOS сверху не перекрываем), z-index 320 (читалка — 200).
+ * позиция через computeSelectionToolbarPos (ТЗ-275 v2: резерв 120px под
+ * нативный каллаут iOS с обеих сторон без порогов, кламп по реальным
+ * offsetWidth/offsetHeight), z-index 320 (читалка — 200).
  *
  * Роли (§0): A (can_highlight) — «Выделить»/«Заметка»; B (залогинен без
  * записи) — те же → апселл §2.4; C (гость) — «Войдите…» → логин-модалка.
@@ -21,7 +22,7 @@
  * Вёрстка 1:1 — §2.1-2.5 (классы в index.css).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { Highlighter, StickyNote, Copy, Trash2, LogIn, Share2, HelpCircle } from 'lucide-react'
@@ -36,6 +37,7 @@ import { requestExpansion, type LessonExpansion } from '@/lib/educationApi' // �
 import QuoteShareSheet from './QuoteShare' // ТЗ-237 этап 2
 import { logAnalyticsEvent } from '@/lib/analytics'
 import { useUndoableDelete } from '@/hooks/useUndoableDelete' // ТЗ-240
+import { computeSelectionToolbarPos, type SelectionEdges } from '@/lib/selectionToolbar' // ТЗ-275 v2
 
 // ─── Painting ────────────────────────────────────────────────────────────────
 
@@ -266,6 +268,8 @@ export default function HighlightLayer({
   const [shareTarget, setShareTarget] = useState<{ quote: string; shareUrl: string; note?: string | null } | null>(null)
   const busyRef = useRef(false)
   const toolbarShownRef = useRef(false)
+  const toolbarRef = useRef<HTMLDivElement | null>(null)
+  const lastSelEdgesRef = useRef<SelectionEdges | null>(null)
 
   // ─── Painting: по контенту и списку хайлайтов ───
   useEffect(() => {
@@ -302,12 +306,13 @@ export default function HighlightLayer({
       t = window.setTimeout(() => {
         const sel = window.getSelection()
         if (!sel || sel.isCollapsed || !container.contains(sel.anchorNode)) {
+          lastSelEdgesRef.current = null
           setToolbar(null)
           toolbarShownRef.current = false
           return
         }
         const text = sel.toString().trim()
-        if (!text || text.length > 2000) { setToolbar(null); return }
+        if (!text || text.length > 2000) { lastSelEdgesRef.current = null; setToolbar(null); return }
         const range = sel.getRangeAt(0)
         // prefix/suffix/pos_hint — по тексту контейнера (W3C TextQuoteSelector)
         const pre = document.createRange()
@@ -320,27 +325,21 @@ export default function HighlightLayer({
         const after = post.toString()
         const exact = text
         const posHint = before.split(exact).length - 1
-        // Позиция: под последним rect выделения; нет места — над первым (§2.2).
-        // Критерий 3 ТЗ: НЕ перекрывать системный коллаут iOS/Android — он
-        // нативный (z-index не поможет), уступаем геометрией. Высота коллаута
-        // ~44-50px; CALLOUT — с запасом. Два конфликтных случая:
-        //  (1) выделение у ВЕРХНЕГО края → коллаут переворачивается ПОД
-        //      выделение — опускаем тулбар ниже него;
-        //  (2) снизу нет места → встаём НАД выделением, где уже висит коллаут —
-        //      поднимаемся выше коллаута.
+        // ТЗ-275 v2: фиксированный резерв 120px под нативный каллаут iOS (без порогов
+        // переворота); низ — по последнему rect, верх — по первому. Кламп X/Y —
+        // по реальным размерам плашки (fallback 260×46 до первого замера).
         const rects = range.getClientRects()
         const last = rects[rects.length - 1] || range.getBoundingClientRect()
         const first = rects[0] || last
-        const TH = 46
-        const CALLOUT = 52
-        const below = last.bottom + 8
-        let y: number
-        if (below + TH + 8 <= window.innerHeight) {
-          y = first.top < CALLOUT + 8 ? below + CALLOUT : below
-        } else {
-          y = Math.max(8, first.top - TH - 8 - CALLOUT)
-        }
-        const x = Math.min(Math.max(8, last.left), window.innerWidth - 8 - 260)
+        const edges: SelectionEdges = { firstTop: first.top, lastBottom: last.bottom, anchorLeft: last.left }
+        lastSelEdgesRef.current = edges
+        const { x, y } = computeSelectionToolbarPos(
+          edges,
+          { width: window.innerWidth, height: window.innerHeight },
+          toolbarRef.current?.offsetWidth || null,
+          toolbarRef.current?.offsetHeight || null,
+          260,
+        )
         setToolbar({ x, y, exact, prefix: before.slice(-64), suffix: after.slice(0, 64), posHint })
         if (!toolbarShownRef.current) {
           toolbarShownRef.current = true
@@ -351,6 +350,24 @@ export default function HighlightLayer({
     document.addEventListener('selectionchange', onChange)
     return () => { document.removeEventListener('selectionchange', onChange); window.clearTimeout(t) }
   }, [container, variant])
+
+  // ТЗ-275 v2: после рендера замеряем реальные offsetWidth/offsetHeight плашки и один раз
+  // доклампливаем позицию (повторный проход с теми же размерами позицию не меняет — цикла нет).
+  useLayoutEffect(() => {
+    const el = toolbarRef.current
+    const edges = lastSelEdgesRef.current
+    if (!toolbar || !el || !edges) return
+    const pos = computeSelectionToolbarPos(
+      edges,
+      { width: window.innerWidth, height: window.innerHeight },
+      el.offsetWidth || null,
+      el.offsetHeight || null,
+      260,
+    )
+    if (pos.x !== toolbar.x || pos.y !== toolbar.y) {
+      setToolbar(prev => (prev ? { ...prev, x: pos.x, y: pos.y } : prev))
+    }
+  }, [toolbar])
 
   // ─── Тап по <mark> → поповер (залогинен) ───
   useEffect(() => {
@@ -566,8 +583,17 @@ export default function HighlightLayer({
     <>
       {toolbar && createPortal(
         <div
+          ref={toolbarRef}
           className="hl-toolbar"
-          style={{ position: 'fixed', left: toolbar.x, top: toolbar.y, zIndex: 320 }}
+          style={{
+            position: 'fixed',
+            left: toolbar.x,
+            top: toolbar.y,
+            zIndex: 320,
+            // ТЗ-275: на экране 390px 4 кнопки шире вьюпорта — переносим, а не обрезаем «Детальнее»
+            maxWidth: 'calc(100vw - 16px)',
+            flexWrap: 'wrap',
+          }}
           // pointerdown+preventDefault: тап не схлопывает selection до click (iOS)
           onPointerDown={(e) => e.preventDefault()}
         >

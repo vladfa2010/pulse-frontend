@@ -46,7 +46,14 @@ StrictMode-безопасно: cleanup полностью восстанавли
 Слой `HighlightLayer` монтируется на контент читалки (проп `onContentEl` у
 ReadMode отдаёт contentRef наружу; DOM стабилен между перепагинациями —
 multicol CSS, `<mark>` переживают resize). Тулбар/поповер/шит — порталы в body
-с z-index 320/400 (читалка — 200). Long-press selection (задача 5.3):
+с z-index 320/400 (читалка — 200). Позиция тулбара выделения (и мини-тулбара в
+модалке «Детальнее») считается через `computeSelectionToolbarPos`
+(`src/lib/selectionToolbar.ts`, ТЗ-275 v2): фиксированный резерв 120px под
+нативный каллаут iOS с обеих сторон без порогов переворота, кламп по реальным
+`offsetWidth`/`offsetHeight` после рендера (`useLayoutEffect`, fallback 260×46 /
+300×46), на узком экране кнопки переносятся (`maxWidth: calc(100vw - 16px)`,
+`flexWrap: wrap`). Тест: `src/lib/__tests__/selectionToolbar.tz275.test.ts`.
+Long-press selection (задача 5.3):
 `user-select:text` + `touch-action: pan-x pan-y` на тексте (глобальный
 `touch-action:none` ТЗ-235 — на жестовом контейнере), тап-зоны игнорируют тап
 при активной selection. Диплинк `?hl=` в читалке — переход на страницу

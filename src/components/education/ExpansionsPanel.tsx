@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Loader2, Flag, Highlighter, StickyNote, Share2, HelpCircle, ArrowLeft } from 'lucide-react'
 import {
   reportExpansion, trackExpansionOpen, requestChildExpansion,
   fetchExpansionHighlights, createHighlight, type LessonExpansion, type Highlight,
 } from '@/lib/educationApi'
+import { computeSelectionToolbarPos, type SelectionEdges } from '@/lib/selectionToolbar'
 
 // ─── Мини markdown-рендер (без зависимостей; эскейп первым — XSS невозможен) ─
 
@@ -67,6 +68,8 @@ export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onC
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const [hlItems, setHlItems] = useState<Highlight[]>([])
   const [miniToolbar, setMiniToolbar] = useState<{ x: number; y: number; exact: string; prefix: string; suffix: string; posHint: number } | null>(null)
+  const miniToolbarRef = useRef<HTMLDivElement | null>(null)
+  const lastMiniEdgesRef = useRef<SelectionEdges | null>(null)
 
   // ТЗ-264 фикс ревью (Д-2): тот же класс бага, что блокер F1 ТЗ-237 —
   // splitText первой обёртки протухает карту нод. Резолвим ВСЕ позиции
@@ -158,17 +161,31 @@ export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onC
       t = window.setTimeout(() => {
         const sel = window.getSelection()
         const body = bodyRef.current
-        if (!sel || sel.isCollapsed || !body || !body.contains(sel.anchorNode)) { setMiniToolbar(null); return }
+        if (!sel || sel.isCollapsed || !body || !body.contains(sel.anchorNode)) {
+          lastMiniEdgesRef.current = null
+          setMiniToolbar(null)
+          return
+        }
         const text = sel.toString().trim()
-        if (!text) { setMiniToolbar(null); return }
+        if (!text) { lastMiniEdgesRef.current = null; setMiniToolbar(null); return }
         const range = sel.getRangeAt(0)
         const pre = document.createRange()
         pre.selectNodeContents(body)
         pre.setEnd(range.startContainer, range.startOffset)
         const rect = range.getBoundingClientRect()
+        // ТЗ-275 v2: резерв 120px под каллаут iOS + кламп по реальным размерам (fallback 300×46)
+        const edges: SelectionEdges = { firstTop: rect.top, lastBottom: rect.bottom, anchorLeft: rect.left }
+        lastMiniEdgesRef.current = edges
+        const { x, y } = computeSelectionToolbarPos(
+          edges,
+          { width: window.innerWidth, height: window.innerHeight },
+          miniToolbarRef.current?.offsetWidth || null,
+          miniToolbarRef.current?.offsetHeight || null,
+          300,
+        )
         setMiniToolbar({
-          x: Math.min(Math.max(8, rect.left), window.innerWidth - 8 - 300),
-          y: Math.max(8, rect.top - 46),
+          x,
+          y,
           exact: text,
           prefix: pre.toString().slice(-64),
           suffix: '',
@@ -179,6 +196,23 @@ export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onC
     document.addEventListener('selectionchange', onChange)
     return () => { document.removeEventListener('selectionchange', onChange); window.clearTimeout(t) }
   }, [expansion])
+
+  // ТЗ-275 v2: однократный пересчёт позиции мини-тулбара по реальным offsetWidth/offsetHeight
+  useLayoutEffect(() => {
+    const el = miniToolbarRef.current
+    const edges = lastMiniEdgesRef.current
+    if (!miniToolbar || !el || !edges) return
+    const pos = computeSelectionToolbarPos(
+      edges,
+      { width: window.innerWidth, height: window.innerHeight },
+      el.offsetWidth || null,
+      el.offsetHeight || null,
+      300,
+    )
+    if (pos.x !== miniToolbar.x || pos.y !== miniToolbar.y) {
+      setMiniToolbar(prev => (prev ? { ...prev, x: pos.x, y: pos.y } : prev))
+    }
+  }, [miniToolbar])
 
   const doHighlight = (withNote: boolean) => {
     if (!expansion || !miniToolbar) return
@@ -302,7 +336,18 @@ export function ExpansionModal({ expansion, stack, onBack, onClose, onToast, onC
         </div>
       </div>
       {miniToolbar && createPortal(
-        <div className="exp-mini-toolbar" style={{ position: 'fixed', left: miniToolbar.x, top: miniToolbar.y, zIndex: 420 }}>
+        <div
+          ref={miniToolbarRef}
+          className="exp-mini-toolbar"
+          style={{
+            position: 'fixed',
+            left: miniToolbar.x,
+            top: miniToolbar.y,
+            zIndex: 420,
+            maxWidth: 'calc(100vw - 16px)',
+            flexWrap: 'wrap',
+          }}
+        >
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => doHighlight(false)}>
             <Highlighter size={12} /> Выделить
           </button>
