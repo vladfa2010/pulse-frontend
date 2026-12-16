@@ -125,17 +125,17 @@ export function getTtsElement(): HTMLAudioElement {
 }
 
 /**
- * Fade-out музыки до 0 за MUSIC_FADE_OUT_MS (sample-precise, audio thread).
- * onComplete — через то же время на main thread (для pause после нуля gain'а).
+ * Fade-out музыки до 0 за durationMs (по умолчанию MUSIC_FADE_OUT_MS;
+ * sample-precise, audio thread). onComplete — через то же время на main thread.
  */
-export function fadeOutMusic(onComplete?: () => void): void {
+export function fadeOutMusic(onComplete?: () => void, durationMs = MUSIC_FADE_OUT_MS): void {
   if (!ctx || !musicGain) return
   const now = ctx.currentTime
-  const fadeSec = MUSIC_FADE_OUT_MS / 1000
+  const fadeSec = durationMs / 1000
   musicGain.gain.cancelScheduledValues(now)
   musicGain.gain.setValueAtTime(musicGain.gain.value, now)
   musicGain.gain.linearRampToValueAtTime(0, now + fadeSec)
-  if (onComplete) setTimeout(onComplete, MUSIC_FADE_OUT_MS)
+  if (onComplete) setTimeout(onComplete, durationMs)
 }
 
 /** Fade-in музыки до target за PULSE_AUDIO_MUSIC_FADE_IN_MS. */

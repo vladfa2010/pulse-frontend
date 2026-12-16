@@ -1,8 +1,8 @@
 /**
  * PULSE — Радио: тесты musicUserFlag (TZ70).
  *
- * Юзерский флаг фоновой музыки: один localStorage-ключ для всех UI (иконка ♪
- * в GlobalPlayerBar, тоггл в SettingsPanel), реактивная синхронизация через
+ * Юзерский флаг фоновой музыки: один localStorage-ключ для всех UI (тоггл в
+ * SettingsPanel; ТЗ-266: ♪ в GlobalPlayerBar паузит трек), реактивная синхронизация через
  * кастомное событие pulse_music_toggled (это окно) и storage (другие табы).
  */
 // @vitest-environment jsdom

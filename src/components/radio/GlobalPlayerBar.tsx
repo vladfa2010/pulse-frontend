@@ -1,7 +1,7 @@
 /**
  * PULSE — Глобальный мини-плеер (ТЗ-67; ТЗ-53: Tailwind + мобильная адаптация;
  * ТЗ-55 v2: единый корпоративный стиль — акцент #00D4FF, нейтральные токены,
- * pill-кнопки, без font-mono).
+ * pill-кнопки, без font-mono; ТЗ-266: единый статус речи и фоновой музыки).
  *
  * Рендерится в App.tsx после <AppRoutes />. На /radio НЕ рендерится — там
  * уже есть legacy PlayerBar встроенный в страницу. На других страницах
@@ -15,11 +15,17 @@
  * dismissed сбрасывается при старте нового эфира — «вернуть плеер = новый ▶
  * на /radio» из ТЗ работает.
  *
- * Состояния:
- *  - ON AIR  — isSpeaking && !paused, акцентный эквалайзер анимируется
- *  - ПАУЗА   — paused, эквалайзер animationPlayState: paused
- *  - IDLE    — после ■, серый эквалайзер, «Эфир остановлен»
+ * Состояния (ТЗ-266, приоритет: речь → музыка → IDLE):
+ *  - ON AIR  — звучит речь (isSpeaking && !paused) или музыка (music.isPlaying
+ *              && !music.paused); акцентный эквалайзер анимируется, для музыки —
+ *              бейдж «♪ МУЗЫКА» и название трека (на ≥sm — с жанром и годом)
+ *  - ПАУЗА   — paused активного контура, эквалайзер animationPlayState: paused
+ *  - IDLE    — молчат оба контура (после ■), серый эквалайзер
  *  - Скрыт   — dismissed=true (юзер нажал ✕)
+ *
+ * Управление (ТЗ-266): ⏸/▶, ⏭ и ■ действуют на активный контур (■ → speech.stopAll,
+ * который по TZ-75 гасит и музыку). ♪ — пауза/продолжение текущего трека; тумблер
+ * включения фоновой музыки живёт только в SettingsPanel.
  *
  * ТЗ-53 (мобильная адаптация):
  *  - всегда видимы: ⏸/▶, ⏭, ⋯, ✕ (решение владельца 2026-10-10);
@@ -33,9 +39,9 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { useSpeechContext } from '@/contexts/SpeechContext'
+import { useMusic } from '@/contexts/MusicContext'
 import { useLocation, useNavigate } from 'react-router'
 import { shareText } from '@/lib/radio/share'
-import { useMusicUserFlag, setMusicUserFlag } from '@/lib/radio/musicUserFlag'
 import { MusicGate } from '@/components/radio/MusicGate'
 
 const SPEAKER_LABEL: Record<string, { text: string; color: string }> = {
@@ -70,6 +76,7 @@ export function GlobalPlayerBar({
   onOpenSettings,
 }: Props = {}) {
   const speech = useSpeechContext()
+  const music = useMusic()
   const location = useLocation()
   const navigate = useNavigate()
   const isRadioPage = location.pathname === '/radio'
@@ -80,8 +87,6 @@ export function GlobalPlayerBar({
   const [dismissed, setDismissed] = useState(false)
   // Шеринг: 'idle' | 'copied' — на 1.8s показываем зелёный ✓
   const [shareState, setShareState] = useState<'idle' | 'copied'>('idle')
-  // TZ70: фоновая музыка в эфире — юзерский флаг (общий localStorage с SettingsPanel)
-  const musicEnabled = useMusicUserFlag()
   // ТЗ-53: popover второстепенных кнопок на мобильном (⋯)
   const [moreOpen, setMoreOpen] = useState(false)
 
@@ -127,6 +132,19 @@ export function GlobalPlayerBar({
 
   if (dismissed || !isVisible) return null
 
+  // ТЗ-266: единый статус «что звучит». Приоритет: речь → музыка → IDLE.
+  const speechActive = Boolean(speech.isSpeaking || speech.paused || speech.current)
+  const musicActive = !speechActive && (music.isPlaying || music.paused)
+  const speechLive = Boolean(speech.isSpeaking && !speech.paused)
+  const musicLive = Boolean(musicActive && music.isPlaying && !music.paused)
+  const live = speechLive || musicLive
+  const pausedState =
+    !live && ((speechActive && Boolean(speech.paused)) || (musicActive && music.paused))
+  const canStop = speechActive || speech.queue.length > 0 || musicActive
+  const trackMeta = [music.currentTrack?.genre, music.currentTrack?.year]
+    .filter(Boolean)
+    .join(', ')
+
   const speaker = speech.currentSpeaker ? SPEAKER_LABEL[speech.currentSpeaker] : null
 
   // Шеринг: системное меню или копирование в буфер (как в legacy PlayerBar).
@@ -163,9 +181,9 @@ export function GlobalPlayerBar({
     <>
       <button
         onClick={(e) => { e.stopPropagation(); speech.stopAll() }}
-        disabled={!speech.isSpeaking && speech.queue.length === 0}
+        disabled={!canStop}
         title="Остановить эфир"
-        className={`${BTN} ${speech.isSpeaking || speech.queue.length > 0 ? '' : 'opacity-30'}`}
+        className={`${BTN} ${canStop ? '' : 'opacity-30'}`}
       >
         ■
       </button>
@@ -183,15 +201,20 @@ export function GlobalPlayerBar({
       <button
         onClick={(e) => {
           e.stopPropagation()
-          setMusicUserFlag(!musicEnabled)
+          music.togglePause()
         }}
-        title={musicEnabled
-          ? 'Музыка в эфире включена (клик — выключить)'
-          : 'Музыка в эфире выключена (клик — включить)'}
+        disabled={!musicActive}
+        title={
+          musicActive
+            ? music.paused
+              ? 'Продолжить трек'
+              : 'Пауза трека'
+            : 'Фоновая музыка не играет (включается в настройках эфира)'
+        }
         className={`${BTN} ${
-          musicEnabled
+          musicActive
             ? 'border-[#00D4FF]/50 bg-[#00D4FF]/10 text-[#00D4FF]'
-            : 'text-[#6B7280]'
+            : 'text-[#6B7280] opacity-40'
         }`}
       >
         ♪
@@ -230,9 +253,9 @@ export function GlobalPlayerBar({
           </div>
         )}
 
-        {/* левая часть: on-air точка + эквалайзер (анимируется только когда идёт эфир) */}
+        {/* левая часть: on-air точка + эквалайзер (анимируется, когда звучит речь или музыка) */}
         <div className="flex w-[52px] shrink-0 items-center gap-2">
-          {speech.isSpeaking && !speech.paused ? (
+          {live ? (
             <span
               className="radio-onair-dot inline-block h-2 w-2 rounded-full"
               style={{ background: '#f87171' }}
@@ -240,7 +263,7 @@ export function GlobalPlayerBar({
           ) : (
             <span
               className="inline-block h-2 w-2 rounded-full"
-              style={{ background: speech.paused ? '#facc15' : '#222222' }}
+              style={{ background: pausedState ? '#facc15' : '#222222' }}
             />
           )}
           <div className="flex h-4 items-end gap-[3px]">
@@ -249,9 +272,9 @@ export function GlobalPlayerBar({
                 key={i}
                 className="radio-eq-bar h-3.5 w-[3px]"
                 style={{
-                  background: speech.isSpeaking && !speech.paused ? '#00D4FF' : '#222222',
+                  background: live ? '#00D4FF' : '#222222',
                   animationDelay: `.${i * 13}s`,
-                  animationPlayState: speech.isSpeaking && !speech.paused ? 'running' : 'paused',
+                  animationPlayState: live ? 'running' : 'paused',
                 }}
               />
             ))}
@@ -261,22 +284,27 @@ export function GlobalPlayerBar({
         {/* центр: бейдж состояния + заголовок (схлопывается первым) */}
         <div className="min-w-0 flex-1">
           <div className="mb-0.5 flex items-center gap-2">
-            {speech.isSpeaking && !speech.paused && (
+            {live && (
               <span className="text-[9px] font-semibold tracking-[0.07em] text-red-400">ON AIR</span>
             )}
-            {speech.paused && (
+            {pausedState && (
               <span className="text-[9px] font-semibold tracking-[0.07em] text-yellow-400">ПАУЗА</span>
             )}
-            {!speech.isSpeaking && !speech.paused && (
+            {!live && !pausedState && (
               <span className="text-[9px] font-semibold tracking-[0.07em] text-[#6B7280]">IDLE</span>
             )}
+            {musicActive && (
+              <span className="rounded-full border border-[#00D4FF]/60 px-2 py-px text-[9px] font-semibold tracking-[0.07em] text-[#00D4FF]">
+                ♪ МУЗЫКА
+              </span>
+            )}
             {/* ТЗ-47: бейдж авто-потока */}
-            {radioMode && autoRead && speech.isSpeaking && !speech.paused && (
+            {radioMode && autoRead && speechLive && (
               <span className="rounded-full border border-[#00D4FF] px-2 py-px text-[9px] font-semibold tracking-[0.07em] text-[#00D4FF]">
                 AUTO
               </span>
             )}
-            {speaker && speech.isSpeaking && (
+            {speaker && speechActive && (
               <span
                 className="rounded-full border px-2 py-px text-[9px] font-semibold tracking-[0.07em]"
                 style={{ borderColor: speaker.color, color: speaker.color }}
@@ -284,7 +312,7 @@ export function GlobalPlayerBar({
                 {speaker.text}
               </span>
             )}
-            {speech.current?.label && speech.isSpeaking && (
+            {speech.current?.label && speechActive && (
               <span className="hidden text-[9px] uppercase tracking-[0.07em] text-[#6B7280] lg:inline">
                 {speech.current.label}
               </span>
@@ -292,14 +320,21 @@ export function GlobalPlayerBar({
           </div>
           <div
             className={`truncate text-xs font-semibold ${
-              speech.isSpeaking ? 'text-white' : 'text-[#6B7280]'
+              speechActive || musicLive ? 'text-white' : musicActive ? 'text-[#9CA3AF]' : 'text-[#6B7280]'
             }`}
           >
-            {speech.isSpeaking && speech.current
-              ? speech.current.item.title
-              : radioMode
-                ? `Эфир свободен${unreadCount > 0 ? ` · непрочитано ${unreadCount}` : ''}`
-                : 'Эфир остановлен'}
+            {speechActive && speech.current ? (
+              speech.current.item.title
+            ) : musicActive ? (
+              <>
+                {music.currentTrack?.title || 'Музыкальная пауза'}
+                {trackMeta && <span className="hidden sm:inline"> · {trackMeta}</span>}
+              </>
+            ) : radioMode ? (
+              `Эфир свободен${unreadCount > 0 ? ` · непрочитано ${unreadCount}` : ''}`
+            ) : (
+              'Эфир остановлен'
+            )}
           </div>
         </div>
 
@@ -308,37 +343,46 @@ export function GlobalPlayerBar({
           <button
             onClick={(e) => {
               e.stopPropagation()
-              if (speech.isSpeaking) speech.togglePause()
+              if (speechActive) speech.togglePause()
+              else if (musicActive) music.togglePause()
               else handleLaunchFromIdle()
             }}
             title={
-              speech.paused
-                ? 'Продолжить'
-                : speech.isSpeaking
-                  ? 'Пауза'
+              speechActive
+                ? speech.paused
+                  ? 'Продолжить'
+                  : 'Пауза'
+                : musicActive
+                  ? music.paused
+                    ? 'Продолжить музыку'
+                    : 'Пауза музыки'
                   : radioMode
                     ? `Запустить эфир${unreadCount > 0 ? ` · ${unreadCount}` : ''}`
                     : 'Открыть /radio для запуска'
             }
             className="flex h-9 items-center justify-center rounded-full border border-[#00D4FF]/60 bg-[#00D4FF]/10 px-0 text-[13px] font-bold text-[#00D4FF] w-9 sm:w-auto sm:px-2.5"
           >
-            {speech.isSpeaking && !speech.paused ? (
+            {live ? (
               '⏸'
             ) : (
               <>
                 ▶
                 {/* ТЗ-53: счётчик — только ≥sm, на мобильном вылезал за кнопку */}
-                {radioMode && unreadCount > 0 && (
+                {!speechActive && !musicActive && radioMode && unreadCount > 0 && (
                   <span className="hidden sm:inline">{unreadCount}</span>
                 )}
               </>
             )}
           </button>
           <button
-            onClick={(e) => { e.stopPropagation(); speech.skip() }}
-            disabled={!speech.isSpeaking}
-            title="Следующая"
-            className={`${BTN} ${speech.isSpeaking ? '' : 'opacity-30'}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (speechActive) speech.skip()
+              else if (musicActive) music.skip()
+            }}
+            disabled={!speechActive && !musicActive}
+            title={musicActive ? 'Следующий трек' : 'Следующая'}
+            className={`${BTN} ${speechActive || musicActive ? '' : 'opacity-30'}`}
           >
             ⏭
           </button>

@@ -22,6 +22,10 @@
  * сбрасывает src/currentTime: возврат в idle → resume того же трека с того
  * же места (fade-in 3 с), новый fetch только при естественном окончании.
  *
+ * ТЗ-266: currentTrack хранит метаданные трека (title/year/genre/tempo) для
+ * GlobalPlayerBar и переживает interrupt→resume; skip() (⏭ плеера) гасит трек
+ * быстрым fade-out 0.3 с и сразу запускает следующий без повтора интро-фразы.
+ *
  * Прерывание на новой новости не запускает TTS — только глушит музыку.
  * Появление РЕАЛЬНЫХ новостей в queue (entry с item.id не 'custom-...') сбрасывает
  * introPlayedRef: после прочтения новостей idle-сессия музыки начнётся заново
@@ -46,6 +50,9 @@ import {
 } from '@/services/audioContext'
 import { MUSIC_INTRO_PHRASES } from '@/lib/radio/config'
 
+/** Быстрый fade-out при ручном переключении трека кнопкой ⏭ (ТЗ-266). */
+const MUSIC_SKIP_FADE_OUT_MS = 300
+
 interface MusicNextResponse {
   url: string | null
   title?: string
@@ -54,13 +61,23 @@ interface MusicNextResponse {
   genre?: string
 }
 
+export interface MusicTrackInfo {
+  title: string | null
+  year?: number
+  genre?: string
+  tempo?: string
+}
+
 export interface MusicOnIdleState {
   isPlaying: boolean
-  /** ТЗ-51: ручная пауза музыки (♪ на /radio) */
+  /** ТЗ-51: ручная пауза музыки */
   paused: boolean
-  currentTrackTitle: string | null
+  /** ТЗ-266: метаданные текущего трека (null — трек не загружен) */
+  currentTrack: MusicTrackInfo | null
   /** ТЗ-51: пауза/продолжить текущий трек */
   togglePause: () => void
+  /** ТЗ-266: следующий трек немедленно (⏭ плеера). Интро-фраза не повторяется. */
+  skip: () => void
 }
 
 export function useMusicOnIdle(): MusicOnIdleState {
@@ -71,14 +88,18 @@ export function useMusicOnIdle(): MusicOnIdleState {
 
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
-  const [currentTrackTitle, setCurrentTrackTitle] = useState<string | null>(null)
-  /** ТЗ-51: ручная пауза музыки (♪ на /radio). isPlaying при этом НЕ гасим —
+  const [currentTrack, setCurrentTrack] = useState<MusicTrackInfo | null>(null)
+  /** ТЗ-51: ручная пауза музыки. isPlaying при этом НЕ гасим —
    *  idle-эффект ниже спит по isPlaying, пауза его не будит. */
   const [paused, setPaused] = useState(false)
-  /** Фраза ведущего звучит один раз за idle-сессию (не между треками). */
+  /** Фраза ведущего звучит один раз за idle-сессию (не между треками и не при skip). */
   const introPlayedRef = useRef(false)
   /** Прерывание оставило src/currentTime нетронутыми — resume, а не новый fetch. */
   const resumePendingRef = useRef(false)
+  /** ТЗ-266: идёт skip (fade-out + fetch) — idle-эффект не запускает параллельный fetch. */
+  const skipInFlightRef = useRef(false)
+  /** Поколение skip: инвалидирует отложенный fetch при interrupt/стопе/размонтировании. */
+  const skipGenRef = useRef(0)
 
   const { isSpeaking, queue, speakCustom, userStopped } = speech
   const adminFlag = radioConfig.radio_music_enabled
@@ -90,34 +111,65 @@ export function useMusicOnIdle(): MusicOnIdleState {
     if (!audioReady) return
     const audio = getMusicElement()
     audio.onended = () => {
+      resumePendingRef.current = false
       setIsPlaying(false)
       setPaused(false)
-      setCurrentTrackTitle(null)
+      setCurrentTrack(null)
     }
     audio.onerror = () => {
+      resumePendingRef.current = false
       setIsPlaying(false)
       setPaused(false)
-      setCurrentTrackTitle(null)
+      setCurrentTrack(null)
     }
     audioRef.current = audio
     return () => {
+      skipGenRef.current += 1
+      skipInFlightRef.current = false
       audio.pause()
       audioRef.current = null
     }
   }, [audioReady])
 
-  // Прерывание: fade-out gain → pause. src и currentTime НЕ трём — resume
-  // того же треда с того же места при возврате в idle (TZ71, решение #9/#10).
-  const interrupt = useCallback((resetIntro: boolean) => {
+  // Прерывание новостью (allowResume=true): fade-out gain → pause, src и
+  // currentTime НЕ трём — resume того же треда с того же места при возврате
+  // в idle (TZ71, решение #9/#10). Ручной ■ (allowResume=false, TZ-75/ТЗ-266):
+  // музыкальная сессия завершается, трек не резюмится после следующего эфира.
+  const interrupt = useCallback((resetIntro: boolean, allowResume = true) => {
     if (resetIntro) introPlayedRef.current = false
+    const wasSkipping = skipInFlightRef.current
+    skipGenRef.current += 1
+    skipInFlightRef.current = false
     const audio = audioRef.current
     if (!audio || audio.paused) {
       // ТЗ-51: если юзер поставил музыку на паузу — сессия считается завершённой
       // (resumePending НЕ ставим): следующий idle начнёт новый трек с интро-фразой.
       stopMusicGain()
+      resumePendingRef.current = false
       setIsPlaying(false)
       setPaused(false)
-      setCurrentTrackTitle(null)
+      setCurrentTrack(null)
+      return
+    }
+    if (wasSkipping) {
+      // ТЗ-266: скипнутый трек не возобновляем после новости/стопа
+      stopMusicGain()
+      resumePendingRef.current = false
+      audio.pause()
+      setIsPlaying(false)
+      setPaused(false)
+      setCurrentTrack(null)
+      return
+    }
+    if (!allowResume) {
+      resumePendingRef.current = false
+      fadeOutMusic(() => {
+        audio.pause()
+        audio.removeAttribute('src')
+        setIsPlaying(false)
+        setPaused(false)
+        setCurrentTrack(null)
+      })
       return
     }
     resumePendingRef.current = true
@@ -125,14 +177,15 @@ export function useMusicOnIdle(): MusicOnIdleState {
       audio.pause()
       setIsPlaying(false)
       setPaused(false)
-      setCurrentTrackTitle(null)
+      // currentTrack сохраняем — при resume в idle трек продолжится с названием
     })
   }, [])
 
-  // ТЗ-51: пауза/продолжить фоновой музыки (♪ на /radio). Gain не трогаем —
-  // только элемент. Пока isPlaying=true, idle-эффект ниже не дёргается,
-  // поэтому ручная пауза ничего не ломает в автоматике.
+  // ТЗ-51: пауза/продолжить фоновой музыки. Gain не трогаем — только элемент.
+  // Пока isPlaying=true, idle-эффект ниже не дёргается, поэтому ручная пауза
+  // ничего не ломает в автоматике.
   const togglePause = useCallback(() => {
+    if (skipInFlightRef.current) return
     const audio = audioRef.current
     if (!audio || !audio.src) return
     if (audio.paused) {
@@ -152,6 +205,63 @@ export function useMusicOnIdle(): MusicOnIdleState {
     }
   }, [])
 
+  // ТЗ-266: ручной skip трека (⏭ в GlobalPlayerBar). Быстрый fade-out 0.3 с →
+  // сброс src/метаданных → fetch следующего трека → обычный fade-in.
+  // introPlayedRef НЕ сбрасываем: интро-фраза звучит раз за idle-сессию.
+  const skip = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio || !audio.src || skipInFlightRef.current) return
+    if (!isPlaying && !paused) return
+
+    const gen = ++skipGenRef.current
+    skipInFlightRef.current = true
+    resumePendingRef.current = false
+    setPaused(false)
+    setIsPlaying(false)
+
+    fadeOutMusic(() => {
+      if (skipGenRef.current !== gen) return
+      audio.pause()
+      audio.removeAttribute('src')
+      setCurrentTrack(null)
+
+      ;(async () => {
+        try {
+          const data = (await api.get('/radio/music/next')) as MusicNextResponse
+          if (skipGenRef.current !== gen) return
+          if (!data?.url) {
+            console.warn('[Music] skip: /api/radio/music/next → url: null, следующий трек не найден.')
+            return
+          }
+
+          fadeInMusic()
+          audio.src = data.url
+          await audio.play().catch((err: any) => {
+            if (err?.name === 'NotAllowedError') {
+              console.warn('[Music] skip play() blocked — autoplay policy. Нужен user gesture.')
+            } else {
+              console.error('[Music] skip play() error:', err)
+            }
+          })
+          if (skipGenRef.current !== gen) return
+          setIsPlaying(true)
+          setCurrentTrack({
+            title: data.title || null,
+            year: data.year,
+            genre: data.genre,
+            tempo: data.tempo,
+          })
+        } catch (err: any) {
+          if (skipGenRef.current === gen) {
+            console.error('[Music] skip не удался:', err?.message || err)
+          }
+        } finally {
+          if (skipGenRef.current === gen) skipInFlightRef.current = false
+        }
+      })()
+    }, MUSIC_SKIP_FADE_OUT_MS)
+  }, [isPlaying, paused])
+
   // Главный эффект idle-детекции
   useEffect(() => {
     // TZ-73 S-1: idle = в эфире ничего не звучит и ничего не ждёт в очереди.
@@ -164,7 +274,7 @@ export function useMusicOnIdle(): MusicOnIdleState {
     const hasNews = queue.some((e) => !e.item.id.startsWith('custom-'))
 
     if (!enabled || !idle) {
-      if (isPlaying) interrupt(true)
+      if (isPlaying || skipInFlightRef.current) interrupt(true, !userStopped)
       // Интро-флаг сбрасываем ТОЛЬКО когда в очереди появились РЕАЛЬНЫЕ новости
       // (hasNews) или музыка выключена. Сброс по !isSpeaking дал бы цикл:
       // фраза говорит → isSpeaking=true → сброс → фраза снова…
@@ -172,7 +282,7 @@ export function useMusicOnIdle(): MusicOnIdleState {
       return
     }
 
-    if (isPlaying) return // трек уже звучит — не дёргаемся
+    if (isPlaying || skipInFlightRef.current) return // трек звучит или уже переключается
 
     const audio = audioRef.current
     if (!audio) return
@@ -239,7 +349,12 @@ export function useMusicOnIdle(): MusicOnIdleState {
         })
         if (!cancelled) {
           setIsPlaying(true)
-          setCurrentTrackTitle(data.title || null)
+          setCurrentTrack({
+            title: data.title || null,
+            year: data.year,
+            genre: data.genre,
+            tempo: data.tempo,
+          })
         }
       } catch (err: any) {
         // TZ-73 S-2: сеть/бэк — логируем, эфир не ломаем
@@ -252,7 +367,7 @@ export function useMusicOnIdle(): MusicOnIdleState {
     }
   }, [enabled, isSpeaking, queue, userStopped, isPlaying, speakCustom, interrupt])
 
-  return { isPlaying, paused, currentTrackTitle, togglePause }
+  return { isPlaying, paused, currentTrack, togglePause, skip }
 }
 
 export default useMusicOnIdle
