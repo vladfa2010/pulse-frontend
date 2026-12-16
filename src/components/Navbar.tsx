@@ -20,7 +20,7 @@ const navLinks = [
   { href: '/reports/weekly', label: 'Репорты', auth: true },
   { href: '/activity-map', label: 'Новостная активность' },
   { href: '/sentiment', label: 'Индекс настроения' },
-  { href: '/education', label: 'Образование' },
+  { href: '/education', label: 'Знания' },
   { href: '/pricing', label: 'Тарифы' },
 ] as { href: string; label: string; auth?: boolean }[]
 
