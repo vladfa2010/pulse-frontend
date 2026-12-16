@@ -3,7 +3,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useNavigate, useSearchParams } from 'react-router'
 import { adminApi } from '@/lib/api'
 import { createPortal } from 'react-dom'
-import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck, Zap, Radar } from 'lucide-react'
+import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck, Zap, Radar, Waves } from 'lucide-react'
 import UsersTab from './admin/UsersTab'
 import ActivityFeed from './admin/ActivityFeed'
 import UserDetailModal from './admin/UserDetailModal'
@@ -25,6 +25,8 @@ import FactCheckingTab from './admin/FactCheckingTab'
 import ProvidersTab from './admin/ProvidersTab'
 // TZ-197-club Задача 6: таба «Клуб» — контроль доступа в закрытый Telegram-канал
 import ClubTab from './admin/ClubTab'
+// ТЗ-278: таба «TimeMachine» — live-диагностика WSS-фабрики данных
+import TimeMachineTab from './admin/TimeMachineTab'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -645,8 +647,8 @@ export default function Admin() {
   const [cleanupCount, setCleanupCount] = useState(0)
 
   const [searchParams, setSearchParams] = useSearchParams()
-  type TabId = 'llm' | 'sources' | 'source_settings' | 'users' | 'tags' | 'radar' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking' | 'providers'
-  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'users', 'push', 'tags', 'radar', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking', 'providers'] as const
+  type TabId = 'llm' | 'sources' | 'source_settings' | 'users' | 'tags' | 'radar' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking' | 'providers' | 'timemachine'
+  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'users', 'push', 'tags', 'radar', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking', 'providers', 'timemachine'] as const
   const tabParam = searchParams.get('tab')
   const [activeTab, setActiveTabState] = useState<TabId>(() =>
     (TAB_ORDER as readonly string[]).includes(tabParam || '') ? (tabParam as TabId) : 'llm',
@@ -1214,6 +1216,24 @@ export default function Admin() {
           >
             <Zap size={13} className="inline mr-1" />
             Провайдеры
+          </button>
+          <button
+            onClick={() => setActiveTab('timemachine')}
+            className="shrink-0 whitespace-nowrap md:flex-1 px-4 py-2 rounded-md text-sm font-medium transition-all"
+            style={{
+              backgroundColor: activeTab === 'timemachine' ? '#111111' : 'transparent',
+              color: activeTab === 'timemachine' ? '#FFFFFF' : '#6B7280',
+              border: activeTab === 'timemachine' ? '1px solid #222222' : '1px solid transparent',
+            }}
+          >
+            <Waves size={13} className="inline mr-1" />
+            TimeMachine
+            <span
+              className="ml-1.5 px-1.5 py-px rounded-full text-[9px] font-bold uppercase align-middle"
+              style={{ backgroundColor: 'rgba(0,212,255,.14)', color: '#00D4FF', border: '1px solid rgba(0,212,255,.35)' }}
+            >
+              new
+            </span>
           </button>
         </div>
 
@@ -1882,6 +1902,9 @@ export default function Admin() {
 
         {/* ─── Providers Tab (ТЗ-217: LLM-провайдеры + голос) ─────── */}
         {activeTab === 'providers' && <ProvidersTab />}
+
+        {/* ─── TimeMachine Tab (ТЗ-278: WSS-фабрика данных) ─────── */}
+        {activeTab === 'timemachine' && <TimeMachineTab />}
 
       </div>
 

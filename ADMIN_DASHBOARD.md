@@ -305,6 +305,22 @@ Backend отвечает `{ success, enabled, subscription: { plan, expires_at, 
 - Типы событий вынесены на бэкенде в `src/types/events.ts` (`UserEventType`).
 - Алерты рассылаются fire-and-forget: ошибка отправки не ломает основной flow.
 
+### 2.10 TimeMachine Tab (19-я вкладка, ТЗ-278)
+
+**Файл:** `src/pages/admin/TimeMachineTab.tsx` · **URL:** `/admin?tab=timemachine` · иконка `Waves`, бейдж `new`.
+
+Live-диагностика WSS-фабрики данных (admin-only, бэкенд читает из памяти, в БД не пишет; подробнее — `pulse-backend/docs/timemachine.md`):
+
+| Суб-таб | Данные и опрос (только пока вкладка видима) |
+|---------|---------------------------------------------|
+| **Обзор и ключи** | `GET /api/admin/timemachine/status` каждые 5 с: пилюля статуса (`online` / `reconnecting` / `auth_error` / `disabled` / `connecting`), эндпоинт, задержка ping/pong (если есть), аптайм, reconnect'ы, счётчики дельт, маска ключа `wp9xud…26-g` с копированием маски (полный ключ бэкенд не отдаёт), подписанные потоки |
+| **Монстры стакана** | `GET /api/admin/timemachine/monsters` каждые 2 с: тикер, BID (`#34D399`) / ASK (`#F87171`), цена, объём, `× к среднему` (`#FBBF24`), вспышка изменённых/удалённых строк на 1,5 с |
+| **Лидеры рынка** | `GET /api/admin/timemachine/leaders` каждые 10 с: секции «Победители» (`pct >= 0`) и «Проигравшие» (`pct < 0`), цена, изменение, %, объём, оборот |
+
+- Цепочка `setTimeout` без наложения запросов, пауза по `visibilitychange`, очистка таймеров при уходе с вкладки.
+- Состояния: «Ожидание первого снапшота…», «Нет доступа» (403), плашка 429, красный баннер 401 без таблиц, «данные на момент обрыва» при `reconnecting`, «TimeMachine не настроен» при `disabled`.
+- Тесты: `src/pages/admin/__tests__/timemachine.tz278.test.tsx` (9 кейсов).
+
 ---
 
 ##### Enrich Tag — подробно
