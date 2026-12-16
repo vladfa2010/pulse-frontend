@@ -46,11 +46,13 @@ const FILTERS: Array<{ key: VitrineFilter; label: string; authOnly?: boolean }> 
   { key: 'mine', label: 'Мои курсы', authOnly: true },
   { key: 'free', label: 'Бесплатные' },
   { key: 'paid', label: 'Платные' },
+  // ТЗ-277: фильтр «Клуб» виден всем (витрина ценности клубного тарифа)
+  { key: 'club', label: 'Клуб' },
   { key: 'hot', label: 'По горячим следам' },
 ]
 
 // ТЗ-135: валидные значения ?filter= — мусор в параметре игнорируем.
-const VALID_FILTERS: VitrineFilter[] = ['all', 'free', 'paid', 'hot', 'mine']
+const VALID_FILTERS: VitrineFilter[] = ['all', 'free', 'paid', 'hot', 'club', 'mine']
 
 // ТЗ-105 v2: карточка программы на полке — 1:1 по мокапу education.html
 // (.path-card, слот 340px, обложка 21/9). Записанному — прогресс-линия,

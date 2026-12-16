@@ -280,6 +280,9 @@ export default function NewsFeed() {
       lessons_count: c.lessons_count ?? 0,
       total_minutes: c.total_minutes ?? 0,
       students_count: c.students_count ?? 0,
+      // ТЗ-277: проброс клубных флагов в общий CourseCard (паритет с витриной)
+      in_club: !!c.in_club,
+      club_unlocked: !!c.club_unlocked,
     }))
 
   const loadArticlesSearch = (q: string, tagId: string | null) => {

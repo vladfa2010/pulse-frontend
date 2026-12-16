@@ -37,6 +37,9 @@ export interface CourseCardData {
   visibility?: string
   my_enrollment?: boolean
   tariff_name?: string | null
+  /** ТЗ-277: входит в клубный тариф / открыт активному клубнику */
+  in_club?: boolean
+  club_unlocked?: boolean
 }
 
 const easeOutExpo = [0.16, 1, 0.3, 1] as const
@@ -151,13 +154,22 @@ export default function CourseCard({ course, index, mine, onSelectCategory }: {
               <span className="secret-note">Не виден на витрине — вы записаны администратором</span>
             </>
           )}
-          {course.tariff_name && !course.my_enrollment && (
-            <div className="card-tariff">или от тарифа {course.tariff_name}</div>
+          {/* ТЗ-277: приоритет клуба над дешёвым тарифом; у клубника — только «Открыто по клубу» (без плашки и строки тарифа) */}
+          {!course.club_unlocked && !course.my_enrollment && (
+            course.in_club ? (
+              <div className="card-club"><span className="badge club"><i />Клуб</span></div>
+            ) : course.tariff_name ? (
+              <div className="card-tariff">или от тарифа {course.tariff_name}</div>
+            ) : null
           )}
           <div className="card-foot">
-            <span className={`card-price${course.price === 0 ? ' free' : ''}`}>
-              {course.price === 0 ? 'Бесплатно' : `${course.price.toLocaleString('ru-RU')} ₽`}
-            </span>
+            {course.club_unlocked ? (
+              <span className="card-price club">Открыто по клубу</span>
+            ) : (
+              <span className={`card-price${course.price === 0 ? ' free' : ''}`}>
+                {course.price === 0 ? 'Бесплатно' : `${course.price.toLocaleString('ru-RU')} ₽`}
+              </span>
+            )}
             <span className="card-badges">
               {course.badges.slice(0, 2).map(b => {
                 const badge = BADGE_MAP[b]

@@ -1808,6 +1808,9 @@ body.is-tv .pulse-line {
 .badge.new{color:#00D4FF;border-color:rgba(0,212,255,.35)}.badge.new i{background:#00D4FF}
 .badge.rec{color:#A78BFA;border-color:rgba(167,139,250,.4)}.badge.rec i{background:#A78BFA}
 .badge.pop{color:#FBBF24;border-color:rgba(251,191,36,.4)}.badge.pop i{background:#FBBF24}
+.card-club{margin-top:8px;display:flex}
+.badge.club{color:#c8ff00;border-color:rgba(200,255,0,.4)}.badge.club i{background:#c8ff00}
+.card-price.club{color:#c8ff00}
 .card-tariff{font-size:11px;color:#A78BFA}
 .progress{height:4px;background:#1c1c1c;border-radius:2px;overflow:hidden}
 .progress i{display:block;height:100%;background:#00D4FF;border-radius:2px;box-shadow:0 0 8px rgba(0,212,255,.5)}

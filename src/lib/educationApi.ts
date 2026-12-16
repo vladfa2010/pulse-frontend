@@ -445,6 +445,10 @@ export interface VitrineCourse {
   /** Залогиненному бэкенд дочисляет факт записи (ТЗ-126). */
   my_enrollment?: boolean
   enrollment_source?: string | null
+  /** ТЗ-277: курс входит в активный клубный план 'club' (безликий флаг витрины/поиска). */
+  in_club: boolean
+  /** ТЗ-277: персональный флаг — активный клубник, курс открыт по клубу (дочисляется после кэша). */
+  club_unlocked?: boolean
 }
 
 export interface VitrineResponse {
@@ -452,7 +456,7 @@ export interface VitrineResponse {
   catalog: VitrineCourse[]
 }
 
-export type VitrineFilter = 'all' | 'free' | 'paid' | 'hot' | 'mine'
+export type VitrineFilter = 'all' | 'free' | 'paid' | 'hot' | 'club' | 'mine'
 
 export function fetchVitrine(filter: VitrineFilter = 'all'): Promise<VitrineResponse> {
   return api.get(`/education/courses?filter=${filter}`)
