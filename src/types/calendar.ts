@@ -1,4 +1,4 @@
-export type EventKind = 'МСФО' | 'РСБУ' | 'СД' | 'СА' | 'Дивиденды' | 'Другое'
+export type EventKind = 'МСФО' | 'РСБУ' | 'СД' | 'СА' | 'Дивиденды' | 'Облигации' | 'Другое'
 export type EventStatus = 'confirmed' | 'expected'
 
 export interface CalendarCompany {
@@ -8,6 +8,10 @@ export interface CalendarCompany {
   sources?: string[]
   /** ТЗ-191 «Что впереди»: компания с тегом, совпавшим с портфелем (подсветка). */
   matched?: boolean
+  /** ТЗ-279: полный label события TimeMachine с суммой (напр. «Купон 82,72₽»). */
+  label?: string
+  /** ТЗ-279: источник автозаполнения TimeMachine. */
+  source?: 'timemachine'
 }
 
 export interface CalendarEventGroup {
@@ -15,6 +19,8 @@ export interface CalendarEventGroup {
   kind: EventKind
   status: EventStatus
   companies: CalendarCompany[]
+  /** ТЗ-279: группа из слоя TimeMachine (идёт после канонических групп дня). */
+  source?: 'timemachine'
 }
 
 export interface CalendarDay {

@@ -19,7 +19,7 @@ interface Props {
   refreshSignal?: number
 }
 
-const KINDS: EventKind[] = ['МСФО', 'РСБУ', 'СД', 'СА', 'Дивиденды', 'Другое']
+const KINDS: EventKind[] = ['МСФО', 'РСБУ', 'СД', 'СА', 'Дивиденды', 'Облигации', 'Другое']
 
 const PAGE_SIZE = 25
 

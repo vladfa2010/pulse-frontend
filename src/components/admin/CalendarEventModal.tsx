@@ -12,7 +12,7 @@ interface Props {
   onSaved: () => void
 }
 
-const KINDS: EventKind[] = ['МСФО', 'РСБУ', 'СД', 'СА', 'Дивиденды', 'Другое']
+const KINDS: EventKind[] = ['МСФО', 'РСБУ', 'СД', 'СА', 'Дивиденды', 'Облигации', 'Другое']
 const STATUSES: EventStatus[] = ['confirmed', 'expected']
 
 const WEEKDAYS_RU = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб']

@@ -33,6 +33,7 @@ export function relDayLabel(eventDate: string, today: string): string | null {
  *  СД/СА — violet, отчётность (МСФО/РСБУ) — cyan, прочее — нейтральный. */
 export function eventKindColor(kind: string): string {
   if (kind === 'Дивиденды') return '#FBBF24'
+  if (kind === 'Облигации') return '#60A5FA'
   if (kind === 'СД' || kind === 'СА') return '#A78BFA'
   if (kind === 'МСФО' || kind === 'РСБУ') return '#00D4FF'
   return '#9CA3AF'
