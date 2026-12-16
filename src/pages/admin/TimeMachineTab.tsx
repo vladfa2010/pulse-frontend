@@ -6,11 +6,12 @@
  *   GET /api/admin/timemachine/monsters — каждые 2 с (суб-таб «Монстры стакана»)
  *   GET /api/admin/timemachine/leaders  — каждые 10 с (суб-таб «Лидеры рынка»)
  *
- * Опрос цепочкой setTimeout (без наложения запросов), пауза на скрытой вкладке
- * браузера (visibilitychange), полная очистка таймеров при размонтировании.
+ * Опрос цепочкой setTimeout + флаг inFlight (никаких параллельных запросов даже
+ * при быстром hidden→visible), пауза на скрытой вкладке браузера, полная очистка
+ * таймеров при размонтировании.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Waves, Copy, Check, AlertTriangle, Loader2, Activity, KeyRound, Radio } from 'lucide-react'
+import { Waves, Copy, Check, AlertTriangle, Loader2, Activity, KeyRound, Radio, WifiOff } from 'lucide-react'
 import { adminApi } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 
@@ -49,6 +50,7 @@ interface TimeMachineStatus {
   transport: string
   latency_ms?: number
   connected_at: string | null
+  disconnected_at?: string | null
   last_reconnect_at: string | null
   reconnect_count: number
   backoff_ms: number
@@ -94,28 +96,46 @@ function monsterKey(r: MonsterRow): string {
   return `${r.symbol}:${r.side}:${r.price}`
 }
 
+function pluralStreams(n: number): string {
+  const mod10 = n % 10
+  const mod100 = n % 100
+  if (mod10 === 1 && mod100 !== 11) return 'поток'
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'потока'
+  return 'потоков'
+}
+
 function splitSymbol(symbol: string): { ticker: string; mic: string | null } {
   const idx = symbol.indexOf('@')
   if (idx === -1) return { ticker: symbol, mic: null }
   return { ticker: symbol.slice(0, idx), mic: symbol.slice(idx + 1) }
 }
 
-function formatNumber(value: string | number, maxFraction = 4): string {
+function toFinite(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null
   const n = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(n)) return String(value ?? '—')
+  if (!Number.isFinite(n)) return null
+  return Object.is(n, -0) ? 0 : n
+}
+
+function formatNumber(value: string | number | null | undefined, maxFraction = 4): string {
+  const n = toFinite(value)
+  if (n === null) return '—'
   return n.toLocaleString('ru-RU', { maximumFractionDigits: maxFraction })
 }
 
-function formatSigned(value: number, suffix = ''): string {
-  if (!Number.isFinite(value)) return '—'
-  return `${value > 0 ? '+' : ''}${value.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${suffix}`
+function formatSigned(value: number | null | undefined, suffix = ''): string {
+  const n = toFinite(value)
+  if (n === null) return '—'
+  return `${n > 0 ? '+' : ''}${n.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${suffix}`
 }
 
-function formatTurnover(value: number): string {
-  if (!Number.isFinite(value)) return '—'
-  if (Math.abs(value) >= 1_000_000) return `${(value / 1_000_000).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} млн ₽`
-  if (Math.abs(value) >= 1_000) return `${(value / 1_000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} тыс. ₽`
-  return `${formatNumber(value, 0)} ₽`
+function formatTurnover(value: number | null | undefined): string {
+  const n = toFinite(value)
+  if (n === null) return '—'
+  if (Math.abs(n) >= 1_000_000_000) return `${(n / 1_000_000_000).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} млрд ₽`
+  if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} млн ₽`
+  if (Math.abs(n) >= 1_000) return `${(n / 1_000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} тыс. ₽`
+  return `${formatNumber(n, 0)} ₽`
 }
 
 function formatAgo(iso: string | null, nowMs: number): string {
@@ -125,7 +145,8 @@ function formatAgo(iso: string | null, nowMs: number): string {
   const sec = Math.max(0, Math.floor((nowMs - ts) / 1000))
   if (sec < 3) return 'только что'
   if (sec < 60) return `${sec} с назад`
-  return `${Math.floor(sec / 60)} мин ${sec % 60} с назад`
+  if (sec < 3600) return `${Math.floor(sec / 60)} мин ${sec % 60} с назад`
+  return `${Math.floor(sec / 3600)} ч ${Math.floor((sec % 3600) / 60)} мин назад`
 }
 
 function formatDuration(fromIso: string | null, nowMs: number): string {
@@ -140,31 +161,50 @@ function formatDuration(fromIso: string | null, nowMs: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
 }
 
+function fallbackCopy(text: string): boolean {
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
+  }
+}
+
 function TickerCell({ symbol }: { symbol: string }) {
   const { ticker, mic } = splitSymbol(symbol)
   return (
-    <div className="flex items-baseline gap-1.5">
-      <span className="font-semibold" style={{ color: C.text }}>{ticker}</span>
-      {mic && <span className="text-[10px]" style={{ color: C.muted }}>{mic}</span>}
+    <div className="flex max-w-[200px] items-baseline gap-1.5">
+      <span className="truncate font-semibold" style={{ color: C.text }} title={ticker}>{ticker}</span>
+      {mic && <span className="shrink-0 text-[10px]" style={{ color: C.secondary }}>{mic}</span>}
     </div>
   )
 }
 
 export default function TimeMachineTab() {
-  const { toast } = useToast()
+  const { toast, toastError } = useToast()
   const [subTab, setSubTab] = useState<SubTab>('overview')
   const [status, setStatus] = useState<TimeMachineStatus | null>(null)
   const [monsters, setMonsters] = useState<RowsResponse<MonsterRow> | null>(null)
   const [leaders, setLeaders] = useState<RowsResponse<LeaderRow> | null>(null)
   const [forbidden, setForbidden] = useState(false)
   const [rateLimited, setRateLimited] = useState(false)
+  const [transportError, setTransportError] = useState(false)
   const [copied, setCopied] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [flash, setFlash] = useState<Record<string, FlashKind>>({})
   const [removedRows, setRemovedRows] = useState<MonsterRow[]>([])
 
+  const hasBaselineRef = useRef(false)
   const prevMonstersRef = useRef<Map<string, MonsterRow>>(new Map())
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const handleError = useCallback((err: any) => {
     if (err?.status === 403) {
@@ -175,6 +215,7 @@ export default function TimeMachineTab() {
       setRateLimited(true)
       return
     }
+    setTransportError(true)
   }, [])
 
   // Тикающие часы для «обновлено X с назад» и аптайма (1 с, только пока вкладка видима).
@@ -186,22 +227,26 @@ export default function TimeMachineTab() {
     return () => clearInterval(id)
   }, [])
 
-  // Опрос /status каждые 5 с (цепочка setTimeout + пауза на скрытой вкладке).
+  // Опрос /status каждые 5 с (цепочка setTimeout + inFlight + пауза на скрытой вкладке).
   useEffect(() => {
     if (forbidden) return
     let cancelled = false
+    let inFlight = false
     let timer: ReturnType<typeof setTimeout> | null = null
 
     const run = async () => {
-      if (cancelled || document.visibilityState === 'hidden') return
+      if (cancelled || inFlight || document.visibilityState === 'hidden') return
+      inFlight = true
       try {
         const res = (await adminApi.get('/api/admin/timemachine/status')) as TimeMachineStatus
         if (cancelled) return
         setStatus(res)
         setRateLimited(false)
+        setTransportError(false)
       } catch (err: any) {
-        if (cancelled) return
-        handleError(err)
+        if (!cancelled) handleError(err)
+      } finally {
+        inFlight = false
       }
       if (!cancelled && document.visibilityState === 'visible') {
         timer = setTimeout(run, 5000)
@@ -210,7 +255,10 @@ export default function TimeMachineTab() {
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        if (timer) clearTimeout(timer)
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
         void run()
       } else if (timer) {
         clearTimeout(timer)
@@ -234,16 +282,19 @@ export default function TimeMachineTab() {
   useEffect(() => {
     if (subTab !== 'monsters' || dataBlocked) return
     let cancelled = false
+    let inFlight = false
     let timer: ReturnType<typeof setTimeout> | null = null
 
     const run = async () => {
-      if (cancelled || document.visibilityState === 'hidden') return
+      if (cancelled || inFlight || document.visibilityState === 'hidden') return
+      inFlight = true
       try {
         const res = (await adminApi.get('/api/admin/timemachine/monsters')) as RowsResponse<MonsterRow>
         if (cancelled) return
         const nextRows = res.rows || []
+        const hasSnapshot = res.updated_at !== null
         const prev = prevMonstersRef.current
-        if (prev.size > 0) {
+        if (hasBaselineRef.current && hasSnapshot) {
           const nextFlash: Record<string, FlashKind> = {}
           const nextKeys = new Set<string>()
           for (const row of nextRows) {
@@ -265,12 +316,17 @@ export default function TimeMachineTab() {
             }, 1500)
           }
         }
-        prevMonstersRef.current = new Map(nextRows.map((r) => [monsterKey(r), r]))
+        if (hasSnapshot) {
+          hasBaselineRef.current = true
+          prevMonstersRef.current = new Map(nextRows.map((r) => [monsterKey(r), r]))
+        }
         setMonsters({ rows: nextRows, updated_at: res.updated_at })
         setRateLimited(false)
+        setTransportError(false)
       } catch (err: any) {
-        if (cancelled) return
-        handleError(err)
+        if (!cancelled) handleError(err)
+      } finally {
+        inFlight = false
       }
       if (!cancelled && document.visibilityState === 'visible') {
         timer = setTimeout(run, 2000)
@@ -279,7 +335,10 @@ export default function TimeMachineTab() {
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        if (timer) clearTimeout(timer)
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
         void run()
       } else if (timer) {
         clearTimeout(timer)
@@ -300,18 +359,22 @@ export default function TimeMachineTab() {
   useEffect(() => {
     if (subTab !== 'leaders' || dataBlocked) return
     let cancelled = false
+    let inFlight = false
     let timer: ReturnType<typeof setTimeout> | null = null
 
     const run = async () => {
-      if (cancelled || document.visibilityState === 'hidden') return
+      if (cancelled || inFlight || document.visibilityState === 'hidden') return
+      inFlight = true
       try {
         const res = (await adminApi.get('/api/admin/timemachine/leaders')) as RowsResponse<LeaderRow>
         if (cancelled) return
         setLeaders({ rows: res.rows || [], updated_at: res.updated_at })
         setRateLimited(false)
+        setTransportError(false)
       } catch (err: any) {
-        if (cancelled) return
-        handleError(err)
+        if (!cancelled) handleError(err)
+      } finally {
+        inFlight = false
       }
       if (!cancelled && document.visibilityState === 'visible') {
         timer = setTimeout(run, 10000)
@@ -320,7 +383,10 @@ export default function TimeMachineTab() {
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        if (timer) clearTimeout(timer)
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
         void run()
       } else if (timer) {
         clearTimeout(timer)
@@ -340,18 +406,40 @@ export default function TimeMachineTab() {
   useEffect(() => {
     return () => {
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
     }
   }, [])
 
+  const switchSubTab = (id: SubTab) => {
+    if (id === subTab) return
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    setFlash({})
+    setRemovedRows([])
+    hasBaselineRef.current = false
+    prevMonstersRef.current = new Map()
+    setSubTab(id)
+  }
+
   const copyMask = async () => {
     if (!status?.key_mask) return
-    try {
-      await navigator.clipboard.writeText(status.key_mask)
+    let ok = false
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(status.key_mask)
+        ok = true
+      } catch {
+        ok = fallbackCopy(status.key_mask)
+      }
+    } else {
+      ok = fallbackCopy(status.key_mask)
+    }
+    if (ok) {
       setCopied(true)
       toast('Маска ключа скопирована')
-      setTimeout(() => setCopied(false), 1800)
-    } catch {
-      toast('Не удалось скопировать')
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1800)
+    } else {
+      toastError('Не удалось скопировать')
     }
   }
 
@@ -368,43 +456,63 @@ export default function TimeMachineTab() {
   const conn = status?.status ?? 'connecting'
   const meta = STATUS_META[conn]
   const authError = conn === 'auth_error'
-  const disabled = conn === 'disabled'
+  const disconnectedAt = status?.disconnected_at ? new Date(status.disconnected_at).getTime() : NaN
+  const uptimeEndMs = conn === 'online' || Number.isNaN(disconnectedAt) ? nowMs : disconnectedAt
 
   const renderDataState = (updatedAt: string | null) => {
-    if (conn === 'reconnecting') {
+    if (conn === 'reconnecting' && updatedAt) {
       return (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: `${C.amber}55`, backgroundColor: `${C.amber}10`, color: C.amber }}>
+        <div role="status" className="mb-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: `${C.amber}55`, backgroundColor: `${C.amber}10`, color: C.amber }}>
           <AlertTriangle size={13} />
-          Соединение прервано — показаны данные на момент обрыва{updatedAt ? ` (${formatAgo(updatedAt, nowMs)})` : ''}.
+          Соединение прервано — показаны данные на момент обрыва ({formatAgo(updatedAt, nowMs)}).
         </div>
       )
     }
     return null
   }
 
+  const renderEmptyOrLoading = (data: RowsResponse<unknown> | null, emptyText: string) => {
+    if (!data || (!data.updated_at && data.rows.length === 0)) {
+      if (transportError) {
+        return (
+          <div className="flex items-center justify-center gap-2 py-12 text-sm" style={{ color: C.amber }}>
+            <WifiOff size={15} /> Нет связи с сервером — повторим автоматически.
+          </div>
+        )
+      }
+      return (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm" style={{ color: C.secondary }}>
+          <Loader2 size={15} className="animate-spin" /> Ожидание первого снапшота…
+        </div>
+      )
+    }
+    return <div className="py-12 text-center text-sm" style={{ color: C.secondary }}>{emptyText}</div>
+  }
+
   return (
     <div className="space-y-4">
       {/* Шапка + пилюля статуса + суб-табы */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="grid h-10 w-10 place-items-center rounded-lg border" style={{ borderColor: `${C.accent}44`, backgroundColor: `${C.accent}10`, color: C.accent }}>
             <Waves size={18} />
           </div>
           <div>
             <h1 className="text-lg font-semibold" style={{ color: C.text }}>TimeMachine</h1>
-            <p className="text-xs" style={{ color: C.muted }}>Фабрика данных · стакан и лидеры рынка в реальном времени</p>
+            <p className="text-xs" style={{ color: C.secondary }}>Фабрика данных · стакан и лидеры рынка в реальном времени</p>
           </div>
           <span
+            role="status"
             className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"
             style={{ borderColor: `${meta.color}55`, backgroundColor: `${meta.color}14`, color: meta.color }}
           >
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: meta.color }} />
             {meta.label}
-            {conn === 'online' && status ? ` · ${status.streams.length} потока` : ''}
+            {conn === 'online' && status ? ` · ${status.streams.length} ${pluralStreams(status.streams.length)}` : ''}
           </span>
         </div>
 
-        <div className="flex items-center gap-1 rounded-lg border p-1" style={{ backgroundColor: C.bgCard, borderColor: C.border }}>
+        <div role="tablist" aria-label="Разделы TimeMachine" className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border p-1" style={{ backgroundColor: C.bgCard, borderColor: C.border }}>
           {([
             ['overview', 'Обзор и ключи'],
             ['monsters', 'Монстры стакана'],
@@ -412,8 +520,10 @@ export default function TimeMachineTab() {
           ] as Array<[SubTab, string]>).map(([id, label]) => (
             <button
               key={id}
-              onClick={() => setSubTab(id)}
-              className="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
+              role="tab"
+              aria-selected={subTab === id}
+              onClick={() => switchSubTab(id)}
+              className="shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
               style={{
                 backgroundColor: subTab === id ? `${C.accent}18` : 'transparent',
                 color: subTab === id ? C.accent : C.secondary,
@@ -427,20 +537,27 @@ export default function TimeMachineTab() {
         </div>
       </div>
 
+      {transportError && (
+        <div role="status" className="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs" style={{ borderColor: `${C.amber}44`, color: C.amber, backgroundColor: `${C.amber}0A` }}>
+          <WifiOff size={13} />
+          Нет связи с сервером (таймаут или сбой сети) — опрос продолжится автоматически.
+        </div>
+      )}
+
       {rateLimited && (
-        <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: `${C.amber}44`, color: C.amber, backgroundColor: `${C.amber}0A` }}>
+        <div role="status" className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: `${C.amber}44`, color: C.amber, backgroundColor: `${C.amber}0A` }}>
           Превышен лимит запросов — опрос продолжится автоматически.
         </div>
       )}
 
       {authError && (
-        <div className="flex items-center gap-2 rounded-lg border px-4 py-3 text-sm" style={{ borderColor: `${C.red}66`, backgroundColor: `${C.red}12`, color: C.red }}>
+        <div role="alert" className="flex items-center gap-2 rounded-lg border px-4 py-3 text-sm" style={{ borderColor: `${C.red}66`, backgroundColor: `${C.red}12`, color: C.red }}>
           <AlertTriangle size={16} />
           Ключ фабрики отклонён (401). Проверьте TIMEMACHINE_KEY на сервере и пересоздайте backend-контейнер.
         </div>
       )}
 
-      {disabled && (
+      {conn === 'disabled' && (
         <div className="rounded-xl border p-8 text-center" style={{ backgroundColor: C.bg, borderColor: C.border }}>
           <KeyRound size={22} className="mx-auto mb-3" style={{ color: C.muted }} />
           <h2 className="text-base font-semibold" style={{ color: C.text }}>TimeMachine не настроен</h2>
@@ -448,7 +565,7 @@ export default function TimeMachineTab() {
         </div>
       )}
 
-      {!authError && !disabled && subTab === 'overview' && (
+      {!authError && conn !== 'disabled' && subTab === 'overview' && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {/* Карточка «Соединение» */}
           <div className="rounded-xl border p-5" style={{ backgroundColor: C.bg, borderColor: C.border }}>
@@ -458,45 +575,49 @@ export default function TimeMachineTab() {
             </div>
             <dl className="space-y-2.5 text-sm">
               <div className="flex justify-between gap-4">
-                <dt style={{ color: C.muted }}>Эндпоинт</dt>
+                <dt style={{ color: C.secondary }}>Эндпоинт</dt>
                 <dd className="truncate font-mono text-xs" style={{ color: C.secondary }}>{status?.endpoint ?? '—'}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt style={{ color: C.muted }}>Транспорт</dt>
+                <dt style={{ color: C.secondary }}>Транспорт</dt>
                 <dd style={{ color: C.secondary }}>{status?.transport ?? 'MessagePack · TLS'}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt style={{ color: C.muted }}>Статус</dt>
+                <dt style={{ color: C.secondary }}>Статус</dt>
                 <dd style={{ color: meta.color }}>{meta.label}</dd>
               </div>
               {status?.latency_ms !== undefined && (
                 <div className="flex justify-between gap-4">
-                  <dt style={{ color: C.muted }}>Задержка (ping/pong)</dt>
+                  <dt style={{ color: C.secondary }}>Задержка (ping/pong)</dt>
                   <dd style={{ color: C.green }}>{status.latency_ms} мс</dd>
                 </div>
               )}
               <div className="flex justify-between gap-4">
-                <dt style={{ color: C.muted }}>Аптайм соединения</dt>
-                <dd className="font-mono text-xs" style={{ color: C.secondary }}>{formatDuration(status?.connected_at ?? null, nowMs)}</dd>
+                <dt style={{ color: C.secondary }}>Аптайм соединения</dt>
+                <dd className="font-mono text-xs" style={{ color: C.secondary }}>{formatDuration(status?.connected_at ?? null, uptimeEndMs)}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt style={{ color: C.muted }}>Последний reconnect</dt>
+                <dt style={{ color: C.secondary }}>Последнее сообщение</dt>
+                <dd style={{ color: C.secondary }}>{formatAgo(status?.last_message_at ?? null, nowMs)}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt style={{ color: C.secondary }}>Последний reconnect</dt>
                 <dd style={{ color: C.secondary }}>
                   {status?.last_reconnect_at ? `${formatAgo(status.last_reconnect_at, nowMs)} (всего ${status.reconnect_count})` : '—'}
                 </dd>
               </div>
               {conn === 'reconnecting' && (
                 <div className="flex justify-between gap-4">
-                  <dt style={{ color: C.muted }}>Текущий backoff</dt>
+                  <dt style={{ color: C.secondary }}>Текущий backoff</dt>
                   <dd style={{ color: C.amber }}>{((status?.backoff_ms ?? 0) / 1000).toFixed(1)} с</dd>
                 </div>
               )}
               <div className="flex justify-between gap-4 border-t pt-2.5" style={{ borderColor: C.border }}>
-                <dt style={{ color: C.muted }}>Сообщений / дельт применено</dt>
+                <dt style={{ color: C.secondary }}>Сообщений / дельт применено</dt>
                 <dd style={{ color: C.secondary }}>{status?.messages_total ?? 0} / {status?.deltas_applied ?? 0}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt style={{ color: C.muted }}>Отброшено stale / вытеснено</dt>
+                <dt style={{ color: C.secondary }}>Отброшено stale / вытеснено</dt>
                 <dd style={{ color: C.secondary }}>{status?.deltas_dropped_stale ?? 0} / {status?.evictions_total ?? 0}</dd>
               </div>
             </dl>
@@ -523,7 +644,7 @@ export default function TimeMachineTab() {
                   Копировать маску
                 </button>
               </div>
-              <p className="mt-2 text-[11px]" style={{ color: C.muted }}>Полный ключ хранится только в env сервера и через API не отдаётся.</p>
+              <p className="mt-2 text-[11px]" style={{ color: C.secondary }}>Полный ключ хранится только в env сервера и через API не отдаётся.</p>
             </div>
 
             {/* Подписанные потоки */}
@@ -537,17 +658,19 @@ export default function TimeMachineTab() {
                   <div key={s.product} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5" style={{ borderColor: C.border, backgroundColor: C.bgCard }}>
                     <div>
                       <div className="text-sm font-medium" style={{ color: C.text }}>{s.product}</div>
-                      <div className="text-[11px]" style={{ color: C.muted }}>v{s.version} · {s.partition} · {s.mode}</div>
+                      <div className="text-[11px]" style={{ color: C.secondary }}>v{s.version} · {s.partition} · {s.mode}</div>
                     </div>
-                    <div className="text-right">
+                    <div className="shrink-0 text-right">
                       <div className="text-sm font-semibold" style={{ color: C.accent }}>{s.row_count} строк</div>
-                      <div className="text-[11px]" style={{ color: C.muted }}>обновлено {formatAgo(s.updated_at, nowMs)}</div>
+                      <div className="font-mono text-[11px] tabular-nums" style={{ color: C.secondary }}>seq {s.last_seq ?? '—'}</div>
+                      <div className="text-[11px]" style={{ color: C.secondary }}>обновлено {formatAgo(s.updated_at, nowMs)}</div>
                     </div>
                   </div>
                 ))}
                 {!status && (
-                  <div className="flex items-center gap-2 text-xs" style={{ color: C.muted }}>
-                    <Loader2 size={13} className="animate-spin" /> Загрузка статуса…
+                  <div className="flex items-center gap-2 text-xs" style={{ color: transportError ? C.amber : C.secondary }}>
+                    {transportError ? <WifiOff size={13} /> : <Loader2 size={13} className="animate-spin" />}
+                    {transportError ? 'Не удалось загрузить статус — повторяем попытку…' : 'Загрузка статуса…'}
                   </div>
                 )}
               </div>
@@ -556,109 +679,111 @@ export default function TimeMachineTab() {
         </div>
       )}
 
-      {!authError && !disabled && subTab === 'monsters' && (
+      {!authError && conn !== 'disabled' && subTab === 'monsters' && (
         <div className="rounded-xl border" style={{ backgroundColor: C.bg, borderColor: C.border }}>
           <div className="flex items-center justify-between border-b px-5 py-3" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold" style={{ color: C.text }}>Крупные заявки в стакане</h2>
-            <span className="text-xs" style={{ color: C.muted }}>обновлено {formatAgo(monsters?.updated_at ?? null, nowMs)} · опрос 2 с</span>
+            <span className="text-xs" style={{ color: C.secondary }}>обновлено {formatAgo(monsters?.updated_at ?? null, nowMs)} · опрос 2 с</span>
           </div>
           <div className="p-4">
             {renderDataState(monsters?.updated_at ?? null)}
-            {!monsters || (!monsters.updated_at && monsters.rows.length === 0) ? (
-              <div className="flex items-center justify-center gap-2 py-12 text-sm" style={{ color: C.muted }}>
-                <Loader2 size={15} className="animate-spin" /> Ожидание первого снапшота…
-              </div>
-            ) : monsters.rows.length === 0 && removedRows.length === 0 ? (
-              <div className="py-12 text-center text-sm" style={{ color: C.muted }}>Сейчас крупных заявок нет (вытеснены или сняты).</div>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs" style={{ color: C.muted }}>
-                    <th className="pb-2 pr-4 font-medium">Тикер</th>
-                    <th className="pb-2 pr-4 font-medium">Сторона</th>
-                    <th className="pb-2 pr-4 text-right font-medium">Цена</th>
-                    <th className="pb-2 pr-4 text-right font-medium">Объём</th>
-                    <th className="pb-2 text-right font-medium">× к среднему</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...monsters.rows, ...removedRows].map((row) => {
-                    const key = monsterKey(row)
-                    const kind = flash[key]
-                    const rowBg = kind === 'remove' ? `${C.red}18` : kind ? `${C.green}14` : 'transparent'
-                    return (
-                      <tr key={key} className="border-t transition-colors duration-500" style={{ borderColor: C.border, backgroundColor: rowBg, opacity: kind === 'remove' ? 0.55 : 1 }}>
-                        <td className="py-2 pr-4"><TickerCell symbol={row.symbol} /></td>
-                        <td className="py-2 pr-4">
-                          <span className="rounded px-1.5 py-0.5 text-[10px] font-bold" style={{ color: row.side === 'bid' ? C.green : C.red, backgroundColor: row.side === 'bid' ? `${C.green}14` : `${C.red}14` }}>
-                            {row.side === 'bid' ? 'BID' : 'ASK'}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-4 text-right tabular-nums" style={{ color: C.text }}>{formatNumber(row.price)}</td>
-                        <td className="py-2 pr-4 text-right tabular-nums" style={{ color: C.secondary }}>{formatNumber(row.size, 0)}</td>
-                        <td className="py-2 text-right font-semibold tabular-nums" style={{ color: C.amber }}>×{formatNumber(row.mult, 2)}</td>
+            {!monsters || (!monsters.updated_at && monsters.rows.length === 0) || (monsters.rows.length === 0 && removedRows.length === 0)
+              ? renderEmptyOrLoading(monsters, 'Сейчас крупных заявок нет (вытеснены или сняты).')
+              : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-sm" aria-label="Крупные заявки в стакане">
+                    <thead>
+                      <tr className="text-left text-xs" style={{ color: C.secondary }}>
+                        <th scope="col" className="pb-2 pr-4 font-medium">Тикер</th>
+                        <th scope="col" className="pb-2 pr-4 font-medium">Сторона</th>
+                        <th scope="col" className="pb-2 pr-4 text-right font-medium">Цена</th>
+                        <th scope="col" className="pb-2 pr-4 text-right font-medium">Объём</th>
+                        <th scope="col" className="pb-2 text-right font-medium">× к среднему</th>
                       </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            )}
+                    </thead>
+                    <tbody>
+                      {[...monsters.rows, ...removedRows].map((row) => {
+                        const key = monsterKey(row)
+                        const kind = flash[key]
+                        const rowBg = kind === 'remove' ? `${C.red}18` : kind ? `${C.green}14` : 'transparent'
+                        return (
+                          <tr key={key} className="border-t transition-colors duration-500" style={{ borderColor: C.border, backgroundColor: rowBg, opacity: kind === 'remove' ? 0.55 : 1 }}>
+                            <td className="py-2 pr-4"><TickerCell symbol={row.symbol} /></td>
+                            <td className="py-2 pr-4">
+                              <span className="rounded px-1.5 py-0.5 text-[10px] font-bold" style={{ color: row.side === 'bid' ? C.green : C.red, backgroundColor: row.side === 'bid' ? `${C.green}14` : `${C.red}14` }}>
+                                {row.side === 'bid' ? 'BID' : 'ASK'}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap py-2 pr-4 text-right tabular-nums" style={{ color: C.text }}>{formatNumber(row.price)}</td>
+                            <td className="whitespace-nowrap py-2 pr-4 text-right tabular-nums" style={{ color: C.secondary }}>{formatNumber(row.size, 0)}</td>
+                            <td className="whitespace-nowrap py-2 text-right font-semibold tabular-nums" style={{ color: C.amber }}>×{formatNumber(row.mult, 2)}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
           </div>
         </div>
       )}
 
-      {!authError && !disabled && subTab === 'leaders' && (
+      {!authError && conn !== 'disabled' && subTab === 'leaders' && (
         <div className="rounded-xl border" style={{ backgroundColor: C.bg, borderColor: C.border }}>
           <div className="flex items-center justify-between border-b px-5 py-3" style={{ borderColor: C.border }}>
             <h2 className="text-sm font-semibold" style={{ color: C.text }}>Лидеры роста и падения</h2>
-            <span className="text-xs" style={{ color: C.muted }}>обновлено {formatAgo(leaders?.updated_at ?? null, nowMs)} · опрос 10 с</span>
+            <span className="text-xs" style={{ color: C.secondary }}>обновлено {formatAgo(leaders?.updated_at ?? null, nowMs)} · опрос 10 с</span>
           </div>
           <div className="p-4">
             {renderDataState(leaders?.updated_at ?? null)}
-            {!leaders || (!leaders.updated_at && leaders.rows.length === 0) ? (
-              <div className="flex items-center justify-center gap-2 py-12 text-sm" style={{ color: C.muted }}>
-                <Loader2 size={15} className="animate-spin" /> Ожидание первого снапшота…
-              </div>
-            ) : leaders.rows.length === 0 ? (
-              <div className="py-12 text-center text-sm" style={{ color: C.muted }}>Список лидеров пуст.</div>
-            ) : (
-              <div className="space-y-5">
-                {([
-                  ['Победители', leaders.rows.filter((r) => r.pct >= 0), C.green],
-                  ['Проигравшие', leaders.rows.filter((r) => r.pct < 0), C.red],
-                ] as Array<[string, LeaderRow[], string]>).map(([title, rows, color]) => (
-                  <div key={title}>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider" style={{ color }}>
-                      {title} ({rows.length})
-                    </h3>
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="text-left text-xs" style={{ color: C.muted }}>
-                          <th className="pb-2 pr-4 font-medium">Тикер</th>
-                          <th className="pb-2 pr-4 text-right font-medium">Цена</th>
-                          <th className="pb-2 pr-4 text-right font-medium">Изм.</th>
-                          <th className="pb-2 pr-4 text-right font-medium">%</th>
-                          <th className="pb-2 pr-4 text-right font-medium">Объём</th>
-                          <th className="pb-2 text-right font-medium">Оборот</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.map((row) => (
-                          <tr key={row.symbol} className="border-t" style={{ borderColor: C.border }}>
-                            <td className="py-2 pr-4"><TickerCell symbol={row.symbol} /></td>
-                            <td className="py-2 pr-4 text-right tabular-nums" style={{ color: C.text }}>{formatNumber(row.last)}</td>
-                            <td className="py-2 pr-4 text-right tabular-nums" style={{ color }}>{formatSigned(row.change)}</td>
-                            <td className="py-2 pr-4 text-right font-semibold tabular-nums" style={{ color }}>{formatSigned(row.pct, '%')}</td>
-                            <td className="py-2 pr-4 text-right tabular-nums" style={{ color: C.secondary }}>{formatNumber(row.volume, 0)}</td>
-                            <td className="py-2 text-right tabular-nums" style={{ color: C.secondary }}>{formatTurnover(row.turnover)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+            {!leaders || (!leaders.updated_at && leaders.rows.length === 0)
+              ? renderEmptyOrLoading(leaders, 'Список лидеров пуст.')
+              : leaders.rows.length === 0
+                ? renderEmptyOrLoading(leaders, 'Список лидеров пуст.')
+                : (
+                  <div className="space-y-5">
+                    {([
+                      ['Победители', leaders.rows.filter((r) => Number(r.pct) >= 0), C.green],
+                      ['Проигравшие', leaders.rows.filter((r) => Number(r.pct) < 0), C.red],
+                    ] as Array<[string, LeaderRow[], string]>).filter(([, rows]) => rows.length > 0).map(([title, rows, sectionColor]) => (
+                      <div key={title}>
+                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider" style={{ color: sectionColor }}>
+                          {title} ({rows.length})
+                        </h3>
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[720px] text-sm" aria-label={title}>
+                            <thead>
+                              <tr className="text-left text-xs" style={{ color: C.secondary }}>
+                                <th scope="col" className="pb-2 pr-4 font-medium">Тикер</th>
+                                <th scope="col" className="pb-2 pr-4 text-right font-medium">Цена</th>
+                                <th scope="col" className="pb-2 pr-4 text-right font-medium">Изм.</th>
+                                <th scope="col" className="pb-2 pr-4 text-right font-medium">%</th>
+                                <th scope="col" className="pb-2 pr-4 text-right font-medium">Объём</th>
+                                <th scope="col" className="pb-2 text-right font-medium">Оборот</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rows.map((row, index) => {
+                                const pct = toFinite(row.pct)
+                                const rowColor = pct === null || pct === 0 ? C.secondary : sectionColor
+                                return (
+                                  <tr key={`${row.symbol}:${index}`} className="border-t" style={{ borderColor: C.border }}>
+                                    <td className="py-2 pr-4"><TickerCell symbol={row.symbol} /></td>
+                                    <td className="whitespace-nowrap py-2 pr-4 text-right tabular-nums" style={{ color: C.text }}>{formatNumber(row.last)}</td>
+                                    <td className="whitespace-nowrap py-2 pr-4 text-right tabular-nums" style={{ color: rowColor }}>{formatSigned(row.change)}</td>
+                                    <td className="whitespace-nowrap py-2 pr-4 text-right font-semibold tabular-nums" style={{ color: rowColor }}>{formatSigned(row.pct, '%')}</td>
+                                    <td className="whitespace-nowrap py-2 pr-4 text-right tabular-nums" style={{ color: C.secondary }}>{formatNumber(row.volume, 0)}</td>
+                                    <td className="whitespace-nowrap py-2 text-right tabular-nums" style={{ color: C.secondary }}>{formatTurnover(row.turnover)}</td>
+                                  </tr>
+                                )
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
+                )}
           </div>
         </div>
       )}
