@@ -11,14 +11,16 @@
 import type { CalendarResponse } from '@/types/calendar'
 import type { RadioCalendarEvent, RadioSegment } from '@/types/radio'
 
-// «17:00», «9.30», «до 17:00» — первое вхождение времени в title
-const TIME_RE = /(\d{1,2})[:.](\d{2})/
+// «17:00», «9.30», «до 17:00» — время в title; суммы вида «82.72₽» и «1 234,56» не время
+const TIME_RE = /(?<![\d.,])(\d{1,2})[:.](\d{2})(?!\d|\s*(?:₽|руб))/gi
 
 export function extractTime(title: string): string | null {
-  const m = TIME_RE.exec(title)
-  if (!m) return null
-  const hh = m[1].padStart(2, '0')
-  return `${hh}:${m[2]}`
+  for (const m of title.matchAll(TIME_RE)) {
+    const hours = Number(m[1])
+    const minutes = Number(m[2])
+    if (hours <= 23 && minutes <= 59) return `${m[1].padStart(2, '0')}:${m[2]}`
+  }
+  return null
 }
 
 export function adaptCalendarToday(response: CalendarResponse): RadioCalendarEvent[] {

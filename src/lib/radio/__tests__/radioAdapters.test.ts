@@ -251,6 +251,16 @@ describe('calendarAdapter — повестка дня', () => {
     expect(extractTime('без времени')).toBeNull()
   })
 
+  it('extractTime: суммы и невалидные часы/минуты не считаются временем', () => {
+    expect(extractTime('Купон 82.72₽')).toBeNull()
+    expect(extractTime('Дивиденд 1 234,56 RUB')).toBeNull()
+    expect(extractTime('Амортизация 1000.00₽')).toBeNull()
+    expect(extractTime('25:00')).toBeNull()
+    expect(extractTime('17:75')).toBeNull()
+    expect(extractTime('Сбор в 9:05, купон 82.72₽')).toBe('09:05')
+    expect(extractTime('(до 17:00)')).toBe('17:00')
+  })
+
   it('дня server_date нет → пустой список', () => {
     expect(adaptCalendarToday({ ...response, server_date: '2030-01-01' })).toEqual([])
   })

@@ -236,7 +236,9 @@ export function useMusicOnIdle(): MusicOnIdleState {
 
           fadeInMusic()
           audio.src = data.url
+          let playFailed = false
           await audio.play().catch((err: any) => {
+            playFailed = true
             if (err?.name === 'NotAllowedError') {
               console.warn('[Music] skip play() blocked — autoplay policy. Нужен user gesture.')
             } else {
@@ -244,6 +246,11 @@ export function useMusicOnIdle(): MusicOnIdleState {
             }
           })
           if (skipGenRef.current !== gen) return
+          if (playFailed) {
+            stopMusicGain()
+            audio.removeAttribute('src')
+            return
+          }
           setIsPlaying(true)
           setCurrentTrack({
             title: data.title || null,
@@ -337,7 +344,9 @@ export function useMusicOnIdle(): MusicOnIdleState {
 
         fadeInMusic() // gain мог остаться на 0 после жёсткой остановки
         audio.src = data.url
+        let playFailed = false
         await audio.play().catch((err: any) => {
+          playFailed = true
           if (err?.name === 'NotAllowedError') {
             console.warn(
               '[Music] audio.play() blocked — autoplay policy. ' +
@@ -347,6 +356,11 @@ export function useMusicOnIdle(): MusicOnIdleState {
             console.error('[Music] play() неожиданная ошибка:', err)
           }
         })
+        if (playFailed) {
+          stopMusicGain()
+          if (!cancelled) audio.removeAttribute('src')
+          return
+        }
         if (!cancelled) {
           setIsPlaying(true)
           setCurrentTrack({
