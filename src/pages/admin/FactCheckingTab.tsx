@@ -12,6 +12,10 @@ import { adminApi } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import DeleteFactCheckConfirmModal from '@/components/admin/DeleteFactCheckConfirmModal'
 import {
+  type ErrorInfo, type ErrorGroup,
+  buildFactCheckCsv, categoryColor, categoryLabel, formatErrorBadgeCode, formatErrorSummaryLabel, stageLabel,
+} from '@/lib/admin/factCheckErrorFormat'
+import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts'
 
@@ -44,14 +48,13 @@ interface StatsTotals {
 }
 interface DailyRow { day: string; checks: number; completed: number; tokens_in: number; tokens_out: number }
 interface TopUser { email: string; username: string | null; checks: number; tokens_in: number; tokens_out: number; cost_usd: number }
-interface ErrorRow { error_message: string; count: number }
 interface Stats {
   period_days: number
   totals: StatsTotals
   stage_avgs: Record<string, number | null>
   daily: DailyRow[]
   top_users: TopUser[]
-  errors: ErrorRow[]
+  errors: ErrorGroup[]
 }
 interface ListRow {
   session_id: string
@@ -66,6 +69,10 @@ interface ListRow {
   tokens_input: number
   tokens_output: number
   error_message: string | null
+  error_category?: string | null
+  error_engine?: string | null
+  error_http_code?: number | null
+  error_retryable?: boolean | null
   attempts: number | null
   duration_sec: number | null
   cost_usd: number
@@ -79,6 +86,7 @@ interface Detail extends ListRow {
   final_confidence: number | null
   final_reasoning: string | null
   error_message: string | null
+  error_info?: ErrorInfo | null
   tokens_breakdown: Record<string, { in: number; out: number }> | null
   sources: Array<{ site?: string; title?: string; url?: string }>
 }
@@ -195,12 +203,7 @@ export default function FactCheckingTab() {
     if (status) qs.set('status', status)
     if (userQuery) qs.set('user_query', userQuery)
     const data: ListResp = await adminApi.get(`/api/admin/fact-checking/list?${qs}`)
-    const head = ['Дата', 'Пользователь', 'Новость', 'Статус', 'Кэш', 'Токены in', 'Токены out', '$', 'Длительность, с', 'Попытки', 'Ошибка']
-    const lines = data.rows.map((r) => [
-      r.started_at, r.user_email, `"${(r.news_title || '').replace(/"/g, '""')}"`, r.status,
-      r.cached ? 'да' : 'нет', r.tokens_input, r.tokens_output, r.cost_usd.toFixed(4),
-      r.duration_sec ?? '', r.attempts ?? '', `"${(r.error_message || '').replace(/"/g, '""')}"`,
-    ].join(','))
+    const { head, lines } = buildFactCheckCsv(data.rows)
     const blob = new Blob([`﻿${head.join(',')}\n${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
@@ -304,12 +307,19 @@ export default function FactCheckingTab() {
           {stats.errors.length > 0 && (
             <ChartBox title="Ошибки по типам">
               <div className="space-y-1">
-                {stats.errors.map((e) => (
-                  <div key={e.error_message} className="flex items-start justify-between gap-3 text-xs">
-                    <span style={{ color: C.text }}>{e.error_message.slice(0, 120)}</span>
-                    <span className="shrink-0" style={{ color: C.red }}>{e.count}</span>
-                  </div>
-                ))}
+                {stats.errors.map((e) => {
+                  const color = categoryColor(e.category)
+                  return (
+                    <div
+                      key={`${e.category}|${e.engine ?? ''}|${e.http_code ?? ''}`}
+                      title={e.sample_message || undefined}
+                      className="flex items-start justify-between gap-3 text-xs"
+                    >
+                      <span style={{ color }}>{formatErrorSummaryLabel(e)}</span>
+                      <span className="shrink-0" style={{ color }}>{e.count}</span>
+                    </div>
+                  )
+                })}
               </div>
             </ChartBox>
           )}
@@ -370,6 +380,19 @@ export default function FactCheckingTab() {
                       <td className="p-2">
                         <StatusBadge status={r.status} />
                         {r.cached && <span className="ml-1 px-1.5 py-0.5 rounded text-[10px]" style={{ backgroundColor: '#60A5FA18', color: '#60A5FA' }}>кэш</span>}
+                        {r.status === 'failed' && (
+                          <div
+                            className="mt-1 px-1.5 py-0.5 rounded text-[10px] max-w-[190px] truncate"
+                            title={`${formatErrorSummaryLabel({ category: r.error_category, engine: r.error_engine, http_code: r.error_http_code })}${r.error_message ? ` — ${r.error_message}` : ''}`}
+                            style={{
+                              border: `1px solid ${categoryColor(r.error_category)}40`,
+                              color: categoryColor(r.error_category),
+                              backgroundColor: `${categoryColor(r.error_category)}12`,
+                            }}
+                          >
+                            {formatErrorBadgeCode({ category: r.error_category, engine: r.error_engine, http_code: r.error_http_code })}
+                          </div>
+                        )}
                       </td>
                       <td className="p-2 text-right whitespace-nowrap" style={{ color: C.text }}>{fmtInt(r.tokens_input)} / {fmtInt(r.tokens_output)}</td>
                       <td className="p-2 text-right" style={{ color: C.amber }}>{fmtUsd(r.cost_usd)}</td>
@@ -514,9 +537,52 @@ function DetailModal({ detail, onClose }: { detail: Detail; onClose: () => void 
           </div>
         )}
 
-        {detail.error_message && (
-          <div className="rounded-lg p-3 text-xs" style={{ backgroundColor: '#EF444410', border: `1px solid #EF444430`, color: C.red }}>
-            {detail.error_message}
+        {(detail.error_info || detail.error_message) && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span
+                className="px-2 py-0.5 rounded border"
+                style={{ borderColor: `${categoryColor(detail.error_info?.category)}50`, color: categoryColor(detail.error_info?.category) }}
+              >
+                {categoryLabel(detail.error_info?.category)}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-[#1F2937]" title={detail.error_info?.stage || 'unknown'} style={{ color: C.text }}>
+                Этап: {stageLabel(detail.error_info?.stage)}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-[#1F2937]" style={{ color: C.text }}>
+                Движок: {detail.error_info?.engine || '—'}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-[#1F2937]" style={{ color: C.text }}>
+                HTTP: {detail.error_info?.http_code ?? '—'}
+              </span>
+              <span
+                className="px-2 py-0.5 rounded bg-[#1F2937]"
+                title="Внутренние ретраи LLM-вызова. Ретраи задачи ТЗ-206 (до 3 попыток) идут независимо от этого флага."
+                style={{ color: detail.error_info ? (detail.error_info.retryable ? C.green : C.muted) : C.muted }}
+              >
+                Retry LLM: {detail.error_info ? (detail.error_info.retryable ? 'да' : 'нет') : '—'}
+              </span>
+            </div>
+            {detail.error_message && (
+              <div className="rounded-lg p-3 text-xs" style={{ backgroundColor: '#EF444410', border: `1px solid #EF444430`, color: C.red }}>
+                {detail.error_message}
+              </div>
+            )}
+            {detail.error_info && detail.error_info.engines && detail.error_info.engines.length > 0 && (
+              <div className="rounded-lg p-3 space-y-1.5" style={{ backgroundColor: '#111111', border: `1px solid ${C.border}` }}>
+                <SectionTitle>Движки до падения</SectionTitle>
+                {detail.error_info.engines.map((eng, idx) => (
+                  <div key={`${eng.engine}-${idx}`} className="text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span style={{ color: C.text }}>{eng.engine}</span>
+                      <span style={{ color: eng.status === 'error' ? C.red : C.green }}>{eng.status === 'error' ? 'ошибка' : 'ок'}</span>
+                      <span style={{ color: C.muted }}>источников: {eng.sources}</span>
+                    </div>
+                    {eng.error && <div className="text-[11px] break-words mt-0.5" style={{ color: C.red }}>{eng.error}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
