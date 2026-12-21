@@ -42,6 +42,8 @@ import {
 } from '@/lib/reportsApi'
 import {
   WEEK_DAY_LETTERS,
+  alignPerDay7,
+  alignPerDayTon7,
   buildMoodSvg,
   buildWeekTriggers,
   sortActiveTags,
@@ -322,8 +324,10 @@ export default function WeekOverviewWidget({ hideGuestAi = false }: { hideGuestA
     return <div className="wk-skeleton" aria-hidden="true" />
   }
 
-  const maxDay = Math.max(1, ...view.days.map((d) => d.count))
-  const tonTotals = (view.ton ?? []).map((d) => d.positive + d.neutral + d.negative)
+  const days7 = alignPerDay7(view.days)
+  const ton7 = alignPerDayTon7(view.ton ?? [])
+  const maxDay = Math.max(1, ...days7.map((d) => d.count))
+  const tonTotals = ton7.map((d) => d.positive + d.neutral + d.negative)
   const maxTon = Math.max(1, ...tonTotals)
   const sortedTags = sortActiveTags(view.tags)
   const maxTag = Math.max(1, ...sortedTags.map((t) => Math.max(t.current, t.prev)))
@@ -408,7 +412,7 @@ export default function WeekOverviewWidget({ hideGuestAi = false }: { hideGuestA
                 <span>Дни недели</span>
                 {view.daysNote && <span>{view.daysNote}</span>}
               </div>
-              {view.days.map((d, i) => (
+              {days7.map((d, i) => (
                 <div key={i} className={`dcol${d.count === maxDay && d.count > 0 ? ' peak' : ''}`}>
                   <div className="dval">{d.count.toLocaleString('ru-RU')}</div>
                   <div className="dbar" style={{ height: `${Math.max(3, (d.count / maxDay) * 40)}px` }} />
@@ -445,16 +449,16 @@ export default function WeekOverviewWidget({ hideGuestAi = false }: { hideGuestA
                 </span>
               </div>
               <div className="tcols">
-                {view.ton.map((s, i) => {
+                {ton7.map((s, i) => {
                   const tot = tonTotals[i] || 1
                   return (
-                    <div key={s.date} className="tcol">
+                    <div key={s.label} className="tcol">
                       <div className="tstack" style={{ height: `${Math.max(4, (tonTotals[i] / maxTon) * 40)}px` }}>
                         <div className="seg" style={{ height: `${(s.positive / tot) * 100}%`, background: 'rgba(52,211,153,0.8)' }} />
                         <div className="seg" style={{ height: `${(s.neutral / tot) * 100}%`, background: 'rgba(255,255,255,0.18)' }} />
                         <div className="seg" style={{ height: `${(s.negative / tot) * 100}%`, background: 'rgba(239,68,68,0.8)' }} />
                       </div>
-                      <div className="dl">{WEEK_DAY_LETTERS[weekdayIndex(s.date)]}</div>
+                      <div className="dl">{s.label}</div>
                     </div>
                   )
                 })}

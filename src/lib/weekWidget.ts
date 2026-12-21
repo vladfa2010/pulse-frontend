@@ -4,7 +4,7 @@
  * =============================================================================
  */
 
-import type { WeeklyMood } from '@/lib/reportsApi'
+import type { WeeklyMood, WeeklyStatsDayTonRow } from '@/lib/reportsApi'
 
 export interface WeekWidgetTag {
   tag_id: string
@@ -61,6 +61,43 @@ export const WEEK_DAY_LETTERS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб',
 export function weekdayIndex(isoDate: string): number {
   const dow = new Date(`${isoDate}T12:00:00.000Z`).getUTCDay()
   return dow === 0 ? 6 : dow - 1
+}
+
+export interface WeekDayCountBar { label: string; count: number }
+
+/** График «Дни недели» всегда из 7 колонок Пн–Вс (мокап): дни без данных → 0. */
+export function alignPerDay7(rows: Array<{ date?: string; label?: string; count: number }>): WeekDayCountBar[] {
+  const byDow = new Map<number, number>()
+  for (const r of rows || []) {
+    if (!r) continue
+    const idx = typeof r.date === 'string'
+      ? weekdayIndex(r.date)
+      : WEEK_DAY_LETTERS.indexOf(r.label as (typeof WEEK_DAY_LETTERS)[number])
+    if (idx < 0) continue
+    byDow.set(idx, (byDow.get(idx) ?? 0) + (Number(r.count) || 0))
+  }
+  return WEEK_DAY_LETTERS.map((label, i) => ({ label, count: byDow.get(i) ?? 0 }))
+}
+
+export interface WeekTonBar { label: string; positive: number; neutral: number; negative: number }
+
+/** «Тональность недели» на ту же сетку из 7 колонок Пн–Вс (API perDayTon отдаёт только прошедшие дни). */
+export function alignPerDayTon7(rows: WeeklyStatsDayTonRow[]): WeekTonBar[] {
+  const byDow = new Map<number, { positive: number; neutral: number; negative: number }>()
+  for (const r of rows || []) {
+    if (!r || typeof r.date !== 'string') continue
+    const idx = weekdayIndex(r.date)
+    const prev = byDow.get(idx) || { positive: 0, neutral: 0, negative: 0 }
+    byDow.set(idx, {
+      positive: prev.positive + (Number(r.positive) || 0),
+      neutral: prev.neutral + (Number(r.neutral) || 0),
+      negative: prev.negative + (Number(r.negative) || 0),
+    })
+  }
+  return WEEK_DAY_LETTERS.map((label, i) => ({
+    label,
+    ...(byDow.get(i) || { positive: 0, neutral: 0, negative: 0 }),
+  }))
 }
 
 /** Ступенчатая SVG-кривая (step-after) настроения: path + точки переломов. */
