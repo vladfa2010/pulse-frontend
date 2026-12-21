@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, CalendarDays, CheckCircle2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import { getCalendar } from '@/lib/calendarApi'
 import { matchPortfolio } from '@/lib/calendarMatch'
 import type { PortfolioTag } from '@/hooks/useAuth'
@@ -143,7 +143,7 @@ export default function TodayCalendarCard({ portfolio }: TodayCalendarCardProps)
     return (
       <section id="investor-calendar" className="px-6 py-8 max-w-[1200px] mx-auto scroll-mt-[88px]">
         <div className="rounded-2xl p-6 bg-white/[0.03] border border-white/[0.06]">
-          <div className="h-6 w-48 rounded bg-white/5 animate-pulse mb-4" />
+          <div className="h-6 w-2/5 rounded bg-white/5 animate-pulse mb-4" />
           <div className="space-y-3">
             <div className="h-10 rounded bg-white/5 animate-pulse" />
             <div className="h-10 rounded bg-white/5 animate-pulse" />
@@ -162,16 +162,29 @@ export default function TodayCalendarCard({ portfolio }: TodayCalendarCardProps)
   return (
     <section id="investor-calendar" className="px-6 py-8 max-w-[1200px] mx-auto scroll-mt-[88px]">
       <div className="rounded-2xl p-6 bg-white/[0.03] border border-white/[0.06]">
-        {/* Заголовок */}
-        <div className="flex items-center gap-2 mb-4">
-          <CalendarDays size={18} className="text-[#00D4FF]" />
-          <h3 className="text-lg font-semibold text-text-primary">
+        {/* Заголовок — паттерн NewsCarousel (ТЗ-257, Правка №1) */}
+        <div className="flex items-center justify-between gap-4 mb-4">
+          <h2 className="text-2xl font-semibold" style={{ color: '#6B7280' }}>
             {isGuest
-              ? 'Сегодня на рынке'
-              : todayCount > 0
-                ? `${formatTodayTitle(data.server_date)} — ${todayCount} ${pluralEvents(todayCount)} по вашим бумагам`
-                : formatTodayTitle(data.server_date)}
-          </h3>
+              ? `Сегодня на рынке · ${formatTodayTitle(data.server_date).replace('Сегодня · ', '')}`
+              : formatTodayTitle(data.server_date)}
+          </h2>
+          <div className="flex items-center gap-3">
+            <span className="text-[10px] text-text-muted hidden sm:inline">
+              {isGuest
+                ? 'главные события дня'
+                : todayCount > 0
+                  ? `${todayCount} ${pluralEvents(todayCount)} по вашим бумагам`
+                  : 'по вашим бумагам событий нет'}
+            </span>
+            <button
+              onClick={handleOpenCalendar}
+              className="inline-flex items-center gap-1.5 px-3 py-[7px] rounded-[10px] bg-[#00D4FF]/10 hover:bg-[#00D4FF]/15 border border-[#00D4FF]/20 text-[#00D4FF] text-xs font-semibold whitespace-nowrap transition-colors"
+            >
+              <span>Полный календарь</span>
+              <ArrowRight size={12} />
+            </button>
+          </div>
         </div>
 
         {/* Состояние 2: авторизован, сегодня нет событий по портфелю */}
@@ -209,15 +222,6 @@ export default function TodayCalendarCard({ portfolio }: TodayCalendarCardProps)
                 ))}
           </div>
         )}
-
-        {/* Кнопка */}
-        <button
-          onClick={handleOpenCalendar}
-          className="w-full flex items-center justify-center gap-2 h-11 rounded-xl bg-[#00D4FF]/10 hover:bg-[#00D4FF]/20 border border-[#00D4FF]/30 text-[#00D4FF] text-sm font-semibold transition-colors"
-        >
-          <span>Полный календарь</span>
-          <ArrowRight size={16} />
-        </button>
 
         {/* Приглашение для гостя */}
         {isGuest && (
