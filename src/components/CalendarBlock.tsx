@@ -51,6 +51,7 @@ export const KIND_COLORS: Record<EventKind, string> = {
 }
 
 const FILTER_STORAGE_KEY = 'pulse_calendar_filter'
+const ONLY_MINE_STORAGE_KEY = 'pulse_calendar_only_mine'
 const RU_MONTHS_SHORT = [
   'янв',
   'фев',
@@ -282,6 +283,10 @@ function CalendarContent({
       ? (saved as EventKind | 'Все')
       : ALL_FILTER
   })
+  const [onlyMine, setOnlyMine] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false
+    return localStorage.getItem(ONLY_MINE_STORAGE_KEY) === '1'
+  })
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
     () => new Set()
   )
@@ -336,10 +341,14 @@ function CalendarContent({
     localStorage.setItem(FILTER_STORAGE_KEY, activeFilter)
   }, [activeFilter])
 
+  useEffect(() => {
+    localStorage.setItem(ONLY_MINE_STORAGE_KEY, onlyMine ? '1' : '0')
+  }, [onlyMine])
+
   // Reset group expansions when day/filter changes.
   useEffect(() => {
     setExpandedGroups(new Set())
-  }, [selectedDate, activeFilter])
+  }, [selectedDate, activeFilter, onlyMine])
 
   // Auto-scroll selected date chip to the center of the strip.
   useEffect(() => {
@@ -378,12 +387,6 @@ function CalendarContent({
     [data.days, selectedDate]
   )
 
-  const filteredGroups = useMemo(() => {
-    if (!selectedDay) return []
-    if (activeFilter === 'Все') return selectedDay.groups
-    return selectedDay.groups.filter((g) => g.kind === activeFilter)
-  }, [selectedDay, activeFilter])
-
   const selectedDayMatchedTickers = useMemo(() => {
     if (!selectedDay) return new Set<string>()
     return matchPortfolio(
@@ -391,6 +394,19 @@ function CalendarContent({
       portfolio
     )
   }, [selectedDay, portfolio])
+
+  // Гость (portfolio.length === 0) всегда видит весь рынок, даже если в localStorage
+  // от прошлого логина осталось pulse_calendar_only_mine = '1'.
+  const effectiveOnlyMine = onlyMine && portfolio.length > 0
+
+  const filteredGroups = useMemo(() => {
+    if (!selectedDay) return []
+    const byKind = activeFilter === ALL_FILTER
+      ? selectedDay.groups
+      : selectedDay.groups.filter((g) => g.kind === activeFilter)
+    if (!effectiveOnlyMine) return byKind
+    return byKind.filter((g) => g.companies.some((c) => selectedDayMatchedTickers.has(c.ticker.toUpperCase())))
+  }, [selectedDay, activeFilter, effectiveOnlyMine, selectedDayMatchedTickers])
 
   const filteredMatchedTickers = useMemo(() => {
     return matchPortfolio(
@@ -450,6 +466,15 @@ function CalendarContent({
       logAnalyticsEvent('calendar_filter_change', { filter })
     },
     []
+  )
+
+  const handleOnlyMineChange = useCallback(
+    (value: boolean) => {
+      if (value === onlyMine) return
+      setOnlyMine(value)
+      logAnalyticsEvent('calendar_only_mine_toggle', { only_mine: value })
+    },
+    [onlyMine]
   )
 
   const handleRefresh = useCallback(() => {
@@ -695,37 +720,70 @@ function CalendarContent({
       </div>
 
       {/* ── Filters ── */}
-      <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-3">
-        {FILTERS.map((filter) => {
-          const isActive = activeFilter === filter
-          const color = filter === 'Все' ? '#00D4FF' : KIND_COLORS[filter]
-          const label =
-            filter === 'Все' ? 'Все' : calendarCopy.filters[filter]
-          return (
+      <div className="flex items-center gap-3 pb-3">
+        <div className="flex gap-2 overflow-x-auto scrollbar-hide flex-1 min-w-0">
+          {FILTERS.map((filter) => {
+            const isActive = activeFilter === filter
+            const color = filter === 'Все' ? '#00D4FF' : KIND_COLORS[filter]
+            const label =
+              filter === 'Все' ? 'Все' : calendarCopy.filters[filter]
+            return (
+              <button
+                key={filter}
+                onClick={() => handleFilterChange(filter)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition-all pointer-events-auto whitespace-nowrap"
+                style={{
+                  background: isActive
+                    ? `${color}1F`
+                    : 'rgba(255, 255, 255, 0.03)',
+                  border: `1px solid ${
+                    isActive ? color : 'rgba(255, 255, 255, 0.08)'
+                  }`,
+                  color: isActive ? color : '#D1D5DB',
+                }}
+              >
+                {filter !== 'Все' && (
+                  <div
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: color }}
+                  />
+                )}
+                {label}
+              </button>
+            )
+          })}
+        </div>
+        {portfolio.length > 0 && (
+          <div
+            role="group"
+            aria-label="Фильтр по портфелю"
+            className="flex items-center flex-shrink-0 rounded-full p-[3px] whitespace-nowrap"
+            style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}
+          >
             <button
-              key={filter}
-              onClick={() => handleFilterChange(filter)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition-all pointer-events-auto whitespace-nowrap"
+              onClick={() => handleOnlyMineChange(false)}
+              aria-pressed={!onlyMine}
+              className="px-3 py-1 rounded-full text-xs font-medium transition-colors"
               style={{
-                background: isActive
-                  ? `${color}1F`
-                  : 'rgba(255, 255, 255, 0.03)',
-                border: `1px solid ${
-                  isActive ? color : 'rgba(255, 255, 255, 0.08)'
-                }`,
-                color: isActive ? color : '#D1D5DB',
+                background: !onlyMine ? 'rgba(0,212,255,0.12)' : 'transparent',
+                color: !onlyMine ? '#00D4FF' : '#9CA3AF',
               }}
             >
-              {filter !== 'Все' && (
-                <div
-                  className="w-1.5 h-1.5 rounded-full"
-                  style={{ backgroundColor: color }}
-                />
-              )}
-              {label}
+              Все события
             </button>
-          )
-        })}
+            <button
+              onClick={() => handleOnlyMineChange(true)}
+              aria-pressed={onlyMine}
+              className="px-3 py-1 rounded-full text-xs font-medium transition-colors"
+              style={{
+                background: onlyMine ? 'rgba(0,212,255,0.12)' : 'transparent',
+                color: onlyMine ? '#00D4FF' : '#9CA3AF',
+              }}
+            >
+              Только моё
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ── Selected day header ── */}
@@ -786,9 +844,13 @@ function CalendarContent({
       >
         {filteredGroups.length === 0 ? (
           <div className="text-sm text-[#6B7280] py-8">
-            {activeFilter === 'Все'
-              ? calendarCopy.emptyDay
-              : calendarCopy.emptyFilter}
+            {effectiveOnlyMine && activeFilter !== ALL_FILTER
+              ? calendarCopy.emptyFilter
+              : effectiveOnlyMine
+                ? calendarCopy.emptyOnlyMine
+                : activeFilter === ALL_FILTER
+                  ? calendarCopy.emptyDay
+                  : calendarCopy.emptyFilter}
           </div>
         ) : (
           filteredGroups.map((group, idx) => {

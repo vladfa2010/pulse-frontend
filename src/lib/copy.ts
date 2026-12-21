@@ -12,6 +12,7 @@ export const calendarCopy = {
   notLoaded: 'Данные календаря пока не загружены',
   emptyDay: 'На этот день событий нет',
   emptyFilter: 'Событий этого типа нет',
+  emptyOnlyMine: 'По вашим бумагам событий нет в этот день',
   filters: {
     all: 'Все',
     'МСФО': 'МСФО',
