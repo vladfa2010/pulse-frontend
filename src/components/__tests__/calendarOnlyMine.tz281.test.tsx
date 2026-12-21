@@ -182,6 +182,21 @@ describe('ТЗ-281: сегмент-контрол «Все события / То
     expect(screen.queryByText('Только моё')).toBeNull()
   })
 
+  it('шапка карточки события сжимаема (min-w-0 / flex-wrap) — статусный бейдж не выталкивается за край на мобилке', async () => {
+    const { container } = renderBlock()
+    await waitFor(() => expect(h4Titles(container)).toEqual(ALL_TITLES))
+    const h4 = container.querySelector('h4')!
+    expect(h4.className).toContain('min-w-0')
+    expect(h4.className).toContain('break-words')
+    const leftCol = h4.parentElement!
+    expect(leftCol.className).toContain('min-w-0')
+    expect(leftCol.className).toContain('flex-wrap')
+    expect(leftCol.className).toContain('flex-1')
+    const kindBadge = leftCol.querySelector('span')!
+    expect(kindBadge.className).toContain('shrink-0')
+    expect(kindBadge.className).toContain('whitespace-nowrap')
+  })
+
   it('logAnalyticsEvent импортирован как мок (защита от случайной отправки в Firebase)', () => {
     expect(vi.isMockFunction(logAnalyticsEvent)).toBe(true)
   })

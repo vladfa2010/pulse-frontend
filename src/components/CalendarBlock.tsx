@@ -923,10 +923,10 @@ function EventGroup({
 
   return (
     <>
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div className="flex items-center gap-2">
+      <div className="flex items-start justify-between gap-2 sm:gap-3 mb-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
           <span
-            className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider"
+            className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider"
             style={{
               background: `${color}1F`,
               color,
@@ -935,7 +935,7 @@ function EventGroup({
           >
             {group.kind}
           </span>
-          <h4 className="text-[13.5px] font-semibold text-white leading-snug">
+          <h4 className="min-w-0 break-words text-[13.5px] font-semibold text-white leading-snug">
             {group.title}
           </h4>
         </div>
