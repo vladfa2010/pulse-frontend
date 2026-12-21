@@ -923,24 +923,19 @@ function EventGroup({
 
   return (
     <>
-      <div className="flex items-start justify-between gap-2 sm:gap-3 mb-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <span
-            className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider"
-            style={{
-              background: `${color}1F`,
-              color,
-              border: `1px solid ${color}40`,
-            }}
-          >
-            {group.kind}
-          </span>
-          <h4 className="min-w-0 break-words text-[13.5px] font-semibold text-white leading-snug">
-            {group.title}
-          </h4>
-        </div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 sm:flex-nowrap sm:items-start sm:gap-3">
         <span
-          className="flex-shrink-0 px-2 py-0.5 rounded text-[10px] font-medium"
+          className="order-1 shrink-0 whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider sm:order-1"
+          style={{
+            background: `${color}1F`,
+            color,
+            border: `1px solid ${color}40`,
+          }}
+        >
+          {group.kind}
+        </span>
+        <span
+          className="order-2 flex-shrink-0 whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-medium sm:order-3"
           style={{
             background:
               group.status === 'expected'
@@ -956,6 +951,9 @@ function EventGroup({
         >
           {calendarCopy.status[group.status]}
         </span>
+        <h4 className="order-3 min-w-0 basis-full break-words text-[13.5px] font-semibold leading-snug text-white sm:order-2 sm:basis-auto sm:flex-1">
+          {group.title}
+        </h4>
       </div>
 
       <div className="space-y-1">

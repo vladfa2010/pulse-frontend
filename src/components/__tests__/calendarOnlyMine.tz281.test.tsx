@@ -182,19 +182,26 @@ describe('ТЗ-281: сегмент-контрол «Все события / То
     expect(screen.queryByText('Только моё')).toBeNull()
   })
 
-  it('шапка карточки события сжимаема (min-w-0 / flex-wrap) — статусный бейдж не выталкивается за край на мобилке', async () => {
+  it('шапка карточки события: на мобилке бейджи в первой строке, заголовок на всю ширину ниже; на десктопе — одна строка', async () => {
     const { container } = renderBlock()
     await waitFor(() => expect(h4Titles(container)).toEqual(ALL_TITLES))
     const h4 = container.querySelector('h4')!
+    const header = h4.parentElement!
+    expect(header.className).toContain('flex-wrap')
+    expect(header.className).toContain('justify-between')
+    expect(header.className).toContain('sm:flex-nowrap')
     expect(h4.className).toContain('min-w-0')
     expect(h4.className).toContain('break-words')
-    const leftCol = h4.parentElement!
-    expect(leftCol.className).toContain('min-w-0')
-    expect(leftCol.className).toContain('flex-wrap')
-    expect(leftCol.className).toContain('flex-1')
-    const kindBadge = leftCol.querySelector('span')!
+    expect(h4.className).toContain('basis-full')
+    expect(h4.className).toContain('sm:basis-auto')
+    expect(h4.className).toContain('sm:flex-1')
+    const kindBadge = header.querySelector('span')!
     expect(kindBadge.className).toContain('shrink-0')
     expect(kindBadge.className).toContain('whitespace-nowrap')
+    const statusBadge = h4.previousElementSibling as HTMLElement
+    expect(statusBadge.tagName).toBe('SPAN')
+    expect(statusBadge.className).toContain('whitespace-nowrap')
+    expect(statusBadge.className).toContain('order-2')
   })
 
   it('logAnalyticsEvent импортирован как мок (защита от случайной отправки в Firebase)', () => {
