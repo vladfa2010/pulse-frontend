@@ -399,6 +399,32 @@ function CalendarContent({
   // от прошлого логина осталось pulse_calendar_only_mine = '1'.
   const effectiveOnlyMine = onlyMine && portfolio.length > 0
 
+  // ТЗ-281 v4: «свои» группы по дням — один проход matchPortfolio вместо вызова на каждый чип.
+  const mineGroupsByDay = useMemo(() => {
+    if (portfolio.length === 0) return null
+    const map = new Map<string, CalendarEventGroup[]>()
+    for (const day of data.days) {
+      const matched = matchPortfolio(day.groups.flatMap((g) => g.companies), portfolio)
+      map.set(day.date, matched.size === 0
+        ? []
+        : day.groups.filter((g) => g.companies.some((c) => matched.has(c.ticker.toUpperCase()))))
+    }
+    return map
+  }, [data.days, portfolio])
+
+  // Ближайший день «своих» событий (от server_date вперёд) с учётом kind-фильтра,
+  // чтобы приглушённый для активного типа день не получал метку «ближ.».
+  const nearestMineDate = useMemo(() => {
+    if (!mineGroupsByDay) return null
+    for (const d of data.days) {
+      if (d.date < data.server_date) continue
+      const mine = mineGroupsByDay.get(d.date) ?? []
+      const visible = activeFilter === ALL_FILTER ? mine : mine.filter((g) => g.kind === activeFilter)
+      if (visible.length > 0) return d.date
+    }
+    return null
+  }, [mineGroupsByDay, data.days, data.server_date, activeFilter])
+
   const filteredGroups = useMemo(() => {
     if (!selectedDay) return []
     const byKind = activeFilter === ALL_FILTER
@@ -637,19 +663,23 @@ function CalendarContent({
           const isToday = day.date === data.server_date
           const isWeekend = day.weekday === 'сб' || day.weekday === 'вс'
           const dayNum = parseLocalDate(day.date).getDate()
+          const stripOnlyMine = effectiveOnlyMine && mineGroupsByDay !== null
+          const mineGroups = mineGroupsByDay?.get(day.date) ?? []
+          const mineVisible = activeFilter === ALL_FILTER
+            ? mineGroups
+            : mineGroups.filter((g) => g.kind === activeFilter)
           const visibleKinds = [
             ...new Set(
-              day.groups
-                .filter((g) => activeFilter === 'Все' || g.kind === activeFilter)
+              (stripOnlyMine ? mineVisible : day.groups)
+                .filter((g) => stripOnlyMine || activeFilter === ALL_FILTER || g.kind === activeFilter)
                 .map((g) => g.kind)
             ),
           ]
-          const hasPortfolioEvents =
-            matchPortfolio(
-              day.groups.flatMap((g) => g.companies),
-              portfolio
-            ).size > 0
-          const dimmed = activeFilter !== 'Все' && visibleKinds.length === 0
+          const hasPortfolioEvents = (mineGroupsByDay?.get(day.date)?.length ?? 0) > 0
+          const dimmed = stripOnlyMine
+            ? mineVisible.length === 0
+            : activeFilter !== ALL_FILTER && visibleKinds.length === 0
+          const isNearestMine = stripOnlyMine && day.date === nearestMineDate
 
           return (
             <button
@@ -676,6 +706,14 @@ function CalendarContent({
                   : 'none',
               }}
             >
+              {stripOnlyMine && (
+                <span
+                  className="block h-3 text-[8px] leading-[12px] font-semibold"
+                  style={{ color: '#34D399' }}
+                >
+                  {isNearestMine ? 'ближ.' : ''}
+                </span>
+              )}
               <span
                 className="text-[10px] uppercase font-medium"
                 style={{

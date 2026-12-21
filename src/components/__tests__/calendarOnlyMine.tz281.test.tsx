@@ -27,6 +27,13 @@ const RESPONSE: CalendarResponse = {
   stale: false,
   days: [
     {
+      date: '2026-12-21',
+      weekday: 'пн',
+      groups: [
+        { title: 'Дивиденды Сбера вчера', kind: 'Дивиденды', status: 'confirmed', companies: [{ name: 'Сбербанк', ticker: 'SBER' }] },
+      ],
+    },
+    {
       date: '2026-12-22',
       weekday: 'вт',
       groups: [
@@ -41,6 +48,13 @@ const RESPONSE: CalendarResponse = {
       weekday: 'ср',
       groups: [
         { title: 'МСФО Газпрома', kind: 'МСФО', status: 'confirmed', companies: [{ name: 'Газпром', ticker: 'GAZP' }] },
+      ],
+    },
+    {
+      date: '2026-12-24',
+      weekday: 'чт',
+      groups: [
+        { title: 'РСБУ Сбера', kind: 'РСБУ', status: 'confirmed', companies: [{ name: 'Сбербанк', ticker: 'SBER' }] },
       ],
     },
   ],
@@ -202,6 +216,82 @@ describe('ТЗ-281: сегмент-контрол «Все события / То
     expect(statusBadge.tagName).toBe('SPAN')
     expect(statusBadge.className).toContain('whitespace-nowrap')
     expect(statusBadge.className).toContain('order-2')
+  })
+
+  it('стрип в режиме «Все события» — прежнее поведение (без «ближ.», полоса портфеля по совпадениям)', async () => {
+    const { container } = renderBlock()
+    await waitFor(() => expect(h4Titles(container)).toEqual(ALL_TITLES))
+
+    const chip = (d: string) => container.querySelector(`[data-date="${d}"]`) as HTMLButtonElement
+    expect(container.textContent).not.toContain('ближ.')
+    expect(chip('2026-12-22').querySelector('.h-3')).toBeNull()
+    expect(chip('2026-12-23').style.opacity).toBe('1')
+    expect(chip('2026-12-22').querySelectorAll('.w-1').length).toBeGreaterThan(0)
+    // Градиентная полоса: на дне с SBER есть, на дне только GAZP — нет
+    expect(chip('2026-12-22').querySelectorAll('div.absolute')).toHaveLength(1)
+    expect(chip('2026-12-23').querySelectorAll('div.absolute')).toHaveLength(0)
+  })
+
+  it('стрип в «Только моё»: чужие дни приглушены и без точек, своё освещено, «ближ.» только на одном ближайшем дне', async () => {
+    const { container } = renderBlock()
+    await waitFor(() => expect(h4Titles(container)).toEqual(ALL_TITLES))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Только моё' }))
+    await waitFor(() => expect(h4Titles(container)).toEqual(['МСФО Сбера', 'СД Сбера']))
+
+    const chip = (d: string) => container.querySelector(`[data-date="${d}"]`) as HTMLButtonElement
+    // Равная высота: маркерный слот фиксированной высоты h-3 во всех чипах
+    for (const d of ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24']) {
+      expect(chip(d).querySelector('.h-3')).not.toBeNull()
+    }
+    // Прошедший день с своим событием (21-е) — не приглушён, но не «ближ.» (оно ищется от server_date вперёд)
+    expect(chip('2026-12-21').style.opacity).toBe('1')
+    expect(chip('2026-12-21').textContent).not.toContain('ближ.')
+    // Сегодня (22-е) — ближайшее с «своими»
+    expect(chip('2026-12-22').style.opacity).toBe('1')
+    expect(chip('2026-12-22').textContent).toContain('ближ.')
+    // Чужой день 23-го — opacity 0.4, 0 точек, нет полосы портфеля
+    expect(chip('2026-12-23').style.opacity).toBe('0.4')
+    expect(chip('2026-12-23').textContent).not.toContain('ближ.')
+    expect(chip('2026-12-23').querySelectorAll('.w-1')).toHaveLength(0)
+    expect(chip('2026-12-23').querySelectorAll('div.absolute')).toHaveLength(0)
+    // Свой день 24-го (РСБУ) — освещён, без «ближ.», одна точка РСБУ
+    expect(chip('2026-12-24').style.opacity).toBe('1')
+    expect(chip('2026-12-24').textContent).not.toContain('ближ.')
+    expect(chip('2026-12-24').querySelectorAll('.w-1')).toHaveLength(1)
+    expect((chip('2026-12-24').querySelector('.w-1') as HTMLElement).style.backgroundColor).toBe('rgb(167, 139, 250)')
+    // «ближ.» ровно одна на весь стрип
+    expect(container.querySelectorAll('.h-3').length).toBe(4)
+  })
+
+  it('стрип «Только моё» + kind-чип: метка «ближ.» переходит на ближайший день с этим типом по моим бумагам', async () => {
+    const { container } = renderBlock()
+    await waitFor(() => expect(h4Titles(container)).toEqual(ALL_TITLES))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Только моё' }))
+    fireEvent.click(screen.getByRole('button', { name: 'РСБУ' }))
+    // Выбранный день остаётся 22-м (без автоскролла/автосмены дня): в нём РСБУ Сбера нет → пустое состояние по типу
+    await screen.findByText('Событий этого типа нет')
+
+    const chip = (d: string) => container.querySelector(`[data-date="${d}"]`) as HTMLButtonElement
+    // 22-е: у Сбера только МСФО/СД, для РСБУ не подходит → приглушён и без «ближ.»
+    expect(chip('2026-12-22').style.opacity).toBe('0.4')
+    expect(chip('2026-12-22').textContent).not.toContain('ближ.')
+    // 24-е: РСБУ Сбера → освещён и получает «ближ.»
+    expect(chip('2026-12-24').style.opacity).toBe('1')
+    expect(chip('2026-12-24').textContent).toContain('ближ.')
+
+    // Клик по 24-му показывает РСБУ Сбера в списке
+    fireEvent.click(chip('2026-12-24'))
+    await waitFor(() => expect(h4Titles(container)).toEqual(['РСБУ Сбера']))
+
+    // Возврат «Все события» при активном чипе «РСБУ» — kind-фильтр сохраняется, стрип в старом режиме
+    fireEvent.click(screen.getByRole('button', { name: 'Все события' }))
+    expect(chip('2026-12-24').querySelector('.h-3')).toBeNull()
+    expect(container.textContent).not.toContain('ближ.')
+    expect(chip('2026-12-23').style.opacity).toBe('0.4') // в старом режиме dim по kind-фильтру РСБУ
+    expect(chip('2026-12-24').style.opacity).toBe('1')
+    expect(h4Titles(container)).toEqual(['РСБУ Сбера'])
   })
 
   it('logAnalyticsEvent импортирован как мок (защита от случайной отправки в Firebase)', () => {
