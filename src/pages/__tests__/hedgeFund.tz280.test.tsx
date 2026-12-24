@@ -91,15 +91,23 @@ describe('ТЗ-280: HedgeFundPage — гейт по тарифу', () => {
     expect(container.textContent).toContain('Premium и Club')
   })
 
-  it('Premium/Club с env → НЕТ автопопапа (блокировщики); открытие по кнопке «Открыть терминал»', () => {
+  it('Premium/Club с env → НЕТ автопопапа (блокировщики); открытие по кнопке «Открыть терминал» (ТЗ-284: SSO launch-токен)', async () => {
     authState.current = { isLoggedIn: true, isLoading: false, user: { subscription: { active: true, plan: 'premium', features: { ai_fund: true } } } }
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const launchUrl = `${TERMINAL_URL}/?launch=sso-jwt`
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ url: launchUrl, expires_in: 600 }) })
+    vi.stubGlobal('fetch', fetchMock)
     render(<HedgeFundPage />)
     expect(openSpy).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('Открыть терминал'))
-    expect(openSpy).toHaveBeenCalledTimes(1)
-    expect(openSpy).toHaveBeenCalledWith(TERMINAL_URL, '_blank', 'noopener')
+    await vi.waitFor(() => expect(openSpy).toHaveBeenCalledTimes(1))
+    expect(openSpy).toHaveBeenCalledWith(launchUrl, '_blank', 'noopener')
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/hedge-fund/launch-token'),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: expect.stringMatching(/^Bearer /) }) })
+    )
     expect(screen.getByText(/Терминал откроется в новой вкладке/)).toBeTruthy()
     openSpy.mockRestore()
+    vi.unstubAllGlobals()
   })
 })
