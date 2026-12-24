@@ -15,9 +15,10 @@ const navLinks = [
   { href: '/cascades', label: 'Каскады' },
   { href: '/calendar', label: 'Календарь' },
   { href: '/portfolio', label: 'Портфель' },
-  // ТЗ-280: «ИИ хедж-фонд» — пункт виден всем; гейт на странице (гость → AuthModal,
-  // Free/Pro → PremiumPromptModal, Premium/Club → терминал в новой вкладке)
-  { href: '/hedge-fund', label: 'ИИ хедж-фонд' },
+  // ТЗ-280: «Хедж-фонд» — пункт виден всем; гейт на странице (гость → AuthModal,
+  // Free/Pro → PremiumPromptModal, Premium/Club → терминал в новой вкладке).
+  // Короткая подпись: полное «ИИ хедж-фонд» в навбаре сворачивается в 3 строки.
+  { href: '/hedge-fund', label: 'Хедж-фонд' },
   // ТЗ-191: гость по клику получает AuthModal (защищённая страница),
   // авторизованный — сразу live-вид текущей недели
   { href: '/reports/weekly', label: 'Репорты', auth: true },

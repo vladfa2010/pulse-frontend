@@ -1,14 +1,15 @@
 /**
  * PULSE — Страница «ИИ хедж-фонд» (ТЗ-280, задачи 7–9)
  *
- * Страница-обёртка без собственного наполнения: гейт + редирект на терминал.
- * Гость → AuthModal; Free/Pro → PremiumPromptModal; Premium/Club → терминал
- * открывается в новой вкладке (VITE_HEDGE_FUND_URL), здесь — заглушка с
- * кнопкой повторного открытия. env не задан → «Блок скоро откроется».
+ * Страница-обёртка без собственного наполнения: гейт + выход на терминал.
+ * Гость → AuthModal (returnUrl сюда); Free/Pro → PremiumPromptModal, после
+ * закрытия — постоянная карточка с CTA в тарифы; Premium/Club → кнопка
+ * «Открыть терминал» (новая вкладка; автопопап из useEffect не делаем —
+ * браузеры блокируют нежестовый window.open). env не задан → «скоро откроется».
  */
 
 import { useEffect, useState } from 'react'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, Loader2 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { isFeatureAccessible } from '@/lib/subscription'
@@ -23,20 +24,12 @@ export default function HedgeFundPage() {
   const { open: openAuthModal } = useAuthModal()
   const hasAccess = isLoggedIn && isFeatureAccessible(user, 'ai_fund')
   const terminalUrl = getTerminalUrl()
-  const [opened, setOpened] = useState(false)
   const [paywallDismissed, setPaywallDismissed] = useState(false)
 
   useEffect(() => {
     if (isAuthLoading) return
-    if (!isLoggedIn) {
-      openAuthModal('register')
-      return
-    }
-    if (hasAccess && terminalUrl && !opened) {
-      window.open(terminalUrl, '_blank', 'noopener')
-      setOpened(true)
-    }
-  }, [isAuthLoading, isLoggedIn, hasAccess, opened, openAuthModal])
+    if (!isLoggedIn) openAuthModal('login', { returnUrl: '/hedge-fund' })
+  }, [isAuthLoading, isLoggedIn, openAuthModal])
 
   const openTerminal = () => {
     if (terminalUrl) window.open(terminalUrl, '_blank', 'noopener')
@@ -52,12 +45,15 @@ export default function HedgeFundPage() {
       </header>
 
       {isAuthLoading ? (
-        <p className="text-sm text-text-muted">Загрузка…</p>
+        <div className="flex items-center gap-2 text-sm text-text-muted">
+          <Loader2 size={14} className="animate-spin" />
+          Загрузка…
+        </div>
       ) : !isLoggedIn ? (
         <div className="rounded-xl border p-6 text-center" style={{ borderColor: 'rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)' }}>
           <p className="text-sm text-text-secondary mb-4">Войдите, чтобы получить доступ к терминалу.</p>
           <button
-            onClick={() => openAuthModal('register')}
+            onClick={() => openAuthModal('login', { returnUrl: '/hedge-fund' })}
             className="px-4 py-2 rounded-xl text-sm font-semibold"
             style={{ background: 'rgba(0,212,255,0.12)', color: '#00D4FF', border: '1px solid rgba(0,212,255,0.25)' }}
           >
@@ -65,7 +61,20 @@ export default function HedgeFundPage() {
           </button>
         </div>
       ) : !hasAccess ? (
-        !paywallDismissed && (
+        paywallDismissed ? (
+          <div className="rounded-xl border p-6 text-center" style={{ borderColor: 'rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)' }}>
+            <p className="text-sm text-text-secondary mb-4">
+              Терминал «ИИ хедж-фонд» доступен на тарифах Premium и Club.
+            </p>
+            <a
+              href="/pricing"
+              className="inline-block px-4 py-2 rounded-xl text-sm font-semibold"
+              style={{ background: 'rgba(0,212,255,0.12)', color: '#00D4FF', border: '1px solid rgba(0,212,255,0.25)' }}
+            >
+              Смотреть тарифы
+            </a>
+          </div>
+        ) : (
           <PremiumPromptModal
             isOpen
             onClose={() => setPaywallDismissed(true)}
@@ -81,7 +90,9 @@ export default function HedgeFundPage() {
         </div>
       ) : (
         <div className="rounded-xl border p-6 text-center" style={{ borderColor: 'rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)' }}>
-          <p className="text-sm text-text-secondary mb-4">Терминал открыт в новой вкладке.</p>
+          <p className="text-sm text-text-secondary mb-4">
+            Терминал откроется в новой вкладке. Если этого не произошло — нажмите кнопку ниже.
+          </p>
           <button
             onClick={openTerminal}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold"

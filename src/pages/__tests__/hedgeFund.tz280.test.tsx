@@ -20,7 +20,13 @@ const { authState, openMock } = vi.hoisted(() => ({
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => authState.current }))
 vi.mock('@/contexts/AuthModalContext', () => ({ useAuthModal: () => ({ open: openMock }) }))
 vi.mock('@/components/PremiumPromptModal', () => ({
-  default: ({ isOpen, title }: any) => (isOpen ? <div data-testid="paywall">{title}</div> : null),
+  default: ({ isOpen, title, onClose }: any) =>
+    isOpen ? (
+      <div data-testid="paywall">
+        <span>{title}</span>
+        <button onClick={onClose}>close</button>
+      </div>
+    ) : null,
 }))
 
 const TERMINAL_URL = 'https://terminal.pulse.inside-trade.ru'
@@ -32,9 +38,9 @@ describe('ТЗ-280: HedgeFundPage — гейт по тарифу', () => {
   })
   afterEach(() => cleanup())
 
-  it('пункт меню «ИИ хедж-фонд» есть в navLinks Navbar (массив общий с бургером)', () => {
+  it('пункт меню «Хедж-фонд» есть в navLinks Navbar (массив общий с бургером)', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src/components/Navbar.tsx'), 'utf8')
-    expect(src).toContain("{ href: '/hedge-fund', label: 'ИИ хедж-фонд' }")
+    expect(src).toContain("{ href: '/hedge-fund', label: 'Хедж-фонд' }")
   })
 
   it('загрузка авторизации → индикатор', () => {
@@ -44,11 +50,11 @@ describe('ТЗ-280: HedgeFundPage — гейт по тарифу', () => {
     expect(openMock).not.toHaveBeenCalled()
   })
 
-  it('гость → AuthModal, без открытия терминала', () => {
+  it('гость → AuthModal с returnUrl, без открытия терминала', () => {
     authState.current = { isLoggedIn: false, isLoading: false, user: null }
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     render(<HedgeFundPage />)
-    expect(openMock).toHaveBeenCalledWith('register')
+    expect(openMock).toHaveBeenCalledWith('login', { returnUrl: '/hedge-fund' })
     expect(openSpy).not.toHaveBeenCalled()
     openSpy.mockRestore()
   })
@@ -74,14 +80,26 @@ describe('ТЗ-280: HedgeFundPage — гейт по тарифу', () => {
     openSpy.mockRestore()
   })
 
-  it('Premium/Club с env → терминал открывается в новой вкладке + кнопка повторного открытия', () => {
+  it('Free: закрытие PremiumPromptModal → постоянная карточка с CTA «Смотреть тарифы» (/pricing)', () => {
+    authState.current = { isLoggedIn: true, isLoading: false, user: { subscription: { active: true, plan: 'free', features: {} } } }
+    const { container } = render(<HedgeFundPage />)
+    expect(screen.getByTestId('paywall')).toBeTruthy()
+    fireEvent.click(screen.getByText('close'))
+    expect(screen.queryByTestId('paywall')).toBeNull()
+    const cta = screen.getByText('Смотреть тарифы').closest('a') as HTMLAnchorElement
+    expect(cta.getAttribute('href')).toBe('/pricing')
+    expect(container.textContent).toContain('Premium и Club')
+  })
+
+  it('Premium/Club с env → НЕТ автопопапа (блокировщики); открытие по кнопке «Открыть терминал»', () => {
     authState.current = { isLoggedIn: true, isLoading: false, user: { subscription: { active: true, plan: 'premium', features: { ai_fund: true } } } }
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     render(<HedgeFundPage />)
-    expect(openSpy).toHaveBeenCalledWith(TERMINAL_URL, '_blank', 'noopener')
-    expect(screen.getByText('Терминал открыт в новой вкладке.')).toBeTruthy()
+    expect(openSpy).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('Открыть терминал'))
-    expect(openSpy).toHaveBeenCalledTimes(2)
+    expect(openSpy).toHaveBeenCalledTimes(1)
+    expect(openSpy).toHaveBeenCalledWith(TERMINAL_URL, '_blank', 'noopener')
+    expect(screen.getByText(/Терминал откроется в новой вкладке/)).toBeTruthy()
     openSpy.mockRestore()
   })
 })
