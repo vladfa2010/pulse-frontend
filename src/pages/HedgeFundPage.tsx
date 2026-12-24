@@ -40,7 +40,7 @@ export default function HedgeFundPage() {
       <header className="mb-6">
         <h1 className="text-2xl font-bold text-text-primary mb-1">ИИ хедж-фонд</h1>
         <p className="text-sm text-text-muted">
-          Терминал автономного фонда: ИИ-агенты исследуют рынок, торгуют (dry-run) и проходят риск-ревью.
+          Терминал автономного фонда: ИИ-агенты исследуют рынок, принимают решения и проходят риск-ревью.
         </p>
       </header>
 
