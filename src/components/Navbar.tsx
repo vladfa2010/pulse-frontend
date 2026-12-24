@@ -11,7 +11,9 @@ const navLinks = [
   { href: '/', label: 'Главная' },
   { href: '/radio', label: 'Радио' },
   { href: '/feed', label: 'Лента' },
-  { href: '/factcheck', label: 'Фактчекинг' },
+  // Короткие подписи в меню (решение владельца 2026-12-24): «Фактчек» и
+  // «Сентимент» — полные названия страниц не менялись.
+  { href: '/factcheck', label: 'Фактчек' },
   { href: '/cascades', label: 'Каскады' },
   { href: '/calendar', label: 'Календарь' },
   { href: '/portfolio', label: 'Портфель' },
@@ -22,7 +24,7 @@ const navLinks = [
   // ТЗ-191: гость по клику получает AuthModal (защищённая страница),
   // авторизованный — сразу live-вид текущей недели
   { href: '/reports/weekly', label: 'Репорты', auth: true },
-  { href: '/activity-map', label: 'Новостная активность' },
+  { href: '/activity-map', label: 'Сентимент' },
   { href: '/sentiment', label: 'Индекс настроения' },
   { href: '/education', label: 'Знания' },
   { href: '/pricing', label: 'Тарифы' },
