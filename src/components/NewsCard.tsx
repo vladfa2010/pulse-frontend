@@ -454,13 +454,6 @@ export default function NewsCard({ article, index = 0, tagLabel, tagsMap, varian
               )}
             </div>
             <div className="flex items-center gap-1.5">
-              {/* TZ-283: точка непрочитанного (зона «Вы не видели») */}
-              {unreadDot && (
-                <span
-                  aria-label="Не прочитано"
-                  style={{ width: 6, height: 6, borderRadius: '50%', background: '#00D4FF', boxShadow: '0 0 6px rgba(0,212,255,.7)', flex: 'none' }}
-                />
-              )}
               <span className="text-[10px] text-text-muted truncate max-w-[130px]" title={displayNewsSource(article)}>{displayNewsSource(article)}</span>
               {/* Чип каскада — в одну линию с источником */}
               {hasCascade && cascadeChip}
@@ -640,6 +633,13 @@ export default function NewsCard({ article, index = 0, tagLabel, tagsMap, varian
         {/* Bottom meta */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[10px] text-text-muted">
+            {/* TZ-283: точка непрочитанного (зона «Вы не видели» тег-ленты) */}
+            {unreadDot && (
+              <span
+                aria-label="Не прочитано"
+                style={{ width: 6, height: 6, borderRadius: '50%', background: '#00D4FF', boxShadow: '0 0 6px rgba(0,212,255,.7)', flex: 'none' }}
+              />
+            )}
             <span className="truncate max-w-[130px]" title={displayNewsSource(article)}>{displayNewsSource(article)}</span>
             <span>·</span>
             <span>{timeAgo}</span>
