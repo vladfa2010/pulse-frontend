@@ -32,7 +32,7 @@ import { api } from '@/lib/api'
 import { logAnalyticsEvent } from '@/lib/analytics'
 import { useNewsChartPrefetch } from '@/hooks/useNewsChartPrefetch'
 import { buildFeedParams, parseFeedParams } from '@/lib/feedParams'
-import { ArrowLeft, Newspaper, Search, X } from 'lucide-react'
+import { ArrowLeft, Newspaper, Search, X, Check } from 'lucide-react'
 import NewsCard from '@/components/NewsCard'
 // ТЗ-214: карусель курсов в выдаче поиска — общий CourseCard с витрины
 import CourseCard, { type CourseCardData } from '@/components/CourseCard'
@@ -91,6 +91,18 @@ function SearchSectionHeader({ label, count, note, cyan }: { label: string; coun
       <span className="hidden sm:block text-[11px]" style={{ color: '#6B7280' }}>{note}</span>
     </div>
   )
+}
+
+// TZ-283: «История» — относительное время строк («2 дня назад»), как в мокапе v21
+function relTime(iso: string): string {
+  const diffMin = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
+  if (diffMin < 60) return `${diffMin} мин назад`
+  const diffH = Math.round(diffMin / 60)
+  if (diffH < 24) return `${diffH} ч назад`
+  const diffD = Math.round(diffH / 24)
+  if (diffD === 1) return 'вчера'
+  if (diffD < 7) return `${diffD} дня назад`
+  return new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })
 }
 
 export default function NewsFeed() {
@@ -372,8 +384,20 @@ export default function NewsFeed() {
     api.post(`/news/${article.id}/read`, {}).catch(() => {})
     // ТЗ-260 Задача 7: пометка прочитанным → бейджи облака на главной
     queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
-    // TZ-283: счётчики пилюль тег-ленты (unread_count в /user/tags, кэш 60 с на бэке)
-    queryClient.invalidateQueries({ queryKey: ['userTags'] })
+    // TZ-283: счётчик пилюли и зоны страницы тега — локально (теги в локальном
+    // стейте, не React Query): декремент бейджа, перенос карточки непрочитанного → история
+    if (activeTagId) {
+      setTags(prev => prev.map(t =>
+        t.tag_id === activeTagId && (t.unread_count ?? 0) > 0
+          ? { ...t, unread_count: (t.unread_count ?? 1) - 1 }
+          : t
+      ))
+      setUnseenArticles(prev => {
+        if (!prev.some(a => a.id === article.id)) return prev
+        setHistoryArticles(h => [article, ...h.filter(a => a.id !== article.id)].slice(0, 50))
+        return prev.filter(a => a.id !== article.id)
+      })
+    }
     // ТЗ-274: fallback на id, пока slug не проставлен
     navigate(`/news/${article.slug || article.id}`, { state: { background: location } })
   }
@@ -534,14 +558,28 @@ export default function NewsFeed() {
           <>
             <div className="mt-2" />
             <TagChartBlock tagId={activeTagId} tagName={activeTagName} />
-            <TagWeeklySummary tagId={activeTagId} />
+            <TagWeeklySummary tagId={activeTagId} tagName={activeTagName} />
+            {/* loading зон ленты, пока грузятся /unread + /history */}
+            {!historyLoaded && (
+              <div className="flex items-center justify-center py-8">
+                <div className="w-6 h-6 border-2 border-[#00D4FF] border-t-transparent rounded-full animate-spin" />
+              </div>
+            )}
             <TagActivityBlock
               tagId={activeTagId}
               tagName={activeTagName}
               onOpenArticle={(a) => {
                 api.post(`/news/${a.id}/read`, {}).catch(() => {})
                 queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
-                queryClient.invalidateQueries({ queryKey: ['userTags'] })
+                // TZ-283: локальный декремент пилюли + уборка из «Вы не видели»
+                if (activeTagId) {
+                  setTags(prev => prev.map(t =>
+                    t.tag_id === activeTagId && (t.unread_count ?? 0) > 0
+                      ? { ...t, unread_count: (t.unread_count ?? 1) - 1 }
+                      : t
+                  ))
+                  setUnseenArticles(prev => prev.filter(x => x.id !== a.id))
+                }
                 navigate(`/news/${a.slug || a.id}`, { state: { background: location } })
               }}
             />
@@ -566,14 +604,15 @@ export default function NewsFeed() {
                         dataAttrs={{ 'data-newsfeed-card': article.id }}
                         className="cursor-pointer"
                       >
-                        <NewsCard article={article} index={i} tagsMap={tagsMap} showChart={true} materials={materialsById[article.id]} />
+                        <NewsCard article={article} index={i} tagsMap={tagsMap} showChart={true} materials={materialsById[article.id]} unreadDot />
                       </CascadeStackCard>
                     ))}
                   </div>
                 </>
               ) : historyLoaded && historyArticles.length > 0 ? (
-                // всё прочитано — тонкая строка-подсказка, секция скрыта
+                // всё прочитано — тонкая строка-подсказка, секция скрыта (мокап: зелёная галка)
                 <div className="tf-note-line" style={{ margin: '0 2px' }}>
+                  <Check size={14} style={{ color: '#34D399', flex: 'none' }} />
                   По этому тегу всё прочитано — ниже история
                 </div>
               ) : null}
@@ -585,7 +624,7 @@ export default function NewsFeed() {
                 <SearchSectionHeader
                   label="История"
                   count={historyArticles.length}
-                  note="последние 50"
+                  note="уже просмотрено · притушено · последние 50"
                 />
                 {historyArticles.map(article => (
                   <div
@@ -610,14 +649,7 @@ export default function NewsFeed() {
                     <span className="tf-hist-meta">
                       <span>{article.source || '—'}</span>
                       <span>·</span>
-                      <span>
-                        {new Date(article.published_at).toLocaleString('ru-RU', {
-                          day: '2-digit',
-                          month: '2-digit',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
+                      <span>{relTime(article.published_at)}</span>
                     </span>
                   </div>
                 ))}

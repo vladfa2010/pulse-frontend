@@ -281,6 +281,7 @@ export default function MarketDataTab() {
                         times={testResult.chart.times}
                         ohlc={testResult.chart.ohlc}
                         volumes={testResult.chart.volumes}
+                        height={320}
                       />
                     </div>
                   )}

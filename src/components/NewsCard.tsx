@@ -32,6 +32,8 @@ interface NewsCardProps {
   onCascadeClick?: (clusterId: string) => void
   // ТЗ-229: счётчики материалов к новости (уроки+курсы по смыслу) — чип «по теме»
   materials?: { lessons: number; courses: number }
+  // TZ-283: точка непрочитанного в мета-строке (зона «Вы не видели» тег-ленты)
+  unreadDot?: boolean
 }
 
 const sentimentConfig = {
@@ -184,7 +186,7 @@ function PendingChip() {
   )
 }
 
-export default function NewsCard({ article, index = 0, tagLabel, tagsMap, variant = 'portrait', ambientStyle, showChart = false, onCascadeClick, highlightQuery, materials }: NewsCardProps) {
+export default function NewsCard({ article, index = 0, tagLabel, tagsMap, variant = 'portrait', ambientStyle, showChart = false, onCascadeClick, highlightQuery, materials, unreadDot = false }: NewsCardProps) {
   const tagsResult = formatTags(article, tagsMap)
   const allTags = tagsResult?.display || tagLabel || null
   const allTagsFull = tagsResult?.full || tagLabel || null
@@ -452,6 +454,13 @@ export default function NewsCard({ article, index = 0, tagLabel, tagsMap, varian
               )}
             </div>
             <div className="flex items-center gap-1.5">
+              {/* TZ-283: точка непрочитанного (зона «Вы не видели») */}
+              {unreadDot && (
+                <span
+                  aria-label="Не прочитано"
+                  style={{ width: 6, height: 6, borderRadius: '50%', background: '#00D4FF', boxShadow: '0 0 6px rgba(0,212,255,.7)', flex: 'none' }}
+                />
+              )}
               <span className="text-[10px] text-text-muted truncate max-w-[130px]" title={displayNewsSource(article)}>{displayNewsSource(article)}</span>
               {/* Чип каскада — в одну линию с источником */}
               {hasCascade && cascadeChip}

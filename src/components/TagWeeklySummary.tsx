@@ -16,14 +16,18 @@ interface WeeklySummaryPayload {
 }
 
 function formatRange(start: string, end: string): string {
-  const fmt = (iso: string) => {
-    const [y, m, d] = iso.split('-')
-    return `${d}.${m}.${y}`
+  // Мокап v21: «Нефть · 19–24 дек» (компактный диапазон; разворот на стыке месяцев)
+  const s = new Date(`${start}T00:00:00Z`)
+  const e = new Date(`${end}T00:00:00Z`)
+  const fmtDay = (d: Date) => String(d.getUTCDate()).padStart(2, '0')
+  const fmtMonth = (d: Date) => d.toLocaleDateString('ru-RU', { month: 'short', timeZone: 'UTC' }).replace('.', '')
+  if (s.getUTCMonth() === e.getUTCMonth()) {
+    return `${fmtDay(s)}–${fmtDay(e)} ${fmtMonth(e)}`
   }
-  return `${fmt(start)} — ${fmt(end)}`
+  return `${fmtDay(s)} ${fmtMonth(s)} — ${fmtDay(e)} ${fmtMonth(e)}`
 }
 
-export default function TagWeeklySummary({ tagId }: { tagId: string }) {
+export default function TagWeeklySummary({ tagId, tagName }: { tagId: string; tagName: string }) {
   const [payload, setPayload] = useState<WeeklySummaryPayload | null>(null)
   const [open, setOpen] = useState(false)
 
@@ -45,7 +49,7 @@ export default function TagWeeklySummary({ tagId }: { tagId: string }) {
       <div className={`wsum${open ? ' open' : ''}`}>
         <div className="wsum-head">
           <span className="wsum-label">Итоги недели</span>
-          <span className="wsum-range">{formatRange(payload.week_start, payload.week_end)}</span>
+          <span className="wsum-range">{tagName} · {formatRange(payload.week_start, payload.week_end)}</span>
           {payload.bullets.length > 3 && (
             <button type="button" className="wsum-toggle" onClick={() => setOpen(!open)}>
               {open ? 'Свернуть' : 'Развернуть'}

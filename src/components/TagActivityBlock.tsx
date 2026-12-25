@@ -2,14 +2,15 @@
  * TZ-283 Задача 5 (frontend) — «Активность по тегу · 90 дней» (мокап v21).
  * По образцу admin/TagMarketTimeline.tsx: ECharts динамический импорт (общий
  * чанк, main-бандл не растёт), двойной грид (свечи / столбцы новостей),
- * dataZoom, клик по столбцу → панель дня. Данные — публичные обёртки
- * /api/news/tags/:id/activity и /articles (auth). 404 no_instrument → блок не
- * рендерится (родитель); 503 → плашка техработ Finam.
+ * dataZoom, клик по столбцу → панель дня (повторный клик — сворачивает).
+ * Данные — публичные обёртки /api/news/tags/:id/activity и /articles (auth).
+ * 404 no_instrument → блок не рендерится (родитель); 503 → плашка техработ Finam.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { api } from '@/lib/api'
+import FinamStatusBadge from '@/components/FinamStatusBadge'
 
 interface ActivityPayload {
   ticker: string
@@ -42,6 +43,8 @@ function dayOf(iso: string): string {
   return iso.slice(0, 10)
 }
 
+const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
+
 export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Props) {
   const chartRef = useRef<HTMLDivElement>(null)
   const instanceRef = useRef<any>(null)
@@ -67,10 +70,28 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
     return () => { cancelled = true }
   }, [tagId])
 
-  // ─── ECharts init ──────────────────────────────────────────────────────
-  // deps: [payload] — canvas монтируется только когда данные пришли
-  // (до этого ref=null и эффект выходит); повторный вход не случается,
-  // т.к. payload не меняется после загрузки.
+  // ─── выборка дня: тогл через функциональный setState (устойчиво к
+  // stale closure — обработчик клика графика регистрируется один раз) ─────
+  const handleBarClick = (date: string) => {
+    setSelectedDate(prev => (prev === date ? null : date))
+  }
+
+  // статьи выбранного дня — отдельным эффектом по selectedDate
+  useEffect(() => {
+    if (!selectedDate) {
+      setArticles([])
+      return
+    }
+    let cancelled = false
+    setArticlesLoading(true)
+    api.get(`/news/tags/${encodeURIComponent(tagId)}/articles?date=${selectedDate}`)
+      .then((data: any) => { if (!cancelled) setArticles(data.articles || []) })
+      .catch((err) => console.error('[TagActivityBlock] articles error:', err))
+      .finally(() => { if (!cancelled) setArticlesLoading(false) })
+    return () => { cancelled = true }
+  }, [selectedDate, tagId])
+
+  // ─── ECharts init (canvas монтируется с данными) ───────────────────────
   useEffect(() => {
     if (!payload || !chartRef.current) return
     let disposed = false
@@ -81,7 +102,7 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
       instanceRef.current = instance
       instance.on('click', (params: any) => {
         if (params?.componentType === 'series' && params?.seriesName === 'Новости' && typeof params?.name === 'string') {
-          handleSelectDay(params.name)
+          handleBarClick(params.name)
         }
       })
       setChartReady(true)
@@ -99,22 +120,6 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payload])
 
-  // ─── выборка дня (клик по столбцу; повторный клик — сворачивает) ────────
-  const handleSelectDay = (date: string) => {
-    if (selectedDate === date) {
-      setSelectedDate(null)
-      setArticles([])
-      return
-    }
-    setSelectedDate(date)
-    setArticles([])
-    setArticlesLoading(true)
-    api.get(`/news/tags/${encodeURIComponent(tagId)}/articles?date=${date}`)
-      .then((data: any) => setArticles(data.articles || []))
-      .catch((err) => console.error('[TagActivityBlock] articles error:', err))
-      .finally(() => setArticlesLoading(false))
-  }
-
   // ─── option ────────────────────────────────────────────────────────────
   const chartStats = useMemo(() => payload?.news_daily ?? [], [payload])
   const candles = useMemo(() => {
@@ -125,6 +130,7 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
   useEffect(() => {
     if (!chartReady || !echartsRef.current || !instanceRef.current) return
     const chart = instanceRef.current
+    const ticker = payload?.ticker ?? ''
     const newsMap = new Map(chartStats.map(d => [d.day, d.count]))
     const candleMap = new Map(candles.map(c => [c.date, c.ohlc]))
     const axisDays = Array.from(new Set([...candleMap.keys(), ...newsMap.keys()])).sort()
@@ -164,7 +170,12 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
           scale: true,
           boundaryGap: false,
           axisLine: { lineStyle: { color: '#333' } },
-          axisLabel: { color: '#6B7280', fontSize: 10 },
+          // мокап v21: подписи — первые дни месяцев («дек», «ноя»), не плотные даты
+          axisLabel: {
+            color: '#6B7280',
+            fontSize: 10,
+            formatter: (v: string) => (v.endsWith('-01') ? MONTHS_SHORT[Number(v.slice(5, 7)) - 1] : ''),
+          },
           splitLine: { show: false },
         },
         {
@@ -201,7 +212,7 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
       ],
       series: [
         {
-          name: 'MOEX',
+          name: ticker,
           type: 'candlestick',
           data: candleData,
           itemStyle: {
@@ -231,7 +242,7 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
         },
       ],
     }, true)
-  }, [candles, chartStats, chartReady])
+  }, [candles, chartStats, chartReady, payload])
 
   if (error === 'no_instrument') return null
   if (!payload && !error) {
@@ -246,9 +257,26 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
 
   return (
     <div className="tf-section">
+      {/* Мокап v21: секционная шапка с подсказкой об интерактивности столбцов */}
+      <div className="flex items-center gap-3" style={{ margin: '0 2px 14px' }}>
+        <span className="text-[11px] font-bold uppercase" style={{ letterSpacing: '.14em', color: '#9CA3AF' }}>
+          Активность по тегу
+        </span>
+        <div
+          className="flex-1"
+          style={{ height: 1, background: 'linear-gradient(90deg, rgba(255,255,255,.14), rgba(255,255,255,.03) 70%, transparent)' }}
+        />
+        <span className="hidden sm:block text-[11px]" style={{ color: '#6B7280' }}>
+          {payload?.days ?? 90} дней · клик по столбцу — день в деталях
+        </span>
+      </div>
       <div className="tf-act">
         <div className="tf-act-head">
-          <span className="tf-act-ticker">{payload?.ticker}</span>
+          {/* Мокап v21: «{тикер} · {биржа}» */}
+          <span className="tf-act-ticker">
+            {payload?.ticker ?? '…'}
+            {payload?.exchange ? ` · ${payload.exchange}` : ''}
+          </span>
           <span className="tf-act-sub">
             свечи — Finam · столбцы — новости тега «{tagName}»
           </span>
@@ -257,7 +285,12 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
           )}
         </div>
         {error === 'market_unavailable' ? (
-          <div className="tf-note-line">Рыночные данные Finam временно недоступны (техработы до 06:15 МСК)</div>
+          <div className="tf-note-line">
+            <FinamStatusBadge finam={{ ok: true, ms: 0, error: 'maintenance' }} />
+            <span>график активности временно недоступен</span>
+          </div>
+        ) : error === 'unknown' ? (
+          <div className="tf-note-line">Не удалось загрузить активность по тегу</div>
         ) : (
           <>
             <div ref={chartRef} className="tf-act-canvas" />
@@ -272,7 +305,7 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
                   </span>
                   <button
                     type="button"
-                    onClick={() => { setSelectedDate(null); setArticles([]) }}
+                    onClick={() => setSelectedDate(null)}
                     className="p-1 rounded hover:bg-white/5"
                     aria-label="Закрыть"
                   >

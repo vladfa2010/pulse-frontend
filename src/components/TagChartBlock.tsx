@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '@/lib/api'
 import CandleChart from '@/components/CandleChart'
+import FinamStatusBadge from '@/components/FinamStatusBadge'
 
 interface TagChartPayload {
   ticker: string
@@ -29,7 +30,8 @@ const TF_LABEL: Record<Tf, string> = {
   d: 'дневные свечи · Finam · метки — новости тега',
   m: 'месячные свечи · Finam · метки — новости тега',
 }
-const TF_TAG: Record<Tf, string> = { '5m': '5м', d: 'Д', m: 'М' }
+// Мокап v21: «5 минут» / «День» / «Месяц»
+const TF_TAG: Record<Tf, string> = { '5m': '5 минут', d: 'День', m: 'Месяц' }
 
 export default function TagChartBlock({ tagId, tagName }: { tagId: string; tagName: string }) {
   const navigate = useNavigate()
@@ -94,7 +96,8 @@ export default function TagChartBlock({ tagId, tagName }: { tagId: string; tagNa
   }
 
   if (!first) {
-    // все три ТФ в ошибке/пусто — заглушка «нет данных за период»
+    // все три ТФ упали с ошибкой провайдера (типично — техокно Finam):
+    // показываем плашку техработ, а не пустоту (мокап/спека 6.4)
     const anyLoading = TF_ORDER.some(tf => data[tf] === 'loading')
     if (anyLoading) {
       return (
@@ -105,6 +108,18 @@ export default function TagChartBlock({ tagId, tagName }: { tagId: string; tagNa
         </div>
       )
     }
+    const allError = TF_ORDER.every(tf => data[tf] === 'error')
+    if (allError) {
+      return (
+        <div className="tf-section">
+          <div className="tf-note-line">
+            <FinamStatusBadge finam={{ ok: true, ms: 0, error: 'maintenance' }} />
+            <span>график инструмента временно недоступен</span>
+          </div>
+        </div>
+      )
+    }
+    // 404 no_instrument / нет данных — блок целиком не рендерится (спека 6.4)
     return null
   }
 
@@ -114,8 +129,9 @@ export default function TagChartBlock({ tagId, tagName }: { tagId: string; tagNa
   return (
     <div className="tf-section">
       <div className="tf-chart-head">
+        {/* Мокап v21: акцент на тикере — «Нефть · **BNO**» */}
         <span className="tf-chart-title">
-          <b>{tagName}</b> · {first.ticker}
+          {tagName} · <b>{first.ticker}</b>
         </span>
         <span className="tf-chart-sub">{TF_LABEL[TF_ORDER[activeSlide]]}</span>
         <span className="tf-chart-price">
@@ -141,7 +157,7 @@ export default function TagChartBlock({ tagId, tagName }: { tagId: string; tagNa
                     volumes={payload.volumes}
                     marks={payload.news_markers
                       .filter(m => m.slug)
-                      .map(m => ({ time: m.published_at, onClick: () => navigate(`/news/${m.slug}`) }))}
+                      .map(m => ({ time: m.published_at, title: m.title, onClick: () => navigate(`/news/${m.slug}`) }))}
                   />
                 </div>
               )}

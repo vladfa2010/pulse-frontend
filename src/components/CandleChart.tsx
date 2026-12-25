@@ -10,7 +10,7 @@ interface Props {
   markTime?: string // TZ-3: ISO timestamp of the news publication; nearest candle gets an amber dot
   // TZ-283: множественные метки (график тега) — янтарные точки на хаях свечей,
   // клик открывает новость. markTime остаётся для совместимости (карточка новости).
-  marks?: { time: string; onClick?: () => void }[]
+  marks?: { time: string; title?: string; onClick?: () => void }[]
   timezone?: string // TZ-3.1: IANA timezone for axis labels (default Europe/Moscow for admin charts)
   interactive?: boolean // ТЗ-113: дефолт true (админка); false — статичная иллюстрация в карточке
 }
@@ -49,7 +49,13 @@ function CandleChart({ times, ohlc, volumes, height, markTime, marks, timezone =
       symbolSize: 9,
       itemStyle: { color: '#F59E0B', borderColor: '#0A0A0A', borderWidth: 1.5 },
       label: { show: false },
-      tooltip: { formatter: 'момент новости' },
+      // TZ-283: тултип метки — title новости (по dataIndex в массиве marks)
+      tooltip: {
+        formatter: (p: any) => {
+          const title = marksList?.[p?.dataIndex]?.title
+          return title ? `<div style="max-width:280px;white-space:normal">${title}</div>` : 'момент новости'
+        },
+      },
       data,
     }
   }, [times, ohlc, markTime, marks])
