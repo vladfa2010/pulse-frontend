@@ -12,6 +12,9 @@ interface YearGridProps {
   hoveredDate?: string | null
   onHoverDate?: (date: string | null) => void
   onSelectDate?: (date: string) => void
+  /** TZ-287: акцентная обводка ячейки «сегодня» (рамка даже при stories=0).
+   *  Без пропа — без рамки (дефолт /activity-map не меняется). */
+  todayDate?: string
 }
 
 const WEEKDAY_LABELS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
@@ -25,6 +28,7 @@ export default function YearGrid({
   hoveredDate,
   onHoverDate,
   onSelectDate,
+  todayDate,
 }: YearGridProps) {
   const weeks = useMemo(() => {
     const result: HeatmapCell[][] = []
@@ -114,11 +118,12 @@ export default function YearGrid({
                   const color = getOverlayColor(cell, quantiles, overlay)
                   const isHovered = hoveredMonday !== null && weekMondayOf(cell.date) === hoveredMonday
                   const isDimmed = hoveredMonday !== null && weekMondayOf(cell.date) !== hoveredMonday
+                  const isToday = todayDate != null && cell.date === todayDate
                   return (
                     <button
                       key={cell.date}
                       type="button"
-                      title={`${cell.date}: ${cell.stories} новостей`}
+                      title={`${cell.date}: ${cell.stories} новостей${isToday ? ' · сегодня' : ''}`}
                       onMouseEnter={() => onHoverDate?.(cell.date)}
                       onMouseLeave={() => onHoverDate?.(null)}
                       onClick={() => onSelectDate?.(cell.date)}
@@ -126,7 +131,11 @@ export default function YearGrid({
                       style={{
                         borderRadius: radius,
                         backgroundColor: color.bg,
-                        boxShadow: isHovered ? color.glow || 'none' : 'none',
+                        // hover-свечение недели + рамка «сегодня» (TZ-287) суммируются
+                        boxShadow: [
+                          isHovered ? color.glow || 'none' : null,
+                          isToday ? '0 0 0 1.5px #00D4FF' : null,
+                        ].filter(Boolean).join(', ') || 'none',
                         transform: isHovered ? 'scale(1.15)' : 'scale(1)',
                         opacity: isDimmed ? 0.35 : 1,
                       }}

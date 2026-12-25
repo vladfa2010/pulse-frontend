@@ -46,6 +46,8 @@ import PremiumPromptModal from '@/components/PremiumPromptModal'
 import TagChartBlock from '@/components/TagChartBlock'
 import TagWeeklySummary from '@/components/TagWeeklySummary'
 import TagActivityBlock from '@/components/TagActivityBlock'
+// TZ-287: «Активность за год» — годовая гит-сетка новостей тега (мокап v22)
+import TagYearActivityBlock from '@/components/TagYearActivityBlock'
 import SearchLessonCard from '@/components/SearchLessonCard'
 import type { SearchLesson } from '@/components/SearchLessonCard'
 import type { NewsArticle } from '@/types/news'
@@ -652,6 +654,36 @@ export default function NewsFeed() {
                 api.post(`/news/${a.id}/read`, {}).catch(() => {})
                 queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
                 // TZ-283: локальный декремент пилюли + перенос «Вы не видели» → «История»
+                if (activeTagId) {
+                  setTags(prev => prev.map(t =>
+                    t.tag_id === activeTagId && (t.unread_count ?? 0) > 0
+                      ? { ...t, unread_count: (t.unread_count ?? 1) - 1 }
+                      : t
+                  ))
+                  const wasUnseen = unseenArticles.some(x => x.id === a.id)
+                  setUnseenArticles(prev => prev.filter(x => x.id !== a.id))
+                  if (wasUnseen) {
+                    const historyEntry = {
+                      id: a.id,
+                      slug: a.slug,
+                      title_ru: a.title,
+                      source: a.source,
+                      published_at: a.published_at,
+                    } as NewsArticle
+                    setHistoryArticles(h => [historyEntry, ...h.filter(x => x.id !== a.id)].slice(0, 50))
+                  }
+                }
+                navigate(`/news/${a.slug || a.id}`, { state: { background: location } })
+              }}
+            />
+            {/* TZ-287: «Активность за год» — годовая сетка в стиле GitHub; не
+                зависит от маппинга инструмента, гостю виден, пустой тег → нет блока */}
+            <TagYearActivityBlock
+              tagId={activeTagId}
+              tagName={activeTagName}
+              onOpenArticle={(a) => {
+                api.post(`/news/${a.id}/read`, {}).catch(() => {})
+                queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
                 if (activeTagId) {
                   setTags(prev => prev.map(t =>
                     t.tag_id === activeTagId && (t.unread_count ?? 0) > 0
