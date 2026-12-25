@@ -30,7 +30,7 @@ function MonsterRows({ rows, updatedAt }: { rows: MonsterRow[]; updatedAt: strin
           </div>
         );
       })}
-      {ordered.length === 0 ? <div className="mm-empty">Ожидаем данные фабрики…</div> : null}
+      {ordered.length === 0 ? <div className="mm-empty">Ожидаем данные…</div> : null}
     </>
   );
 }

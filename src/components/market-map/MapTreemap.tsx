@@ -205,7 +205,7 @@ export default function MapTreemap({ rows, hotRatios, myTickers, emptyHint, vari
 
   return (
     <div className={variant === 'widget' ? 'mm-tmap mm-tmap--widget' : 'mm-tmap'} ref={ref}>
-      {rows.length === 0 ? <div className="mm-tmap-empty">{emptyHint ?? 'Ожидаем данные фабрики…'}</div> : null}
+      {rows.length === 0 ? <div className="mm-tmap-empty">{emptyHint ?? 'Ожидаем данные…'}</div> : null}
       {rects.map((rect) => {
         const row = rowsBySymbol.get(rect.key);
         if (!row) return null;

@@ -46,7 +46,7 @@ function Section({ title, rows, kind }: { title: string; rows: VolumeRow[]; kind
           />
         );
       })}
-      {sorted.length === 0 ? <div className="mm-empty">Ожидаем данные фабрики…</div> : null}
+      {sorted.length === 0 ? <div className="mm-empty">Ожидаем данные…</div> : null}
     </>
   );
 }
