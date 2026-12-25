@@ -22,6 +22,8 @@ interface MapTreemapProps {
   /** null — без авторизации/без тегов: без ВАШ и без приглушения. */
   myTickers: Set<string> | null;
   emptyHint?: string;
+  /** ТЗ-285: виджет главной — tmap 430px (мобайл 100vw/max 460 как на странице). */
+  variant?: 'page' | 'widget';
 }
 
 /** fmtP из мокапа: знак +/− (U+2212), запятая, два знака. */
@@ -166,7 +168,7 @@ function Tile({
   );
 }
 
-export default function MapTreemap({ rows, hotRatios, myTickers, emptyHint }: MapTreemapProps) {
+export default function MapTreemap({ rows, hotRatios, myTickers, emptyHint, variant = 'page' }: MapTreemapProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
 
@@ -202,7 +204,7 @@ export default function MapTreemap({ rows, hotRatios, myTickers, emptyHint }: Ma
   const hasMine = myTickers !== null && myTickers.size > 0;
 
   return (
-    <div className="mm-tmap" ref={ref}>
+    <div className={variant === 'widget' ? 'mm-tmap mm-tmap--widget' : 'mm-tmap'} ref={ref}>
       {rows.length === 0 ? <div className="mm-tmap-empty">{emptyHint ?? 'Ожидаем данные фабрики…'}</div> : null}
       {rects.map((rect) => {
         const row = rowsBySymbol.get(rect.key);

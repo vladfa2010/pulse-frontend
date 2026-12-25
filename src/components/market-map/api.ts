@@ -14,6 +14,8 @@ export interface LeaderMapRow {
   news24: number;
   /** Платформенное имя тега (user_defined_tags.tag_name) для /feed?tag=. */
   tag: string | null;
+  /** ТЗ-285: symbol без суффикса '@<MIC>' (нормализация на бэкенде). */
+  ticker: string;
 }
 
 export interface VolumeRow {

@@ -71,6 +71,7 @@ import WeekOverviewWidget from '@/components/home/WeekOverviewWidget' // ТЗ-19
 import HeroAnimation from '@/components/HeroAnimation'
 import FreezeTagsBanner from '@/components/FreezeTagsBanner'
 import MarketPulseMini from '@/components/heatmap/MarketPulseMini'
+import MarketMapWidget from '@/components/home/MarketMapWidget'
 import LazyRender from '@/components/LazyRender'
 import FeaturesCarousel from '@/components/home/FeaturesCarousel'
 import SuperpowerVideoBanner from '@/components/home/SuperpowerVideoBanner'
@@ -1259,6 +1260,13 @@ export default function Home() {
       {/* ТЗ-48: ленивый маунт — запрос /news_heatmap уходит только при приближении блока к вьюпорту */}
       <LazyRender>
         <MarketPulseMini />
+      </LazyRender>
+
+      {/* ==================== MARKET MAP WIDGET (ТЗ-285) ==================== */}
+      {/* Ленивый маунт (LazyRender, НЕ React.lazy) + поллинг 60с только в viewport
+          (IntersectionObserver внутри виджета). Ошибка API — блок скрывается молча. */}
+      <LazyRender>
+        <MarketMapWidget />
       </LazyRender>
 
       {/* ==================== TODAY CALENDAR ==================== */}
