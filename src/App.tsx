@@ -31,6 +31,7 @@ const PaymentReturn = lazy(() => import('./pages/PaymentReturn'))
 const SentimentIndex = lazy(() => import('./pages/SentimentIndex'))
 const DownloadPage = lazy(() => import('./pages/DownloadPage'))
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage'))
+const MarketMap = lazy(() => import('./pages/MarketMap'))
 const ActivityMap = lazy(() => import('./pages/ActivityMap'))
 // ТЗ-194: страница «Календарь» — носитель виджета «Ритм рынков»
 const CalendarPage = lazy(() => import('./pages/CalendarPage'))
@@ -111,6 +112,7 @@ function AppRoutes() {
         <Route path="/portfolio" element={<PortfolioPage />} />
         <Route path="/reports/weekly" element={<WeeklyReportPage />} />
         <Route path="/reports/weekly/:id" element={<WeeklyReportPage />} />
+        <Route path="/market-map" element={<MarketMap />} />
         <Route path="/activity-map" element={<ActivityMap />} />
         {/* ТЗ-194: «Календарь» — виджет «Ритм рынков», публичная страница */}
         <Route path="/calendar" element={<CalendarPage />} />

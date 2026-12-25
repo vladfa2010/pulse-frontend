@@ -1,0 +1,134 @@
+/* PULSE — «Где активность» (ТЗ-284). 1:1 по мокапу Мокап-Страница-Карта-рынка.html
+   (ревизия 3), с префиксом mm- против коллизий с index.css. */
+
+.market-map {
+  --mm-bg: #060606;
+  --mm-text: #ffffff;
+  --mm-text-2: #9ca3af;
+  --mm-text-3: #6b7280;
+  --mm-cyan: #00d4ff;
+  --mm-cyan-dim: rgba(0, 212, 255, 0.08);
+  --mm-mint: #34d399;
+  --mm-mint-dim: rgba(52, 211, 153, 0.1);
+  --mm-red: #ef4444;
+  --mm-amber: #f59e0b;
+  --mm-mono: 'JetBrains Mono', ui-monospace, monospace;
+  background: var(--mm-bg);
+  min-height: 100vh;
+  padding-bottom: 60px;
+}
+
+.mm-page { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+
+.mm-feed-head { padding: 24px 0 4px; display: flex; align-items: baseline; gap: 12px; }
+.mm-feed-head h1 { font-size: 22px; font-weight: 600; color: var(--mm-text); }
+.mm-feed-head .mm-date { color: var(--mm-text-3); font-size: 12.5px; }
+.mm-feed-sub { color: var(--mm-text-3); font-size: 13px; margin-bottom: 18px; }
+
+.mm-layout { display: grid; grid-template-columns: 1fr 340px; gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .mm-layout { grid-template-columns: 1fr; } }
+
+/* ─── glass-панели ─── */
+.mm-panel {
+  background: rgba(255, 255, 255, 0.03);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 16px;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1), 0 8px 32px rgba(0, 0, 0, 0.15);
+}
+.mm-p-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.mm-p-head h3 { font-size: 15px; font-weight: 600; color: var(--mm-text); margin: 0; }
+.mm-live {
+  font-family: var(--mm-mono); font-size: 9.5px; font-weight: 700; letter-spacing: 0.1em;
+  color: var(--mm-cyan); background: var(--mm-cyan-dim); padding: 2px 8px; border-radius: 99px;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.mm-live::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--mm-cyan); animation: mm-pulse 2s infinite; }
+.mm-upd { margin-left: auto; font-family: var(--mm-mono); font-size: 10.5px; color: var(--mm-text-3); }
+.mm-p-sub { font-family: var(--mm-mono); font-size: 10px; color: var(--mm-text-3); margin: -6px 0 10px; }
+
+/* ─── карта ─── */
+.mm-tmap {
+  position: relative; height: 560px; border-radius: 8px; overflow: hidden;
+  background: radial-gradient(circle at 50% 30%, #090909 0%, var(--mm-bg) 80%);
+}
+@media (max-width: 700px) { .mm-tmap { height: 100vw; max-height: 460px; } }
+.mm-tmap-empty {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-family: var(--mm-mono); font-size: 11px; color: var(--mm-text-3);
+}
+.mm-tt {
+  position: absolute; border-radius: 5px; overflow: hidden; cursor: pointer;
+  border: 1px solid transparent; padding: 2px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  transition: transform 0.15s, filter 0.15s; gap: 1px;
+}
+.mm-tt:hover { transform: scale(1.03); filter: brightness(1.18); z-index: 3; }
+.mm-tt.dim { filter: brightness(0.58) saturate(0.8); }
+.mm-tt.dim:hover { filter: brightness(1.05); }
+.mm-tt .t { font-family: var(--mm-mono); font-weight: 600; font-size: 10.5px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.mm-tt .p { font-family: var(--mm-mono); font-weight: 500; font-size: 10px; color: rgba(255, 255, 255, 0.92); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.mm-tt .nws { font-family: var(--mm-mono); font-size: 7px; white-space: nowrap; color: rgba(255, 255, 255, 0.65); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); margin-top: 2px; }
+.mm-tt .nws b { color: #fff; font-weight: 600; }
+.mm-tt .nws.zero, .mm-tt .nws.zero b { color: var(--mm-amber); }
+.mm-tt .nws.zero b { font-weight: 700; }
+.mm-tt .rv { position: absolute; bottom: 4px; right: 6px; font-family: var(--mm-mono); font-size: 9px; font-weight: 700; color: var(--mm-amber); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.mm-tt .rv.hot { text-shadow: 0 0 8px rgba(245, 158, 11, 0.9), 0 1px 3px rgba(0, 0, 0, 0.8); }
+.mm-tt .tag { position: absolute; top: 4px; right: 5px; font-family: var(--mm-mono); font-size: 7px; font-weight: 700; letter-spacing: 0.06em; color: var(--mm-cyan); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
+.mm-tt.nonews { border: 1px dashed rgba(245, 158, 11, 0.6); }
+.mm-tt.nonews::before { content: ''; position: absolute; top: 5px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--mm-amber); box-shadow: 0 0 6px rgba(245, 158, 11, 0.9); }
+.mm-legend { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-family: var(--mm-mono); font-size: 10px; color: var(--mm-text-3); }
+.mm-legend .bar { flex: 1; height: 6px; border-radius: 99px; background: linear-gradient(90deg, #ef4444, #161616 50%, #34d399); }
+.mm-w-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid #1a1a1a; display: flex; justify-content: space-between; align-items: center; gap: 10px; font-family: var(--mm-mono); font-size: 10.5px; color: var(--mm-text-3); }
+.mm-w-foot a { color: var(--mm-text-2); cursor: pointer; white-space: nowrap; }
+.mm-w-foot a:hover { color: var(--mm-cyan); }
+
+/* ─── монстры стакана ─── */
+.mm-mrow { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px solid #1a1a1a; font-family: var(--mm-mono); font-size: 11px; }
+.mm-mrow:last-child { border-bottom: none; }
+.mm-mrow .tm { color: var(--mm-text-3); font-size: 9.5px; width: 52px; flex-shrink: 0; }
+.mm-mrow .tk { font-weight: 700; color: var(--mm-text); width: 52px; flex-shrink: 0; }
+.mm-mrow .side { font-size: 8.5px; font-weight: 700; letter-spacing: 0.05em; padding: 1px 6px; border-radius: 4px; width: 44px; text-align: center; flex-shrink: 0; }
+.mm-mrow .side.bid { color: var(--mm-mint); background: var(--mm-mint-dim); }
+.mm-mrow .side.ask { color: var(--mm-red); background: rgba(239, 68, 68, 0.1); }
+.mm-mrow .vol { margin-left: auto; font-weight: 600; white-space: nowrap; color: var(--mm-text); }
+.mm-mrow .dist { color: var(--mm-text-3); font-size: 9.5px; width: 44px; text-align: right; flex-shrink: 0; }
+.mm-balance { margin: 12px 0 4px; }
+.mm-balance .brow { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-family: var(--mm-mono); font-size: 9.5px; }
+.mm-balance .bt { width: 52px; font-weight: 600; color: var(--mm-text-2); flex-shrink: 0; }
+.mm-bbalance { flex: 1; height: 5px; border-radius: 99px; overflow: hidden; display: flex; background: rgba(239, 68, 68, 0.35); }
+.mm-bbalance i { display: block; height: 100%; background: var(--mm-mint); }
+.mm-bnum { width: 36px; text-align: right; color: var(--mm-text-3); flex-shrink: 0; }
+
+/* пейволл */
+.mm-locked { position: relative; border-radius: 8px; overflow: hidden; }
+.mm-locked .lock-content { filter: blur(7px); pointer-events: none; user-select: none; }
+.mm-locked .lock-overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  background: rgba(6, 6, 6, 0.45); text-align: center; padding: 16px;
+}
+.mm-lock-overlay .lk-ic { width: 34px; height: 34px; border-radius: 10px; background: var(--mm-cyan-dim); display: grid; place-items: center; color: var(--mm-cyan); }
+.mm-lock-overlay .lk-t { font-weight: 600; font-size: 13px; color: var(--mm-text); }
+.mm-lock-overlay .lk-s { font-size: 11.5px; color: var(--mm-text-2); }
+.mm-lock-overlay .lk-btn {
+  margin-top: 4px; background: var(--mm-cyan); color: #001318; border: none; border-radius: 99px;
+  font-weight: 600; font-size: 12px; padding: 7px 18px; cursor: pointer;
+}
+
+/* ─── объёмные аномалии ─── */
+.mm-sig { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; font-family: var(--mm-mono); font-size: 11px; border-bottom: 1px solid #1a1a1a; }
+.mm-sig:last-child { border-bottom: none; }
+.mm-sig .st { width: 52px; font-weight: 700; flex-shrink: 0; color: var(--mm-text); }
+.mm-sig .sv { margin-left: auto; font-weight: 700; color: var(--mm-amber); }
+.mm-sig .ss { color: var(--mm-text-3); font-size: 9.5px; }
+.mm-sec-lbl { font-family: var(--mm-mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mm-text-3); margin: 14px 0 4px; }
+.mm-sec-lbl:first-child { margin-top: 0; }
+
+@keyframes mm-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(0, 212, 255, 0.5); }
+  70% { box-shadow: 0 0 0 6px rgba(0, 212, 255, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(0, 212, 255, 0); }
+}

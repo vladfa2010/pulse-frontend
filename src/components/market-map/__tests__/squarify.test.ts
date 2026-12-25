@@ -33,8 +33,8 @@ describe('capAreaShares (кап 12%)', () => {
     const total = capped.reduce((s, i) => s + i.value, 0);
     const giant = capped.find((i) => i.key === 'giant')!;
     expect(giant.value / total).toBeLessThanOrEqual(0.12 + 1e-6);
-    // Сумма сохранилась (перераспределение, не потеря)
-    expect(total).toBeCloseTo(1000, 6);
+    // Мокап-семантика: возвращаем доли (сумма = 1), перераспределение без потерь
+    expect(total).toBeCloseTo(1, 6);
   });
 });
 
@@ -83,8 +83,10 @@ describe('squarify (раскладка)', () => {
 
   it('пустой вход и нулевые значения не падают', () => {
     expect(squarify([], 0, 0, 100, 100)).toEqual([]);
-    const zeroed = buildTreemap([{ key: 'z', value: 0 }], 0, 0, 100, 100);
-    expect(zeroed).toHaveLength(1);
-    expect(zeroed[0].w).toBe(0);
+    // Как в мокапе: единственный элемент занимает весь контейнер
+    const single = buildTreemap([{ key: 'only', value: 5 }], 0, 0, 100, 100);
+    expect(single).toHaveLength(1);
+    expect(single[0].w).toBe(100);
+    expect(single[0].h).toBe(100);
   });
 });

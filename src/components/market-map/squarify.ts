@@ -1,17 +1,17 @@
 /**
- * PULSE — «Где активность»: squarified treemap (ТЗ-284, алгоритм по мокапу).
+ * PULSE — «Где активность»: squarified treemap (ТЗ-284).
  *
- * Площадь ∝ turnover, сортировка по убыванию, кап доли площади 12% с
- * пропорциональным перераспределением излишка, классический squarify Bruls:
- * ряды строятся минимизацией худшего aspect ratio, толщина ряда
- * rowSum/length, остаток рекурсивно ресайзится.
+ * 1:1-порт алгоритма из мокапа `Мокап-Страница-Карта-рынка.html` (ревизия 3):
+ * shares → кап 12% (single-pass, излишек пропорционально «ниже капа») →
+ * рекурсивный squarify с минимизацией худшего aspect ratio, ряд вдоль длинной
+ * стороны, толщина rowSum/length, ресайз остатка через sc.
  *
- * Чистая функция — без DOM, покрывается property-тестами (критерий 7 ТЗ-284).
+ * Чистая функция — property-тесты в __tests__/squarify.test.ts.
  */
 
 export interface TreemapItem {
   key: string;
-  /** Значение, пропорциональное площади (turnover). */
+  /** Доля площади ∝ turnover. */
   value: number;
 }
 
@@ -25,121 +25,123 @@ export interface TreemapRect {
 
 /** Доля площади одного тайла — не более 12% (излишек перераспределяется). */
 export const MAX_AREA_SHARE = 0.12;
-const CAP_TOLERANCE = 1e-9;
+
+/** areaList из мокапа: нормализация в доли (shares), сумма = 1. */
+function areaList(items: TreemapItem[]): { key: string; v: number }[] {
+  const total = items.reduce((s, i) => s + Math.max(0, i.value), 0);
+  if (total <= 0) return items.map((i) => ({ key: i.key, v: 0 }));
+  return items.map((i) => ({ key: i.key, v: Math.max(0, i.value) / total }));
+}
 
 /**
- * Кап 12%: значения выше 12% общей суммы обрезаются, излишек
- * пропорционально (по весу) раздаётся необрезанным; повторяем до стабильности
- * (максимум items.length итераций — хвостовая рекурсия сходится быстро).
+ * Кап 12% из мокапа (single-pass): всё выше CAP обрезается, излишек раздаётся
+ * пропорционально элементам ниже CAP (Math.max(belowSum, 1e-9) — как в мокапе).
  */
 export function capAreaShares(items: TreemapItem[]): TreemapItem[] {
-  const total = items.reduce((s, i) => s + i.value, 0);
-  if (total <= 0) return items.map((i) => ({ ...i, value: 0 }));
-  const limit = total * MAX_AREA_SHARE;
-  const result = items.map((i) => ({ ...i }));
-  for (let iter = 0; iter < items.length + 1; iter += 1) {
-    let excess = 0;
-    let underWeight = 0;
-    for (const r of result) {
-      if (r.value > limit) excess += r.value - limit;
-      else if (r.value < limit - CAP_TOLERANCE) underWeight += r.value;
-    }
-    if (excess <= CAP_TOLERANCE) break;
-    if (underWeight <= CAP_TOLERANCE) break; // дегenerate: все «под капом» — математический потолок
-    for (const r of result) {
-      if (r.value > limit) r.value = limit;
-      else if (r.value < limit - CAP_TOLERANCE) r.value += (r.value / underWeight) * excess;
-    }
+  const shares = areaList(items);
+  let excess = 0;
+  let belowSum = 0;
+  for (const q of shares) {
+    if (q.v > MAX_AREA_SHARE) excess += q.v - MAX_AREA_SHARE;
+    else belowSum += q.v;
   }
-  return result;
+  return shares.map((q) => ({
+    key: q.key,
+    value: q.v > MAX_AREA_SHARE ? MAX_AREA_SHARE : q.v + excess * (q.v / Math.max(belowSum, 1e-9)),
+  }));
 }
 
-/** Aspect ratio худшего прямоугольника в ряду (для выбора ориентации). */
-function worstRatio(row: number[], side: number): number {
-  let worst = 0;
-  const sum = row.reduce((a, b) => a + b, 0);
-  for (const v of row) {
-    const ratio = Math.max((side * side * v) / (sum * sum), (sum * sum) / (side * side * v));
-    if (ratio > worst) worst = ratio;
-  }
-  return worst;
+interface AreaEntry {
+  key: string;
+  v: number; // площадь (px²)
 }
 
 /**
- * Bruls squarify: жадная сборка ряда с минимизацией худшего aspect ratio.
- * values — доли площади (сумма любая > 0), area — площадь контейнера.
+ * squarify из мокапа: ряд вдоль длинной стороны, худший aspect ratio
+ * (worst = max(l²·max/s², s²/(l²·min))), ресайз остатка sc, рекурсия.
  */
-export function squarify(items: TreemapItem[], x: number, y: number, w: number, h: number): TreemapRect[] {
-  if (items.length === 0 || w <= 0 || h <= 0) return [];
-  const total = items.reduce((s, i) => s + Math.max(0, i.value), 0);
-  if (total <= 0) {
-    return items.map((i) => ({ key: i.key, x, y, w: 0, h: 0 }));
+function squarifyRecursive(entries: AreaEntry[], x: number, y: number, w: number, h: number, out: TreemapRect[]): void {
+  if (!entries.length || w <= 0 || h <= 0) return;
+  if (entries.length === 1) {
+    out.push({ key: entries[0].key, x, y, w, h });
+    return;
   }
-
-  const sorted = items
-    .filter((i) => i.value > 0)
-    .map((i) => ({ key: i.key, area: (Math.max(0, i.value) / total) * w * h }))
-    .sort((a, b) => b.area - a.area);
-  const zeroItems = items.filter((i) => i.value <= 0).map((i) => ({ key: i.key, x, y, w: 0, h: 0 }));
-
-  const rects: TreemapRect[] = [];
-  let remaining = sorted.slice();
-  let rx = x;
-  let ry = y;
-  let rw = w;
-  let rh = h;
-
-  while (remaining.length > 0) {
-    const side = Math.min(rw, rh);
-    const row: { key: string; area: number }[] = [remaining[0]];
-    let rowSum = remaining[0].area;
-    let i = 1;
-    while (i < remaining.length) {
-      const candidate = remaining[i];
-      const withNew = worstRatio([...row.map((r) => r.area), candidate.area], side);
-      const without = worstRatio(row.map((r) => r.area), side);
-      if (withNew < without) {
-        row.push(candidate);
-        rowSum += candidate.area;
-        i += 1;
-      } else {
-        break;
-      }
-    }
-
-    // Bruls: ряд лежит вдоль КОРОТКОЙ стороны (side), толщина растёт вдоль длинной.
-    const thickness = rowSum / side;
-
-    if (rw >= rh) {
-      // вертикальный столбец: ширина = thickness (вдоль rw), длина — вдоль rh
-      let cursor = ry;
-      for (const item of row) {
-        const len = item.area / thickness;
-        rects.push({ key: item.key, x: rx, y: cursor, w: thickness, h: len });
-        cursor += len;
-      }
-      rx += thickness;
-      rw -= thickness;
+  const alongW = w >= h;
+  const length = alongW ? w : h;
+  const worst = (row: AreaEntry[], sum: number): number => {
+    const mx = Math.max(...row.map((q) => q.v));
+    const mn = Math.min(...row.map((q) => q.v));
+    const s2 = sum * sum;
+    const l2 = length * length;
+    return Math.max((l2 * mx) / s2, s2 / (l2 * mn));
+  };
+  let row: AreaEntry[] = [];
+  let rowSum = 0;
+  let i = 0;
+  while (i < entries.length) {
+    const cand = [...row, entries[i]];
+    const candSum = rowSum + entries[i].v;
+    if (!row.length || worst(cand, candSum) <= worst(row, rowSum) + 1e-9) {
+      row = cand;
+      rowSum = candSum;
+      i += 1;
     } else {
-      // горизонтальная полоса: высота = thickness (вдоль rh), длина — вдоль rw
-      let cursor = rx;
-      for (const item of row) {
-        const len = item.area / thickness;
-        rects.push({ key: item.key, x: cursor, y: ry, w: len, h: thickness });
-        cursor += len;
-      }
-      ry += thickness;
-      rh -= thickness;
+      break;
     }
-    remaining = remaining.slice(row.length);
-    if (rw <= 0 || rh <= 0) break;
   }
-
-  return [...rects, ...zeroItems];
+  const rowLen = rowSum / length;
+  let off = 0;
+  for (const q of row) {
+    const side = q.v / rowLen;
+    out.push(alongW ? { key: q.key, x: x + off, y, w: side, h: rowLen } : { key: q.key, x, y: y + off, w: rowLen, h: side });
+    off += side;
+  }
+  const rest = entries.slice(i).map((q) => ({ ...q }));
+  const restSum = rest.reduce((s, q) => s + q.v, 0);
+  const total = entries.reduce((s, q) => s + q.v, 0);
+  const sc = restSum > 0 ? (total - rowSum) / restSum : 1;
+  for (const q of rest) q.v *= sc;
+  if (alongW) squarifyRecursive(rest, x, y + rowLen, w, h - rowLen, out);
+  else squarifyRecursive(rest, x + rowLen, y, w - rowLen, h, out);
 }
 
-/** Полная цепочка: сортировка + кап 12% + раскладка (страница использует это). */
-export function buildTreemap(items: TreemapItem[], x: number, y: number, w: number, h: number): TreemapRect[] {
-  const capped = capAreaShares(items);
-  return squarify(capped, x, y, w, h);
+/**
+ * Полная цепочка из мокапа: shares → (mobile: топ-24 с ренормализацией) →
+ * кап 12% → площади px² → squarify.
+ */
+export function buildTreemap(
+  items: TreemapItem[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  opts: { mobileTop?: number } = {},
+): TreemapRect[] {
+  if (!items.length || w <= 0 || h <= 0) return [];
+  let shares = areaList(items).sort((a, b) => b.v - a.v);
+  // На узком экране полный набор вырождается в щели — топ-N по обороту (мокап: 24 при W<700).
+  const top = opts.mobileTop ?? 0;
+  if (top > 0 && shares.length > top) {
+    shares = shares.slice(0, top);
+    const s = shares.reduce((sum, q) => sum + q.v, 0);
+    shares.forEach((q) => (q.v /= s));
+  }
+  let excess = 0;
+  let belowSum = 0;
+  for (const q of shares) {
+    if (q.v > MAX_AREA_SHARE) excess += q.v - MAX_AREA_SHARE;
+    else belowSum += q.v;
+  }
+  const capped = shares.map((q) => ({
+    key: q.key,
+    v: q.v > MAX_AREA_SHARE ? MAX_AREA_SHARE : q.v + excess * (q.v / Math.max(belowSum, 1e-9)),
+  }));
+  const out: TreemapRect[] = [];
+  squarifyRecursive(capped.map((q) => ({ key: q.key, v: q.v * w * h })), x, y, w, h, out);
+  return out;
+}
+
+/** Прямой squarify по долям (внешние тесты). */
+export function squarify(items: TreemapItem[], x: number, y: number, w: number, h: number): TreemapRect[] {
+  return buildTreemap(items, x, y, w, h);
 }
