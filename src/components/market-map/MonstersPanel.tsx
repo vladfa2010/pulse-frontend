@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import { fetchBalance, fetchMonsters, fmtMln, type BalanceRow, type MonsterRow } from './api';
+import { fetchBalance, fetchMonsters, fmtMln, fmtRatio, type BalanceRow, type MonsterRow } from './api';
 
 const POLL_MS = 15_000;
 
@@ -26,7 +26,7 @@ function MonsterRows({ rows, updatedAt }: { rows: MonsterRow[]; updatedAt: strin
             <span className="tk">{m.symbol.split('@')[0]}</span>
             <span className={`side ${m.side}`}>{m.side === 'bid' ? 'BID' : 'ASK'}</span>
             <span className="vol">{Number.isFinite(vol) ? fmtMln(vol) : '—'}</span>
-            <span className="dist">×{String(m.mult).replace('.', ',')}</span>
+            <span className="dist">{fmtRatio(m.mult)}</span>
           </div>
         );
       })}
