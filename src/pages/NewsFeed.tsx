@@ -173,7 +173,12 @@ export default function NewsFeed() {
     if (!tagsLoaded) return
     const { tag: nextTag, q: nextQ, unread: urlUnread, source: urlSource } = parseFeedParams(searchParams)
     const matched = nextTag
-      ? tags.find((t: TagItem) => t.tag_name === nextTag || t.tag_id === nextTag) || null
+      ? tags.find((t: TagItem) =>
+          t.tag_name === nextTag ||
+          t.tag_id === nextTag ||
+          // ТЗ-284: теги копируются в портфель с регистром ввода юзера —
+          // преселект из карты рынка сравниваем без учёта регистра.
+          (typeof t.tag_name === 'string' && t.tag_name.toLowerCase() === nextTag.toLowerCase())) || null
       : null
     setActiveTagId(matched ? matched.tag_id : null)
     setFilter(nextQ ?? '')
