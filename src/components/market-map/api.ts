@@ -81,9 +81,19 @@ export function fmtMsk(iso: string | null | undefined): string {
   return `${hh}:${mm} МСК`;
 }
 
-/** «238 млн» / «0,9 млн» — короткий объём с запятой. */
+/** «238 млн» / «1,4 млрд» — короткий объём с запятой (>=1000 млн → млрд). */
 export function fmtMln(v: number): string {
   if (!Number.isFinite(v)) return '—';
+  if (Math.abs(v) >= 1000) {
+    const r = Math.round((v / 1000) * 10) / 10;
+    return String(r).replace('.', ',') + ' млрд';
+  }
   const r = Math.round(v * 10) / 10;
   return String(r).replace('.', ',') + ' млн';
+}
+
+/** «×4,2» — ratio с одним знаком (сырые значения фабрики бывают double-длинными). */
+export function fmtRatio(v: number): string {
+  if (!Number.isFinite(v)) return '—';
+  return '×' + String(Math.round(v * 10) / 10).replace('.', ',');
 }

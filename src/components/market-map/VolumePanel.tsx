@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { fmtMln, fetchVolumes, type LeaderMapRow, type VolumeRow, type VolumesResponse } from './api';
+import { fmtMln, fmtRatio, fetchVolumes, type LeaderMapRow, type VolumeRow, type VolumesResponse } from './api';
 import { fmtPct } from './MapTreemap';
 
 const POLL_MS = 60_000;
@@ -44,7 +44,7 @@ function Section({ title, rows, kind }: { title: string; rows: VolumeRow[]; kind
             key={r.symbol + kind}
             st={bare(r.symbol)}
             ss={`${base} ${fmtMln(vol)} · ${usual} ${fmtMln(r.avg7d)}`}
-            sv={`×${String(ratio).replace('.', ',')}`}
+            sv={fmtRatio(ratio)}
           />
         );
       })}

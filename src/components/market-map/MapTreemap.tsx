@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { buildTreemap, type TreemapRect } from './squarify';
+import { fmtRatio } from './api';
 
 export interface MapRow {
   symbol: string;
@@ -158,7 +159,7 @@ function Tile({
       {content}
       {mine && w >= 56 && h >= 40 ? <span className="tag">ВАШ</span> : null}
       {showRv ? (
-        <span className={`rv${(rv as number) >= 3 ? ' hot' : ''}`}>×{String(rv).replace('.', ',')}</span>
+        <span className={`rv${(rv as number) >= 3 ? ' hot' : ''}`}>{fmtRatio(rv as number)}</span>
       ) : null}
     </div>
   );
