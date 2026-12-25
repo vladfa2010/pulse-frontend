@@ -12,6 +12,7 @@ export interface MapRow {
   pct: number;
   turnover: number;
   news24: number;
+  tag: string | null;
 }
 
 interface MapTreemapProps {
@@ -154,7 +155,7 @@ function Tile({
         paddingBottom: showRv ? 13 : undefined,
       }}
       title={`${bare(row.symbol)} ${fmtPct(row.pct)} · оборот ${row.turnover} млн ₽ · новостей за сутки: ${row.news24}`}
-      onClick={() => navigate(`/feed?tag=${encodeURIComponent(bare(row.symbol))}`)}
+      onClick={() => navigate(`/feed?tag=${encodeURIComponent(row.tag ?? bare(row.symbol))}`)}
     >
       {content}
       {mine && w >= 56 && h >= 40 ? <span className="tag">ВАШ</span> : null}

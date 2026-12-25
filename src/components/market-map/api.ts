@@ -12,6 +12,8 @@ export interface LeaderMapRow {
   turnover: number;
   volume: number;
   news24: number;
+  /** Платформенное имя тега (user_defined_tags.tag_name) для /feed?tag=. */
+  tag: string | null;
 }
 
 export interface VolumeRow {

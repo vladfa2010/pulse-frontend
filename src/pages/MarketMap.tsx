@@ -97,7 +97,7 @@ export default function MarketMap() {
   }, [volumes]);
 
   const mapRows: MapRow[] = useMemo(
-    () => rows.map((r) => ({ symbol: r.symbol, pct: r.pct, turnover: r.turnover, news24: r.news24 })),
+    () => rows.map((r) => ({ symbol: r.symbol, pct: r.pct, turnover: r.turnover, news24: r.news24, tag: r.tag ?? null })),
     [rows],
   );
 
