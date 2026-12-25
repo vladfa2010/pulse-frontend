@@ -192,7 +192,10 @@ export default function NewsFeed() {
     if (!tagsLoaded) return
     const { tag: nextTag, source: urlSource } = parseFeedParams(searchParams)
     if (!nextTag) return
-    const matched = tags.find((t: TagItem) => t.tag_name === nextTag || t.tag_id === nextTag)
+    const matched = tags.find((t: TagItem) =>
+      t.tag_name === nextTag ||
+      t.tag_id === nextTag ||
+      (typeof t.tag_name === 'string' && t.tag_name.toLowerCase() === nextTag.toLowerCase()))
     if (!matched) {
       setSearchParams(buildFeedParams(null, nextTag, false, urlSource), { replace: true })
     }
