@@ -227,7 +227,7 @@ Backend отвечает `{ success, enabled, subscription: { plan, expires_at, 
 
 | Колонка | Что показывает |
 |---------|---------------|
-| **Tag** | Название тега + ID |
+| **Tag** | Название тега + ID; у фабричных тегов бейдж «auto» (голубой, TZ-286) |
 | **Type** | company / sector / country / commodity / index |
 | **Articles (30d)** | Количество статей за 30 дней |
 | **Subscribers** | Количество подписчиков |
@@ -237,6 +237,27 @@ Backend отвечает `{ success, enabled, subscription: { plan, expires_at, 
 **Search:** фильтр по названию тега (client-side).
 
 **Клик на строку** → открывает TagDetailModal.
+
+---
+
+#### Подтаба «Автотеги» (TZ-286, переключатель «Все | Автотеги» в шапке)
+
+Источник данных — `GET /api/admin/tags/auto`: теги с маркером `_auto` в `enriched_data`, созданные фабрикой из 5 потоков аномалий рынка (leaders / volumeDay / volumeHour / volume15m / level2monsters, скан каждые 10 минут, throttle TAG_FACTORY_PER_MIN созданий/мин). Сортировка по `created_at` desc, автообновление раз в минуту.
+
+| Колонка | Что показывает |
+|---------|---------------|
+| **Tag** | Имя + verified-бейдж + бейдж «auto» |
+| **Ticker** | База тикера (без `-RM`; полный marketSymbol — в enriched_data.symbol) |
+| **Sources** | Чипы потоков: leaders / vol D / vol H / vol 15m / L2 |
+| **Created** | Дата создания фабрикой |
+| **LLM** | ✓ зелёным, если фоновое обогащение отработало (`description_ru` непустой); «—» — не доехало → откройте карточку и нажмите Enrich |
+| **Scan** | Ретроскан новостей: «N matched» / «running» / «—» |
+| **24h / 7d / Subs** | Новости за сутки/неделю и число подписчиков |
+| **Last** | Последняя новость по тегу |
+
+**Действия:** 👁 hide/show → `PATCH /api/admin/tags/:tagId/auto-hide` (скрытый тег исчезает с карты «Где активности» — `tag`/`news24` в `/api/market-map/leaders` станут null — но остаётся в реестре; подписки и `matched_tags` не трогаются); 🗑 удалить — существующий `DeleteConfirmModal` + `DELETE /api/admin/tags/:tagId`. Скрытые строки полупрозрачные. Клик по строке → TagDetailModal (все 15 секций, ручной Enrich).
+
+**Пустое состояние:** «Автотегов пока нет — фабрика создаст их из потоков аномалий».
 
 ---
 

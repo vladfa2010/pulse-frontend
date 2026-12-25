@@ -40,6 +40,7 @@ import CascadeStackCard from '@/components/CascadeStackCard'
 import CascadeExpandProvider from '@/components/CascadeExpandProvider'
 import CascadeExpandContainer from '@/components/cascades/CascadeExpandContainer'
 import TagEnrichment from '@/components/TagEnrichment'
+import PremiumPromptModal from '@/components/PremiumPromptModal'
 // TZ-283: страница тега — график инструмента, «Итоги недели», «Активность»,
 // зоны «Вы не видели» / «История» (мокап v21); чип ТЗ-260 удалён (Задача 7)
 import TagChartBlock from '@/components/TagChartBlock'
@@ -53,6 +54,7 @@ interface TagItem {
   id: string
   tag_id: string
   tag_name: string
+  is_frozen?: boolean
   /** TZ-283 Задача 4: счётчик непрочитанного для пилюли (кэш 60 с на бэке) */
   unread_count?: number
 }
@@ -155,6 +157,11 @@ export default function NewsFeed() {
   const [unseenArticles, setUnseenArticles] = useState<NewsArticle[]>([])
   const [historyArticles, setHistoryArticles] = useState<NewsArticle[]>([])
   const [historyLoaded, setHistoryLoaded] = useState(false)
+  // TZ-286 Задача 7: гость-режим — платформенный тег (фабрика), на который юзер
+  // не подписан. Имя/подписка приходят из GET /user/tags/resolve.
+  const [resolvedTag, setResolvedTag] = useState<{ tag_id: string; tag_name: string; subscribed: boolean } | null>(null)
+  // TZ-286: апгрейд-промпт при исчерпании tag_limit (существующий паттерн)
+  const [limitPrompt, setLimitPrompt] = useState<{ current: number; limit: number } | null>(null)
 
   // ТЗ-3.5: префетч графиков вперёд по вертикальной ленте
   useNewsChartPrefetch(articles, { current: null }, true)
@@ -180,8 +187,10 @@ export default function NewsFeed() {
 
   // Маппинг tag_id → tag_name для отображения всех тегов
   const tagsMap = useMemo(() => new Map(tags.map(t => [t.tag_id, t.tag_name])), [tags])
-  // Имя выбранного тега вычисляем из URL + загруженных тегов — единый источник правды
-  const activeTagName = activeTagId ? tagsMap.get(activeTagId) ?? null : null
+  // Имя выбранного тега вычисляем из URL + загруженных тегов + гость-резолва — единый источник правды
+  const activeTagName = activeTagId
+    ? tagsMap.get(activeTagId) ?? (resolvedTag && resolvedTag.tag_id === activeTagId ? resolvedTag.tag_name : null)
+    : null
 
   // ─── Загрузка тегов пользователя ──────────────────────────────────────
   useEffect(() => {
@@ -200,7 +209,7 @@ export default function NewsFeed() {
       })
   }, [isLoggedIn])
 
-  // ─── Синхронизация URL → state (back/forward, открытие по ссылке) ─────
+  // ─── Синхронизация URL → state + TZ-286 гость-режим (back/forward, ссылка) ──
   useEffect(() => {
     if (!tagsLoaded) return
     const { tag: nextTag, q: nextQ, source: urlSource } = parseFeedParams(searchParams)
@@ -213,21 +222,28 @@ export default function NewsFeed() {
           (typeof t.tag_name === 'string' && t.tag_name.toLowerCase() === nextTag.toLowerCase())) || null
       : null
     setActiveTagId(matched ? matched.tag_id : null)
+    setResolvedTag(null)
     setFilter(nextQ ?? '')
     setRadarOnly(urlSource === 'proactive')
-  }, [searchParams, tagsLoaded, tags])
-
-  // ─── Fallback: чужой тег → подставляем как поисковый запрос q ─────────
-  useEffect(() => {
-    if (!tagsLoaded) return
-    const { tag: nextTag, source: urlSource } = parseFeedParams(searchParams)
-    if (!nextTag) return
-    const matched = tags.find((t: TagItem) =>
-      t.tag_name === nextTag ||
-      t.tag_id === nextTag ||
-      (typeof t.tag_name === 'string' && t.tag_name.toLowerCase() === nextTag.toLowerCase()))
-    if (!matched) {
-      setSearchParams(buildFeedParams(null, nextTag, urlSource), { replace: true })
+    // TZ-286 Задача 7: тег не из портфеля юзера — резолвим платформенный
+    // (фабричный) тег и открываем страницу в гость-режиме; не нашли →
+    // прежний fallback в поисковый запрос q.
+    if (nextTag && !matched) {
+      let cancelled = false
+      api.get(`/user/tags/resolve?name=${encodeURIComponent(nextTag)}`)
+        .then((data: any) => {
+          if (cancelled) return
+          if (data?.found) {
+            setActiveTagId(data.tag_id)
+            setResolvedTag({ tag_id: data.tag_id, tag_name: data.tag_name, subscribed: !!data.subscribed })
+          } else {
+            setSearchParams(buildFeedParams(null, nextTag, urlSource), { replace: true })
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setSearchParams(buildFeedParams(null, nextTag, urlSource), { replace: true })
+        })
+      return () => { cancelled = true }
     }
   }, [searchParams, tagsLoaded, tags, setSearchParams])
 
@@ -436,6 +452,40 @@ export default function NewsFeed() {
     )
   }
 
+  // TZ-286 Задача 7: подписка на гость-тег (фабричный). Лимит тарифа — 403
+  // с текстом «Tag limit reached» → существующий паттерн PremiumPromptModal.
+  const refreshUserTags = () => {
+    api.get('/user/tags')
+      .then(data => setTags(data.tags || []))
+      .catch(() => {})
+  }
+
+  const handleSubscribe = () => {
+    if (!resolvedTag) return
+    api.post('/user/tags', { tagId: resolvedTag.tag_id, tagName: resolvedTag.tag_name, tagType: 'company' })
+      .then(() => {
+        setResolvedTag(prev => prev ? { ...prev, subscribed: true } : prev)
+        refreshUserTags()
+      })
+      .catch((err: any) => {
+        const status = err?.status ?? err?.response?.status
+        if (status === 403) {
+          const m = /Tag limit reached \((\d+)\)/.exec(err?.message || err?.response?.data?.error || '')
+          setLimitPrompt({ current: tags.filter(t => !t.is_frozen).length, limit: m ? parseInt(m[1], 10) : tags.length })
+        }
+      })
+  }
+
+  const handleUnsubscribe = () => {
+    if (!resolvedTag) return
+    api.delete(`/user/tags/${encodeURIComponent(resolvedTag.tag_id)}`)
+      .then(() => {
+        setResolvedTag(prev => prev ? { ...prev, subscribed: false } : prev)
+        refreshUserTags()
+      })
+      .catch(() => {})
+  }
+
   const isSearching = !!filter.trim()
   // TZ-283 Задача 6.1: новая структура страницы — тег выбран, поиск пуст, юзер авторизован
   const tagPageMode = !!activeTagId && !!activeTagName && !isSearching
@@ -560,6 +610,34 @@ export default function NewsFeed() {
 
         {/* Tag enrichment card — показываем когда выбран тег */}
         {activeTagName && <TagEnrichment tagName={activeTagName} />}
+
+        {/* TZ-286 Задача 7: кнопка подписки на гость-тег (фабричный) */}
+        {resolvedTag && activeTagId === resolvedTag.tag_id && (
+          <div className="flex items-center gap-3 mt-3 mb-1">
+            <span className="text-[12px]" style={{ color: '#6B7280' }}>
+              Платформенный тег — подпишитесь, чтобы он появился в вашем портфеле
+            </span>
+            {resolvedTag.subscribed ? (
+              <button
+                type="button"
+                onClick={handleUnsubscribe}
+                className="focusable px-4 py-1.5 rounded-full text-[12px] font-semibold transition-colors"
+                style={{ backgroundColor: '#161616', border: '1px solid #222222', color: '#9CA3AF' }}
+              >
+                Отписаться
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSubscribe}
+                className="focusable px-4 py-1.5 rounded-full text-[12px] font-semibold transition-colors"
+                style={{ backgroundColor: 'rgba(0,212,255,.12)', border: '1px solid #00D4FF', color: '#00D4FF' }}
+              >
+                Подписаться
+              </button>
+            )}
+          </div>
+        )}
 
         {/* TZ-283 Задача 6: страница тега — график → Итоги недели → Активность →
             «Вы не видели» → «История» (мокап v21). Чип ТЗ-260 удалён (Задача 7) —
@@ -881,6 +959,14 @@ export default function NewsFeed() {
 
         {/* ТЗ-101: панель каскада разворачивается под сеткой ленты */}
         <CascadeExpandContainer />
+
+        {/* TZ-286: апгрейд-промпт при исчерпании лимита тегов (существующий паттерн) */}
+        <PremiumPromptModal
+          isOpen={!!limitPrompt}
+          onClose={() => setLimitPrompt(null)}
+          currentTags={limitPrompt?.current}
+          limit={limitPrompt?.limit}
+        />
       </div>
       </CascadeExpandProvider>
     </div>
