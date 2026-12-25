@@ -100,7 +100,7 @@ export default function MonstersPanel({ canView }: { canView: boolean }) {
       {canView ? (
         content
       ) : (
-        <div className="mm-locked">
+        <div className="mm-locked mm-locked--paywall">
           <div className="lock-content">{content}</div>
           <div className="mm-lock-overlay lock-overlay">
             <div className="lk-ic"><Lock size={15} /></div>

@@ -105,6 +105,9 @@
 
 /* пейволл */
 .mm-locked { position: relative; border-radius: 8px; overflow: hidden; }
+/* Блюр-контент на free/anon короткий (пустые ряды) — без min-height оверлей
+   (абсолютный, inset:0) обрезается overflow'ом: иконка/кнопка пропадают. */
+.mm-locked--paywall { min-height: 190px; }
 .mm-locked .lock-content { filter: blur(7px); pointer-events: none; user-select: none; }
 .mm-locked .lock-overlay {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
