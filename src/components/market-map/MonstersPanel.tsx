@@ -39,7 +39,7 @@ function BalanceBars({ rows }: { rows: BalanceRow[] }) {
   if (rows.length === 0) return null; // без строк заголовок секции не рендерим (аудит N3)
   return (
     <div className="mm-balance">
-      <div className="mm-sec-lbl" style={{ marginTop: 6 }}>Баланс bid/ask по объёму, 5 мин</div>
+      <div className="mm-sec-lbl" style={{ marginTop: 6 }}>Баланс bid/ask по активным заявкам</div>
       {rows.map((b) => (
         <div className="brow" key={b.symbol}>
           <span className="bt">{b.symbol.split('@')[0]}</span>
