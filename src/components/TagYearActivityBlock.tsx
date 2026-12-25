@@ -81,8 +81,9 @@ export default function TagYearActivityBlock({ tagId, tagName, onOpenArticle }: 
     [payload]
   )
 
-  // Условие рендера (спека 1.2): пустой тег → блока нет совсем, без заглушок
-  if (!payload || payload.meta.empty || !payload.cells.some((c: HeatmapCell) => c.stories > 0)) {
+  // Условие рендера (спека 1.2): пустой тег → блока нет совсем, без заглушок.
+  // meta/cells гардиим — кривой ответ ≠ краш страницы тега.
+  if (!payload || !payload.meta || payload.meta.empty || !payload.cells?.some((c: HeatmapCell) => c.stories > 0)) {
     return null
   }
 

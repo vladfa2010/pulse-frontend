@@ -42,6 +42,8 @@ vi.mock('@/components/TagEnrichment', () => ({ default: () => null }))
 vi.mock('@/components/TagChartBlock', () => ({ default: () => null }))
 vi.mock('@/components/TagWeeklySummary', () => ({ default: () => null }))
 vi.mock('@/components/TagActivityBlock', () => ({ default: () => null }))
+// TZ-287: годовая сетка — тоже изолирована (мок api не отдаёт meta.empty)
+vi.mock('@/components/TagYearActivityBlock', () => ({ default: () => null }))
 
 function LocationProbe() {
   const loc = useLocation()
