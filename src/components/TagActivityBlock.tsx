@@ -68,8 +68,11 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
   }, [tagId])
 
   // ─── ECharts init ──────────────────────────────────────────────────────
+  // deps: [payload] — canvas монтируется только когда данные пришли
+  // (до этого ref=null и эффект выходит); повторный вход не случается,
+  // т.к. payload не меняется после загрузки.
   useEffect(() => {
-    if (!chartRef.current) return
+    if (!payload || !chartRef.current) return
     let disposed = false
     import('echarts').then((echarts) => {
       if (disposed || !chartRef.current) return
@@ -94,7 +97,7 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
       setChartReady(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [payload])
 
   // ─── выборка дня (клик по столбцу; повторный клик — сворачивает) ────────
   const handleSelectDay = (date: string) => {
