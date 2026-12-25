@@ -6,7 +6,7 @@
  * Клик по тайлу → /feed?tag=<TICKER>. Виджет главной — отдельное ТЗ, не трогаем.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -28,6 +28,7 @@ export default function MarketMap() {
   const { isLoggedIn } = useAuth();
   const [rows, setRows] = useState<LeaderMapRow[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const updatedAtRef = useRef<string | null>(null);
   const [volumes, setVolumes] = useState<VolumesResponse>({ day: [], hour: [], m15: [], updated_at: null });
   const [myTickers, setMyTickers] = useState<Set<string> | null>(null);
   const [canViewMonsters, setCanViewMonsters] = useState(false);
@@ -38,9 +39,14 @@ export default function MarketMap() {
       try {
         const [l, v] = await Promise.all([fetchLeaders(), fetchVolumes().catch(() => null)]);
         if (cancelled) return;
-        setRows(l.rows);
-        setUpdatedAt(l.updated_at);
-        if (v) setVolumes(v);
+        // Мемо по updated_at: replace на фабрике раз в 10 мин — не дергаем стейт,
+        // если данные те же (иначе treemap на ~1000 нод пересчитывается впустую).
+        setRows((prev) => (l.updated_at && l.updated_at === updatedAtRef.current ? prev : l.rows));
+        if (l.updated_at !== updatedAtRef.current) {
+          updatedAtRef.current = l.updated_at;
+          setUpdatedAt(l.updated_at);
+        }
+        if (v) setVolumes((prev) => (v.updated_at && v.updated_at === prev.updated_at ? prev : v));
       } catch {
         /* сеть — оставляем последнее состояние */
       }
@@ -62,8 +68,15 @@ export default function MarketMap() {
     api
       .get('/user/tags')
       .then((data: any) => {
-        const names: string[] = (data.tags || []).map((t: any) => String(t.tag_name || t.tag_id || '').toUpperCase());
-        setMyTickers(new Set(names));
+        // ТЗ-284 (аудит): матчим тайлы по tag_name И по enriched ticker —
+        // иначе кириллические теги («Газпром») не подсвечивают GAZP@MISX.
+        const names = new Set<string>();
+        for (const t of data.tags || []) {
+          if (t.tag_name) names.add(String(t.tag_name).toUpperCase());
+          if (t.ticker) names.add(String(t.ticker).toUpperCase());
+          if (t.tag_id) names.add(String(t.tag_id).toUpperCase());
+        }
+        setMyTickers(names);
       })
       .catch(() => setMyTickers(new Set()));
   }, [isLoggedIn]);
@@ -126,13 +139,13 @@ export default function MarketMap() {
               </div>
               <div className="mm-w-foot">
                 <span>размер = оборот · цвет = Δ% · циан = ваши · ×N = объём к среднему за 7 дн · пунктир = без новостей</span>
-                <a onClick={() => navigate('/feed')}>В ленту →</a>
+                <button className="mm-link-btn" onClick={() => navigate('/feed')}>В ленту →</button>
               </div>
             </div>
           </div>
           <div>
             <MonstersPanel canView={canViewMonsters} />
-            <VolumePanel leaders={rows} updatedAt={fmtMsk(volumes.updated_at)} />
+            <VolumePanel leaders={rows} volumes={volumes} />
           </div>
         </div>
       </div>

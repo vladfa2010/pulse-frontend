@@ -3,11 +3,9 @@
  * Три секции volumeDay/Hour/15m + «Движение без новостей» (наш сигнал на фронте).
  */
 
-import { useEffect, useState } from 'react';
-import { fmtMln, fmtRatio, fetchVolumes, type LeaderMapRow, type VolumeRow, type VolumesResponse } from './api';
+import { fmtMln, fmtRatio, fmtMsk, type LeaderMapRow, type VolumeRow, type VolumesResponse } from './api';
 import { fmtPct } from './MapTreemap';
 
-const POLL_MS = 60_000;
 const TOP_PER_SECTION = 5;
 
 const bare = (s: string): string => s.split('@')[0];
@@ -48,30 +46,12 @@ function Section({ title, rows, kind }: { title: string; rows: VolumeRow[]; kind
           />
         );
       })}
-      {sorted.length === 0 ? <SigRow st="" ss="Ожидаем данные фабрики…" sv="" /> : null}
+      {sorted.length === 0 ? <div className="mm-empty">Ожидаем данные фабрики…</div> : null}
     </>
   );
 }
 
-export default function VolumePanel({ leaders, updatedAt }: { leaders: LeaderMapRow[]; updatedAt: string | null }) {
-  const [volumes, setVolumes] = useState<VolumesResponse>({ day: [], hour: [], m15: [], updated_at: null });
-
-  useEffect(() => {
-    let cancelled = false;
-    const tick = () => {
-      fetchVolumes()
-        .then((d) => {
-          if (!cancelled) setVolumes(d);
-        })
-        .catch(() => {});
-    };
-    tick();
-    const t = setInterval(tick, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
-  }, []);
+export default function VolumePanel({ leaders, volumes }: { leaders: LeaderMapRow[]; volumes: VolumesResponse }) {
 
   // Движение без новостей: |Δ%| ≥ 0.8 и news24 = 0 (сигнал фронта по ТЗ-284).
   const noNews = leaders
@@ -84,7 +64,7 @@ export default function VolumePanel({ leaders, updatedAt }: { leaders: LeaderMap
       <div className="mm-p-head">
         <h3>Объёмные аномалии</h3>
         <span className="mm-live">LIVE</span>
-        <span className="mm-upd">{updatedAt ?? ''}</span>
+        <span className="mm-upd">{volumes.updated_at ? fmtMsk(volumes.updated_at) : ''}</span>
       </div>
       <div className="mm-p-sub">потоки volumeDay / volumeHour / volume15m · порог ×2,0 к среднему за 7 дн</div>
       <Section title="День · volumeDay" rows={volumes.day} kind="day" />
@@ -98,7 +78,7 @@ export default function VolumePanel({ leaders, updatedAt }: { leaders: LeaderMap
           <span className="sv" style={{ color: 'var(--mm-amber)' }}>0 нов.</span>
         </div>
       ))}
-      {noNews.length === 0 ? <SigRow st="" ss="Сейчас таких нет" sv="" /> : null}
+      {noNews.length === 0 ? <div className="mm-empty">Сейчас таких нет</div> : null}
     </div>
   );
 }

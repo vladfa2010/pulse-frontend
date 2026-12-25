@@ -30,14 +30,13 @@ function MonsterRows({ rows, updatedAt }: { rows: MonsterRow[]; updatedAt: strin
           </div>
         );
       })}
-      {ordered.length === 0 ? (
-        <div className="mm-sig"><span className="ss">Ожидаем данные фабрики…</span></div>
-      ) : null}
+      {ordered.length === 0 ? <div className="mm-empty">Ожидаем данные фабрики…</div> : null}
     </>
   );
 }
 
 function BalanceBars({ rows }: { rows: BalanceRow[] }) {
+  if (rows.length === 0) return null; // без строк заголовок секции не рендерим (аудит N3)
   return (
     <div className="mm-balance">
       <div className="mm-sec-lbl" style={{ marginTop: 6 }}>Баланс bid/ask по объёму, 5 мин</div>

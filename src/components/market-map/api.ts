@@ -90,7 +90,9 @@ export function fmtMln(v: number): string {
     const r = Math.round((v / 1000) * 10) / 10;
     return String(r).replace('.', ',') + ' млрд';
   }
-  const r = Math.round(v * 10) / 10;
+  // Мелкие значения — 2 знака (avg7d 0,45 млн), крупные — 1 (238,3 млн)
+  const digits = Math.abs(v) < 10 ? 100 : 10;
+  const r = Math.round(v * digits) / digits;
   return String(r).replace('.', ',') + ' млн';
 }
 
