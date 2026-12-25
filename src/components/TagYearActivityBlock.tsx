@@ -13,15 +13,10 @@ import { X } from 'lucide-react'
 import { api } from '@/lib/api'
 import YearGrid from '@/components/heatmap/YearGrid'
 import type { HeatmapCell, YearPayload } from '@/components/heatmap/types'
+import { HEAT_FREQ_SCALE } from '@/components/heatmap/heatColors'
 
-// 5-градационная cyan-шкала частоты (heatColors LV) — для легенды «меньше → больше»
-const LEGEND_SCALE = [
-  'rgba(255,255,255,.045)',
-  'rgba(0,212,255,.18)',
-  'rgba(0,212,255,.38)',
-  'rgba(0,212,255,.65)',
-  '#00D4FF',
-]
+// 5-градационная cyan-шкала частоты — общая с заливкой YearGrid (heatColors),
+// легенда не дрейфует при смене палитры
 
 interface DayArticle {
   id: string
@@ -106,13 +101,14 @@ export default function TagYearActivityBlock({ tagId, tagName, onOpenArticle }: 
           quantiles={payload.quantiles}
           overlay="freq"
           todayDate={todayMsk()}
+          hideScrollbar
           onSelectDate={(date) => setSelectedDate(prev => (prev === date ? null : date))}
         />
 
         {/* Легенда: шкала «меньше → больше» + рамка «сегодня» (мокап v22) */}
         <div className="flex items-center gap-2 flex-wrap" style={{ margin: '8px 2px 0' }}>
           <span className="text-[10px]" style={{ color: '#6B7280' }}>меньше</span>
-          {LEGEND_SCALE.map((color, i) => (
+          {HEAT_FREQ_SCALE.map((color, i) => (
             <span
               key={i}
               style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: color }}

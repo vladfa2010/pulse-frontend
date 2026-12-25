@@ -15,6 +15,9 @@ interface YearGridProps {
   /** TZ-287: акцентная обводка ячейки «сегодня» (рамка даже при stories=0).
    *  Без пропа — без рамки (дефолт /activity-map не меняется). */
   todayDate?: string
+  /** TZ-287: скрыть горизонтальный скроллбар (мобайл тег-ленты).
+   *  Без пропа — скроллбар как у /activity-map (тонкий 6px). */
+  hideScrollbar?: boolean
 }
 
 const WEEKDAY_LABELS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
@@ -29,6 +32,7 @@ export default function YearGrid({
   onHoverDate,
   onSelectDate,
   todayDate,
+  hideScrollbar = false,
 }: YearGridProps) {
   const weeks = useMemo(() => {
     const result: HeatmapCell[][] = []
@@ -74,7 +78,7 @@ export default function YearGrid({
   }, [cells])
 
   return (
-    <div ref={scrollRef} className="w-full overflow-x-auto pb-1">
+    <div ref={scrollRef} className={`w-full overflow-x-auto pb-1${hideScrollbar ? ' scrollbar-hide' : ''}`}>
       {/* внутренняя обёртка: при скролле месяцы и сетка имеют общую ширину */}
       <div style={{ minWidth }}>
         {!mini && (
