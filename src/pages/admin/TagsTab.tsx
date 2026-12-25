@@ -266,7 +266,9 @@ export default function TagsTab({ onSelectTag }: TagsTabProps) {
                   <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider w-40" style={{ color: '#6B7280' }}>Sources</th>
                   <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider w-28" style={{ color: '#6B7280' }}>Created</th>
                   <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider w-16" style={{ color: '#6B7280' }}>LLM</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider w-24" style={{ color: '#6B7280' }}>Scan</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider w-24" style={{ color: '#6B7280' }}>
+                    <span className="inline-flex items-center gap-1">Scan <Hint text="— скан не запускался; running — активен; N matched — ретроскан новостей завершён и привязал N статей (подсказка по времени — в общей табе)." /></span>
+                  </th>
                   <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider w-16" style={{ color: '#6B7280' }}>24h</th>
                   <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider w-16" style={{ color: '#6B7280' }}>7d</th>
                   <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider w-16" style={{ color: '#6B7280' }}>Subs</th>
@@ -319,11 +321,19 @@ export default function TagsTab({ onSelectTag }: TagsTabProps) {
                     </td>
                     <td className="px-4 py-3">
                       {t.backfill_status === 'running' ? (
-                        <span className="inline-flex items-center gap-1 text-xs" style={{ color: '#60A5FA' }}><ScanSearch size={12} /> running</span>
+                        <span className="inline-flex items-center gap-1 text-xs" style={{ color: '#60A5FA' }} title="Ретроскан новостей по keywords активен">
+                          <ScanSearch size={12} /> running
+                        </span>
                       ) : t.backfill_matched != null ? (
-                        <span className="text-xs font-mono" style={{ color: '#9CA3AF' }}>{t.backfill_matched} matched</span>
+                        <span
+                          className="text-xs font-mono"
+                          style={{ color: '#9CA3AF' }}
+                          title={`Ретроскан завершён: ${t.backfill_matched} новостей привязано к тегу`}
+                        >
+                          {t.backfill_matched} matched
+                        </span>
                       ) : (
-                        <span className="text-xs" style={{ color: '#6B7280' }}>—</span>
+                        <span className="text-xs" style={{ color: '#6B7280' }} title="Ретроскан не запускался или ещё не завершён">—</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">

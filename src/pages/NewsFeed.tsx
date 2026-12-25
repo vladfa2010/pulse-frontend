@@ -476,16 +476,6 @@ export default function NewsFeed() {
       })
   }
 
-  const handleUnsubscribe = () => {
-    if (!resolvedTag) return
-    api.delete(`/user/tags/${encodeURIComponent(resolvedTag.tag_id)}`)
-      .then(() => {
-        setResolvedTag(prev => prev ? { ...prev, subscribed: false } : prev)
-        refreshUserTags()
-      })
-      .catch(() => {})
-  }
-
   const isSearching = !!filter.trim()
   // TZ-283 Задача 6.1: новая структура страницы — тег выбран, поиск пуст, юзер авторизован
   const tagPageMode = !!activeTagId && !!activeTagName && !isSearching
@@ -518,7 +508,19 @@ export default function NewsFeed() {
             <span>Назад</span>
           </Link>
           <h1 className="text-2xl font-bold">Лента новостей</h1>
-          <span className="text-xs text-text-muted ml-2">(все новости)</span>
+          {/* TZ-286: контекстный чип тега — вход с карты рынка/виджета не теряет
+              нить: заголовок «все новости» врёт, когда открыта страница тега
+              (чип «тег: X» был в мокапе v21) */}
+          {tagPageMode && activeTagName ? (
+            <span
+              className="text-[11px] font-semibold rounded-full"
+              style={{ color: '#00D4FF', border: '1px solid rgba(0,212,255,.4)', padding: '3px 10px' }}
+            >
+              тег: {activeTagName}
+            </span>
+          ) : (
+            <span className="text-xs text-text-muted ml-2">(все новости)</span>
+          )}
         </div>
 
         {/* Search */}
@@ -611,31 +613,21 @@ export default function NewsFeed() {
         {/* Tag enrichment card — показываем когда выбран тег */}
         {activeTagName && <TagEnrichment tagName={activeTagName} />}
 
-        {/* TZ-286 Задача 7: кнопка подписки на гость-тег (фабричный) */}
-        {resolvedTag && activeTagId === resolvedTag.tag_id && (
+        {/* TZ-286 Задача 7: кнопка подписки на гость-тег (фабричный).
+            После подписки бар исчезает — тег появился в пилюлях портфеля */}
+        {resolvedTag && activeTagId === resolvedTag.tag_id && !resolvedTag.subscribed && (
           <div className="flex items-center gap-3 mt-3 mb-1">
             <span className="text-[12px]" style={{ color: '#6B7280' }}>
               Платформенный тег — подпишитесь, чтобы он появился в вашем портфеле
             </span>
-            {resolvedTag.subscribed ? (
-              <button
-                type="button"
-                onClick={handleUnsubscribe}
-                className="focusable px-4 py-1.5 rounded-full text-[12px] font-semibold transition-colors"
-                style={{ backgroundColor: '#161616', border: '1px solid #222222', color: '#9CA3AF' }}
-              >
-                Отписаться
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSubscribe}
-                className="focusable px-4 py-1.5 rounded-full text-[12px] font-semibold transition-colors"
-                style={{ backgroundColor: 'rgba(0,212,255,.12)', border: '1px solid #00D4FF', color: '#00D4FF' }}
-              >
-                Подписаться
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleSubscribe}
+              className="focusable px-4 py-1.5 rounded-full text-[12px] font-semibold transition-colors"
+              style={{ backgroundColor: 'rgba(0,212,255,.12)', border: '1px solid #00D4FF', color: '#00D4FF' }}
+            >
+              Подписаться
+            </button>
           </div>
         )}
 
@@ -755,9 +747,17 @@ export default function NewsFeed() {
               </div>
             )}
             {historyLoaded && historyArticles.length === 0 && (
-              <div className="tf-note-line" style={{ margin: '0 2px 120px' }}>
-                Истории просмотров пока нет — читайте ленту, прочитанное будет собираться здесь
-              </div>
+              unseenArticles.length === 0 ? (
+                // TZ-286: свежий фабричный тег без новостей — строка про историю
+                // некорректна по смыслу
+                <div className="tf-note-line" style={{ margin: '0 2px 120px' }}>
+                  По этому тегу пока нет новостей — по мере публикаций они появятся здесь
+                </div>
+              ) : (
+                <div className="tf-note-line" style={{ margin: '0 2px 120px' }}>
+                  Истории просмотров пока нет — читайте ленту, прочитанное будет собираться здесь
+                </div>
+              )
             )}
           </>
         )}
