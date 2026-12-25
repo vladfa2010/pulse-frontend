@@ -40,6 +40,11 @@ import CascadeStackCard from '@/components/CascadeStackCard'
 import CascadeExpandProvider from '@/components/CascadeExpandProvider'
 import CascadeExpandContainer from '@/components/cascades/CascadeExpandContainer'
 import TagEnrichment from '@/components/TagEnrichment'
+// TZ-283: страница тега — график инструмента, «Итоги недели», «Активность»,
+// зоны «Вы не видели» / «История» (мокап v21); чип ТЗ-260 удалён (Задача 7)
+import TagChartBlock from '@/components/TagChartBlock'
+import TagWeeklySummary from '@/components/TagWeeklySummary'
+import TagActivityBlock from '@/components/TagActivityBlock'
 import SearchLessonCard from '@/components/SearchLessonCard'
 import type { SearchLesson } from '@/components/SearchLessonCard'
 import type { NewsArticle } from '@/types/news'
@@ -48,6 +53,8 @@ interface TagItem {
   id: string
   tag_id: string
   tag_name: string
+  /** TZ-283 Задача 4: счётчик непрочитанного для пилюли (кэш 60 с на бэке) */
+  unread_count?: number
 }
 
 // ТЗ-213: заголовок раздела выдачи 1:1 по мокапу e434e1b — label + pill-счётчик
@@ -116,13 +123,16 @@ export default function NewsFeed() {
   // ТЗ-216: возврат фокуса в поле поиска после очистки крестиком
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [activeTagId, setActiveTagId] = useState<string | null>(null)
-  // ТЗ-260 Задача 5: режим «только непрочитанные» (?unread=1, только с тегом)
-  const [unreadOnly, setUnreadOnly] = useState(false)
   // ТЗ-256: фильтр «Радар» (?source=proactive)
   const [radarOnly, setRadarOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const location = useLocation()
   const navigate = useNavigate()
+
+  // TZ-283 Задача 6: страница тега — зоны «Вы не видели» / «История»
+  const [unseenArticles, setUnseenArticles] = useState<NewsArticle[]>([])
+  const [historyArticles, setHistoryArticles] = useState<NewsArticle[]>([])
+  const [historyLoaded, setHistoryLoaded] = useState(false)
 
   // ТЗ-3.5: префетч графиков вперёд по вертикальной ленте
   useNewsChartPrefetch(articles, { current: null }, true)
@@ -171,7 +181,7 @@ export default function NewsFeed() {
   // ─── Синхронизация URL → state (back/forward, открытие по ссылке) ─────
   useEffect(() => {
     if (!tagsLoaded) return
-    const { tag: nextTag, q: nextQ, unread: urlUnread, source: urlSource } = parseFeedParams(searchParams)
+    const { tag: nextTag, q: nextQ, source: urlSource } = parseFeedParams(searchParams)
     const matched = nextTag
       ? tags.find((t: TagItem) =>
           t.tag_name === nextTag ||
@@ -182,8 +192,6 @@ export default function NewsFeed() {
       : null
     setActiveTagId(matched ? matched.tag_id : null)
     setFilter(nextQ ?? '')
-    // Без тега unread игнорируется (главная лента не меняется — ТЗ-260)
-    setUnreadOnly(!!matched && urlUnread)
     setRadarOnly(urlSource === 'proactive')
   }, [searchParams, tagsLoaded, tags])
 
@@ -197,20 +205,19 @@ export default function NewsFeed() {
       t.tag_id === nextTag ||
       (typeof t.tag_name === 'string' && t.tag_name.toLowerCase() === nextTag.toLowerCase()))
     if (!matched) {
-      setSearchParams(buildFeedParams(null, nextTag, false, urlSource), { replace: true })
+      setSearchParams(buildFeedParams(null, nextTag, urlSource), { replace: true })
     }
   }, [searchParams, tagsLoaded, tags, setSearchParams])
 
   // ─── Запись q в URL внутри debounce (replace, не засоряет историю) ────
-  // unread (ТЗ-260) и source (ТЗ-256) сохраняем: иначе ребилд params срезал бы их.
+  // source (ТЗ-256) сохраняем: иначе ребилд params срезал бы его.
   useEffect(() => {
     if (!isLoggedIn || !tagsLoaded) return
     const timer = setTimeout(() => {
       const currentTag = searchParams.get('tag')?.trim() || null
       const desiredQ = filter.trim() || null
-      const keepUnread = searchParams.get('unread') === '1' && !!currentTag
       const keepSource = searchParams.get('source') === 'proactive' ? 'proactive' : null
-      const desiredParams = buildFeedParams(currentTag, desiredQ, keepUnread, keepSource)
+      const desiredParams = buildFeedParams(currentTag, desiredQ, keepSource)
       if (desiredParams.toString() !== searchParams.toString()) {
         setSearchParams(desiredParams, { replace: true })
       }
@@ -218,7 +225,7 @@ export default function NewsFeed() {
     return () => clearTimeout(timer)
   }, [filter, isLoggedIn, tagsLoaded, searchParams, setSearchParams])
 
-  // ─── Загрузка новостей: поиск или обычная лента ───────────────────────
+  // ─── Загрузка: поиск / страница тега (TZ-283) / обычная лента ──────────
   // ТЗ-161: debounce 600 мс — семантика дёргает TEI на каждый запрос,
   // частоту запросов держим низкой.
   useEffect(() => {
@@ -227,18 +234,40 @@ export default function NewsFeed() {
     const timer = setTimeout(() => {
       if (filter.trim()) {
         loadArticlesSearch(filter, activeTagId)
+      } else if (activeTagId) {
+        // TZ-283: страница тега — сетка не нужна, данные зон «Вы не видели» / «История»
+        loadTagPage(activeTagId, radarOnly)
       } else {
-        loadArticles(activeTagId, unreadOnly, radarOnly)
+        loadArticles(null, radarOnly)
       }
     }, 600)
 
     return () => clearTimeout(timer)
-  }, [filter, activeTagId, unreadOnly, radarOnly, isLoggedIn, tagsLoaded])
+  }, [filter, activeTagId, radarOnly, isLoggedIn, tagsLoaded])
 
-  // ТЗ-260 Задача 5: unreadOnly → авторизованная непрочитанная вариация
-  // /tags/:tagId (та же семантика «непрочитанное», что и на главной).
-  // ТЗ-256: radarOnly → ?source=proactive во всех трёх ветках загрузки.
-  const loadArticles = (tagId: string | null, unread = false, radar = false) => {
+  // TZ-283 Задача 6: зоны «Вы не видели» (/tags/:id/unread, ТЗ-260 — чип удалён,
+  // эндпоинт сохранён) и «История» (/tags/:id/history — прочитанные, LIMIT 50).
+  const loadTagPage = (tagId: string, radar: boolean) => {
+    setLoading(true)
+    setSemantic(null)
+    setSearchTotal(null)
+    setSearchCourses(null)
+    setSearchLessons(null)
+    setExactLimit(20)
+    setHistoryLoaded(false)
+    const sourceParam = radar ? '?source=proactive' : ''
+    api.get(`/news/tags/${encodeURIComponent(tagId)}/unread${sourceParam}`)
+      .then(data => setUnseenArticles(data.articles || []))
+      .catch((err) => { console.error('[NewsFeed] unseen load error:', err); setUnseenArticles([]) })
+    api.get(`/news/tags/${encodeURIComponent(tagId)}/history`)
+      .then(data => setHistoryArticles(data.articles || []))
+      .catch((err) => { console.error('[NewsFeed] history load error:', err); setHistoryArticles([]) })
+      .finally(() => { setHistoryLoaded(true); setLoading(false) })
+  }
+
+  // ТЗ-256: radarOnly → ?source=proactive в ветках загрузки.
+  // TZ-283: режим unreadOnly удалён (чип ТЗ-260 заменён зонами «Вы не видели»).
+  const loadArticles = (tagId: string | null, radar = false) => {
     setLoading(true)
     setSemantic(null)
     setSearchTotal(null)
@@ -247,9 +276,7 @@ export default function NewsFeed() {
     setExactLimit(20)
     const sourceParam = radar ? 'source=proactive' : ''
     const endpoint = tagId
-      ? unread
-        ? `/news/tags/${encodeURIComponent(tagId)}/unread${sourceParam ? `?${sourceParam}` : ''}`
-        : `/news/tags/${encodeURIComponent(tagId)}${sourceParam ? `?${sourceParam}` : ''}`
+      ? `/news/tags/${encodeURIComponent(tagId)}${sourceParam ? `?${sourceParam}` : ''}`
       : `/news?all=true${sourceParam ? `&${sourceParam}` : ''}`
     api.get(endpoint)
       .then(data => {
@@ -345,6 +372,8 @@ export default function NewsFeed() {
     api.post(`/news/${article.id}/read`, {}).catch(() => {})
     // ТЗ-260 Задача 7: пометка прочитанным → бейджи облака на главной
     queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
+    // TZ-283: счётчики пилюль тег-ленты (unread_count в /user/tags, кэш 60 с на бэке)
+    queryClient.invalidateQueries({ queryKey: ['userTags'] })
     // ТЗ-274: fallback на id, пока slug не проставлен
     navigate(`/news/${article.slug || article.id}`, { state: { background: location } })
   }
@@ -356,24 +385,26 @@ export default function NewsFeed() {
   const handleTagClick = (tag: TagItem) => {
     setActiveTagId(tag.tag_id)
     setFilter('')
-    setSearchParams(buildFeedParams(tag.tag_name, null, false, radarOnly ? 'proactive' : null), { replace: false })
+    setSearchParams(buildFeedParams(tag.tag_name, null, radarOnly ? 'proactive' : null), { replace: false })
   }
 
   const handleAllClick = () => {
     setActiveTagId(null)
-    setSearchParams(buildFeedParams(null, filter, false, radarOnly ? 'proactive' : null), { replace: false })
+    setSearchParams(buildFeedParams(null, filter, radarOnly ? 'proactive' : null), { replace: false })
   }
 
   const handleRadarToggle = () => {
     const next = !radarOnly
     setRadarOnly(next)
     setSearchParams(
-      buildFeedParams(activeTagName, filter, !!activeTagId && unreadOnly, next ? 'proactive' : null),
+      buildFeedParams(activeTagName, filter, next ? 'proactive' : null),
       { replace: false },
     )
   }
 
   const isSearching = !!filter.trim()
+  // TZ-283 Задача 6.1: новая структура страницы — тег выбран, поиск пуст, юзер авторизован
+  const tagPageMode = !!activeTagId && !!activeTagName && !isSearching
 
   if (!isLoggedIn) {
     return (
@@ -467,7 +498,7 @@ export default function NewsFeed() {
               type="button"
               onClick={() => handleTagClick(tag)}
               aria-pressed={activeTagId === tag.tag_id}
-              className="focusable px-4 py-2 rounded-full text-sm transition-colors"
+              className="focusable px-4 py-2 rounded-full text-sm transition-colors inline-flex items-center gap-1.5"
               style={{
                 backgroundColor: activeTagId === tag.tag_id ? 'rgba(0, 212, 255, 0.15)' : '#161616',
                 border: `1px solid ${activeTagId === tag.tag_id ? '#00D4FF' : '#222222'}`,
@@ -475,6 +506,13 @@ export default function NewsFeed() {
               }}
             >
               {tag.tag_name}
+              {/* TZ-283 Задача 4/6.8: счётчик непрочитанного на пилюле */}
+              {!!tag.unread_count && (
+                <span className="tpill-ucount">
+                  <i />
+                  {tag.unread_count}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -489,42 +527,112 @@ export default function NewsFeed() {
         {/* Tag enrichment card — показываем когда выбран тег */}
         {activeTagName && <TagEnrichment tagName={activeTagName} />}
 
-        {/* ТЗ-260 Задача 5: режим «только непрочитанные» — подзаголовок и чип-переключатель */}
-        {activeTagName && isLoggedIn && !filter.trim() && (
-          <div className="flex flex-wrap items-center gap-2 mt-1">
-            {unreadOnly && (
-              <span className="text-[12px]" style={{ color: '#6B7280' }}>
-                {articles.length} непрочитанных с прошлого визита
-              </span>
-            )}
-            <div className="flex items-center gap-1.5">
-              {([
-                ['Только непрочитанные', true],
-                ['Все', false],
-              ] as const).map(([label, mode]) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={unreadOnly === mode}
-                  onClick={() =>
-                    setSearchParams(buildFeedParams(activeTagName, null, mode, radarOnly ? 'proactive' : null), { replace: false })
-                  }
-                  className="focusable px-3 py-1 rounded-full text-[11px] font-semibold transition-colors"
-                  style={{
-                    backgroundColor: unreadOnly === mode ? 'rgba(0,212,255,.12)' : '#161616',
-                    border: `1px solid ${unreadOnly === mode ? '#00D4FF' : '#222222'}`,
-                    color: unreadOnly === mode ? '#00D4FF' : '#9CA3AF',
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
+        {/* TZ-283 Задача 6: страница тега — график → Итоги недели → Активность →
+            «Вы не видели» → «История» (мокап v21). Чип ТЗ-260 удалён (Задача 7) —
+            его функцию несёт зона «Вы не видели». */}
+        {tagPageMode && activeTagId && activeTagName && (
+          <>
+            <div className="mt-2" />
+            <TagChartBlock tagId={activeTagId} tagName={activeTagName} />
+            <TagWeeklySummary tagId={activeTagId} />
+            <TagActivityBlock
+              tagId={activeTagId}
+              tagName={activeTagName}
+              onOpenArticle={(a) => {
+                api.post(`/news/${a.id}/read`, {}).catch(() => {})
+                queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
+                queryClient.invalidateQueries({ queryKey: ['userTags'] })
+                navigate(`/news/${a.slug || a.id}`, { state: { background: location } })
+              }}
+            />
+
+            {/* «Вы не видели» — непрочитанные по тегу (ТЗ-260 эндпоинт) */}
+            <div className="tf-section">
+              {unseenArticles.length > 0 ? (
+                <>
+                  <SearchSectionHeader
+                    label="Вы не видели"
+                    count={unseenArticles.length}
+                    note="сортировка по дате · новые сверху"
+                    cyan
+                  />
+                  <div className="news-feed-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {unseenArticles.map((article, i) => (
+                      <CascadeStackCard
+                        key={article.id}
+                        flipId={article.id}
+                        article={article}
+                        onCardClick={() => handleCardClick(article)}
+                        dataAttrs={{ 'data-newsfeed-card': article.id }}
+                        className="cursor-pointer"
+                      >
+                        <NewsCard article={article} index={i} tagsMap={tagsMap} showChart={true} materials={materialsById[article.id]} />
+                      </CascadeStackCard>
+                    ))}
+                  </div>
+                </>
+              ) : historyLoaded && historyArticles.length > 0 ? (
+                // всё прочитано — тонкая строка-подсказка, секция скрыта
+                <div className="tf-note-line" style={{ margin: '0 2px' }}>
+                  По этому тегу всё прочитано — ниже история
+                </div>
+              ) : null}
             </div>
-          </div>
+
+            {/* «История» — прочитанные по тегу (TZ-283 /tags/:id/history) */}
+            {historyLoaded && historyArticles.length > 0 && (
+              <div className="tf-section">
+                <SearchSectionHeader
+                  label="История"
+                  count={historyArticles.length}
+                  note="последние 50"
+                />
+                {historyArticles.map(article => (
+                  <div
+                    key={article.id}
+                    className="tf-hist-row"
+                    onClick={() => handleCardClick(article)}
+                  >
+                    <span className="tf-hist-title">
+                      {article.title_ru || article.title_original}
+                    </span>
+                    <span
+                      className="text-[9px] font-semibold rounded-md"
+                      style={{
+                        padding: '2px 6px',
+                        color: '#9CA3AF',
+                        border: '1px solid rgba(255,255,255,.12)',
+                        flex: 'none',
+                      }}
+                    >
+                      {activeTagName}
+                    </span>
+                    <span className="tf-hist-meta">
+                      <span>{article.source || '—'}</span>
+                      <span>·</span>
+                      <span>
+                        {new Date(article.published_at).toLocaleString('ru-RU', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {historyLoaded && historyArticles.length === 0 && (
+              <div className="tf-note-line" style={{ margin: '0 2px 120px' }}>
+                Истории просмотров пока нет — читайте ленту, прочитанное будет собираться здесь
+              </div>
+            )}
+          </>
         )}
 
-        {/* News grid */}
-        {loading ? (
+        {/* News grid — обычная лента и поисковая выдача (без страницы тега) */}
+        {!tagPageMode && (loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="w-6 h-6 border-2 border-[#00D4FF] border-t-transparent rounded-full animate-spin" />
           </div>
@@ -647,7 +755,7 @@ export default function NewsFeed() {
             <Newspaper size={32} className="mx-auto mb-3 opacity-40" />
             <p>{filter.trim() ? 'Ничего не найдено' : radarOnly ? 'Радар пока ничего не нашёл' : 'Новостей пока нет'}</p>
           </div>
-        )}
+        ))}
 
         {/* ТЗ-213 v3: раздел «По смыслу» — фиксированный блок «20 лучших»,
             пагинации нет */}

@@ -2265,3 +2265,71 @@ mark.edu-exp-pending { opacity: .45; animation: exp-pulse 2s ease-in-out infinit
 .exp-mini-toolbar button:hover { background: rgba(255,255,255,.06); }
 .exp-mini-toolbar .exp-dig { color: #c8ff00; }
 mark.edu-hl-modal { background: rgba(200,255,0,.16); border-bottom: 1px solid rgba(200,255,0,.5); color: inherit; border-radius: 2px; padding-bottom: 1px; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   TZ-283 — тег-лента: график инструмента (карусель ТФ), «Итоги недели»,
+   «Активность по тегу», зоны «Вы не видели» / «История» (мокап v21 1:1)
+   ═══════════════════════════════════════════════════════════════════════════ */
+.tf-section { margin-bottom: 120px; }
+@media (min-width: 641px) { .tf-section { margin-bottom: 156px; } }
+
+/* пилюля тега со счётчиком непрочитанного */
+.tpill-ucount { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: #00D4FF; background: rgba(0,212,255,.1); border-radius: 999px; padding: 1px 7px; }
+.tpill-ucount i { width: 5px; height: 5px; border-radius: 50%; background: #00D4FF; display: block; }
+
+/* карусель таймфреймов: виден кусочек соседнего слайда */
+.tf-carousel { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 2px 8px; scrollbar-width: none; -ms-overflow-style: none; }
+.tf-carousel::-webkit-scrollbar { display: none; }
+.tf-slide { flex: 0 0 84%; scroll-snap-align: center; position: relative; aspect-ratio: 16/9; background: rgba(255,255,255,.02); border: 1px solid rgba(255,255,255,.07); border-radius: 12px; overflow: hidden; }
+@media (min-width: 641px) { .tf-slide { flex-basis: 88%; } }
+.tf-slide .tf-tag { position: absolute; top: 10px; left: 12px; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #6B7280; background: rgba(6,6,6,.7); border: 1px solid #222222; border-radius: 999px; padding: 3px 10px; z-index: 2; }
+.tf-dots { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
+.tf-dot { width: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,.15); border: none; padding: 0; cursor: pointer; transition: all .2s; }
+.tf-dot.active { width: 18px; background: #00D4FF; }
+
+/* шапка графика тега */
+.tf-chart-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.tf-chart-title { font-size: 13px; font-weight: 700; letter-spacing: .02em; }
+.tf-chart-title b { color: #00D4FF; }
+.tf-chart-sub { font-size: 11px; color: #6B7280; }
+.tf-chart-price { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; margin-left: auto; }
+.tf-chart-price .val { font-size: 17px; font-weight: 700; }
+.tf-chart-price .chg { font-size: 12px; font-weight: 600; }
+.tf-chart-price .chg.up { color: #34D399; }
+.tf-chart-price .chg.dn { color: #F87171; }
+
+/* «Итоги недели» */
+.wsum { background: rgba(255,255,255,.02); border: 1px solid rgba(255,255,255,.07); border-radius: 12px; padding: 16px 18px; }
+.wsum-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.wsum-label { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: rgba(0,212,255,.9); }
+.wsum-range { font-size: 11px; color: #6B7280; }
+.wsum-toggle { margin-left: auto; font-size: 12px; font-weight: 600; color: #00D4FF; background: transparent; border: none; cursor: pointer; font-family: inherit; }
+.wsum-toggle:hover { text-decoration: underline; }
+.wsum > ul { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.wsum li { position: relative; padding-left: 16px; font-size: 13px; color: #9CA3AF; line-height: 1.5; }
+.wsum li::before { content: ''; position: absolute; left: 2px; top: 7px; width: 5px; height: 5px; border-radius: 1px; background: rgba(0,212,255,.7); }
+.wsum li a { color: inherit; font-weight: inherit; border-bottom: 1px dashed rgba(0,212,255,.45); cursor: pointer; transition: all .15s; }
+.wsum li a:hover { color: #00D4FF; border-bottom-color: #00D4FF; }
+.wsum .wsum-more { display: none; margin-top: 8px; }
+.wsum.open .wsum-more { display: flex; flex-direction: column; gap: 8px; }
+
+/* «Активность по тегу · 90 дней» */
+.tf-act { background: rgba(255,255,255,.02); border: 1px solid rgba(255,255,255,.07); border-radius: 12px; padding: 14px 16px 12px; }
+.tf-act-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.tf-act-ticker { font-size: 13px; font-weight: 700; color: #E5E7EB; }
+.tf-act-sub { font-size: 11px; color: #6B7280; }
+.tf-act-total { margin-left: auto; font-size: 11px; color: #6B7280; }
+.tf-act-total b { color: #00D4FF; font-weight: 700; }
+.tf-act-canvas { position: relative; height: 240px; }
+@media (min-width: 641px) { .tf-act-canvas { height: 320px; } }
+.tf-act-panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.07); }
+
+/* история: компактные притушенные строки */
+.tf-hist-row { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.02); border: 1px solid rgba(255,255,255,.07); border-radius: 10px; padding: 10px 14px; opacity: .55; transition: opacity .15s; cursor: pointer; }
+.tf-hist-row:hover { opacity: .85; }
+.tf-hist-row + .tf-hist-row { margin-top: 8px; }
+.tf-hist-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tf-hist-meta { display: flex; align-items: center; gap: 5px; font-size: 10px; color: #6B7280; flex: none; }
+
+/* служебные строки-заглушки */
+.tf-note-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #6B7280; border: 1px dashed rgba(255,255,255,.12); border-radius: 10px; padding: 10px 14px; }

@@ -6,8 +6,11 @@ interface Props {
   times: string[]
   ohlc: number[][]
   volumes: number[]
-  height?: number
+  height?: number // TZ-283: без height — 100% родителя (слайд карусели тега 16:9)
   markTime?: string // TZ-3: ISO timestamp of the news publication; nearest candle gets an amber dot
+  // TZ-283: множественные метки (график тега) — янтарные точки на хаях свечей,
+  // клик открывает новость. markTime остаётся для совместимости (карточка новости).
+  marks?: { time: string; onClick?: () => void }[]
   timezone?: string // TZ-3.1: IANA timezone for axis labels (default Europe/Moscow for admin charts)
   interactive?: boolean // ТЗ-113: дефолт true (админка); false — статичная иллюстрация в карточке
 }
@@ -25,22 +28,31 @@ function loadECharts() {
   return echartsPromise
 }
 
-function CandleChart({ times, ohlc, volumes, height = 320, markTime, timezone = 'Europe/Moscow', interactive = true }: Props) {
+function CandleChart({ times, ohlc, volumes, height, markTime, marks, timezone = 'Europe/Moscow', interactive = true }: Props) {
   const ref = useRef<HTMLDivElement>(null)
 
   const labels = useMemo(() => times.map((t) => timeLabel(t, timezone)), [times, timezone])
   const markPoint = useMemo(() => {
-    if (!markTime) return undefined
-    const markIdx = findNearestTimeIndex(times, markTime)
+    // TZ-283: множественные метки — массив точек (график тега)
+    const marksList = marks && marks.length > 0
+      ? marks
+      : markTime
+        ? [{ time: markTime }]
+        : null
+    if (!marksList) return undefined
+    const data = marksList.map((m) => {
+      const markIdx = findNearestTimeIndex(times, m.time)
+      return { coord: [markIdx, ohlc[markIdx][3]] as [number, number] }
+    })
     return {
       symbol: 'circle' as const,
       symbolSize: 9,
       itemStyle: { color: '#F59E0B', borderColor: '#0A0A0A', borderWidth: 1.5 },
       label: { show: false },
       tooltip: { formatter: 'момент новости' },
-      data: [{ coord: [markIdx, ohlc[markIdx][3]] }], // high
+      data,
     }
-  }, [times, ohlc, markTime])
+  }, [times, ohlc, markTime, marks])
 
   useEffect(() => {
     if (!ref.current || times.length === 0) return
@@ -51,6 +63,14 @@ function CandleChart({ times, ohlc, volumes, height = 320, markTime, timezone = 
     loadECharts().then((echarts) => {
       if (disposed || !ref.current) return
       instance = echarts.init(ref.current, 'dark')
+      // TZ-283: клик по янтарной метке (график тега) → onClick соответствующей новости
+      if (marks && marks.length > 0) {
+        instance.on('click', (params: any) => {
+          if (params?.componentType === 'markPoint' && typeof params?.dataIndex === 'number') {
+            marks[params.dataIndex]?.onClick?.()
+          }
+        })
+      }
       // NOTE: setOption в merge-режиме. Если появится анимация/переключение markTime
       // без пересоздания option — передавать notMerge: true, иначе markPoint залипнет.
       instance.setOption({
@@ -115,12 +135,13 @@ function CandleChart({ times, ohlc, volumes, height = 320, markTime, timezone = 
       ro?.disconnect()        // TZ-3.4: cleanup runs synchronously on unmount
       instance?.dispose()
     }
-  }, [times, ohlc, volumes, labels, markPoint, timezone])
+  }, [times, ohlc, volumes, labels, markPoint, timezone, marks])
 
   if (times.length === 0) return null
   // ТЗ-113: в неинтерактивном режиме касания проходят сквозь график в карточку —
   // тап по области графика открывает новость, свайп карусели не перехватывается zrender-ом.
-  return <div ref={ref} style={{ width: '100%', height, pointerEvents: interactive ? 'auto' : 'none' }} />
+  // TZ-283: height undefined → 100% (слайд карусели задаёт высоту через aspect-ratio 16/9).
+  return <div ref={ref} style={{ width: '100%', height: height ?? '100%', pointerEvents: interactive ? 'auto' : 'none' }} />
 }
 
 export default React.memo(CandleChart)

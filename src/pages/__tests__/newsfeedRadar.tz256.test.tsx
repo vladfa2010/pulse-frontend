@@ -4,8 +4,9 @@
  * =============================================================================
  *
  * Проверяет, что ?source=proactive не срезается debounce-записью q в URL,
- * сохраняется при выборе тега и переключении «Только непрочитанные», уходит
- * во все три ветки API и приостанавливается с подсказкой при поиске.
+ * сохраняется при выборе тега и уходит в ветки API. Обновлён под TZ-283:
+ * страница тега грузит зоны «Вы не видели» (/unread) и «История» (/history),
+ * чип «Только непрочитанные» (ТЗ-260) удалён.
  *
  * Прогон: npx vitest run src/pages/__tests__/newsfeedRadar.tz256.test.tsx
  */
@@ -37,6 +38,10 @@ vi.mock('@/components/CascadeStackCard', () => ({ default: () => <div /> }))
 vi.mock('@/components/CascadeExpandProvider', () => ({ default: ({ children }: any) => <>{children}</> }))
 vi.mock('@/components/cascades/CascadeExpandContainer', () => ({ default: () => null }))
 vi.mock('@/components/TagEnrichment', () => ({ default: () => null }))
+// TZ-283: блоки страницы тега — изолированы от этого теста (свои контракты)
+vi.mock('@/components/TagChartBlock', () => ({ default: () => null }))
+vi.mock('@/components/TagWeeklySummary', () => ({ default: () => null }))
+vi.mock('@/components/TagActivityBlock', () => ({ default: () => null }))
 
 function LocationProbe() {
   const loc = useLocation()
@@ -79,23 +84,24 @@ describe('NewsFeed — чип «Радар» (ТЗ-256)', () => {
     expect(screen.getByText(/Поиск ищет по всем источникам/)).toBeTruthy()
   })
 
-  it('выбор тега + «Только непрочитанные» сохраняет source=proactive во всех ветках', async () => {
+  // TZ-283: вместо чипа «Только непрочитанные» — зоны «Вы не видели»/«История»;
+  // source=proactive уходит в /unread (ветка радара зоны «Вы не видели»)
+  it('выбор тега сохраняет source=proactive в зонах страницы тега (TZ-283)', async () => {
     renderFeed('/feed?source=proactive')
     await screen.findByText('Селигдар')
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/news?all=true&source=proactive'), { timeout: 2000 })
 
     fireEvent.click(screen.getByText('Селигдар'))
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/news/tags/seligdar?source=proactive'), { timeout: 2000 })
-
-    fireEvent.click(await screen.findByText('Только непрочитанные'))
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/news/tags/seligdar/unread?source=proactive'), { timeout: 2000 })
-    expect(screen.getByTestId('loc').textContent).toContain('unread=1')
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/news/tags/seligdar/history'), { timeout: 2000 })
     expect(screen.getByTestId('loc').textContent).toContain('source=proactive')
+    // чип «Только непрочитанные» удалён (TZ-283 Задача 7)
+    expect(screen.queryByText('Только непрочитанные')).toBeNull()
   })
 
   it('кнопка «Все» сохраняет source=proactive, повторный клик по «Радар» снимает фильтр', async () => {
     renderFeed('/feed?tag=Селигдар&source=proactive')
-    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/news/tags/seligdar?source=proactive'), { timeout: 2000 })
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith('/news/tags/seligdar/unread?source=proactive'), { timeout: 2000 })
 
     fireEvent.click(screen.getAllByText('Все')[0])
     await waitFor(() => expect(getMock).toHaveBeenCalledWith('/news?all=true&source=proactive'), { timeout: 2000 })
@@ -105,3 +111,4 @@ describe('NewsFeed — чип «Радар» (ТЗ-256)', () => {
     expect(screen.getByTestId('loc').textContent).not.toContain('source=')
   })
 })
+
