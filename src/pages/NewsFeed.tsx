@@ -94,14 +94,24 @@ function SearchSectionHeader({ label, count, note, cyan }: { label: string; coun
 }
 
 // TZ-283: «История» — относительное время строк («2 дня назад»), как в мокапе v21
+function plural(n: number, forms: [string, string, string]): string {
+  // русские плюрализы: 1 день, 2-4 дня, 5-20 дней, 21 день…
+  const mod100 = n % 100
+  if (mod100 >= 11 && mod100 <= 14) return forms[2]
+  const mod10 = n % 10
+  if (mod10 === 1) return forms[0]
+  if (mod10 >= 2 && mod10 <= 4) return forms[1]
+  return forms[2]
+}
+
 function relTime(iso: string): string {
   const diffMin = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
-  if (diffMin < 60) return `${diffMin} мин назад`
+  if (diffMin < 60) return `${diffMin} ${plural(diffMin, ['минута', 'минуты', 'минут'])} назад`
   const diffH = Math.round(diffMin / 60)
-  if (diffH < 24) return `${diffH} ч назад`
+  if (diffH < 24) return `${diffH} ${plural(diffH, ['час', 'часа', 'часов'])} назад`
   const diffD = Math.round(diffH / 24)
   if (diffD === 1) return 'вчера'
-  if (diffD < 7) return `${diffD} дня назад`
+  if (diffD < 7) return `${diffD} ${plural(diffD, ['день', 'дня', 'дней'])} назад`
   return new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })
 }
 
@@ -392,11 +402,11 @@ export default function NewsFeed() {
           ? { ...t, unread_count: (t.unread_count ?? 1) - 1 }
           : t
       ))
-      setUnseenArticles(prev => {
-        if (!prev.some(a => a.id === article.id)) return prev
+      const wasUnseen = unseenArticles.some(a => a.id === article.id)
+      setUnseenArticles(prev => prev.filter(a => a.id !== article.id))
+      if (wasUnseen) {
         setHistoryArticles(h => [article, ...h.filter(a => a.id !== article.id)].slice(0, 50))
-        return prev.filter(a => a.id !== article.id)
-      })
+      }
     }
     // ТЗ-274: fallback на id, пока slug не проставлен
     navigate(`/news/${article.slug || article.id}`, { state: { background: location } })
@@ -571,14 +581,25 @@ export default function NewsFeed() {
               onOpenArticle={(a) => {
                 api.post(`/news/${a.id}/read`, {}).catch(() => {})
                 queryClient.invalidateQueries({ queryKey: ['tagUnreadCounts'] })
-                // TZ-283: локальный декремент пилюли + уборка из «Вы не видели»
+                // TZ-283: локальный декремент пилюли + перенос «Вы не видели» → «История»
                 if (activeTagId) {
                   setTags(prev => prev.map(t =>
                     t.tag_id === activeTagId && (t.unread_count ?? 0) > 0
                       ? { ...t, unread_count: (t.unread_count ?? 1) - 1 }
                       : t
                   ))
+                  const wasUnseen = unseenArticles.some(x => x.id === a.id)
                   setUnseenArticles(prev => prev.filter(x => x.id !== a.id))
+                  if (wasUnseen) {
+                    const historyEntry = {
+                      id: a.id,
+                      slug: a.slug,
+                      title_ru: a.title,
+                      source: a.source,
+                      published_at: a.published_at,
+                    } as NewsArticle
+                    setHistoryArticles(h => [historyEntry, ...h.filter(x => x.id !== a.id)].slice(0, 50))
+                  }
                 }
                 navigate(`/news/${a.slug || a.id}`, { state: { background: location } })
               }}

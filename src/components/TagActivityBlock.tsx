@@ -36,7 +36,7 @@ interface DayArticle {
 interface Props {
   tagId: string
   tagName: string
-  onOpenArticle: (article: { id: string; slug?: string | null; title?: string | null }) => void
+  onOpenArticle: (article: DayArticle) => void
 }
 
 function dayOf(iso: string): string {
@@ -319,7 +319,7 @@ export default function TagActivityBlock({ tagId, tagName, onOpenArticle }: Prop
                     <div
                       key={a.id}
                       className="tf-hist-row"
-                      onClick={() => a.slug && onOpenArticle({ id: a.id, slug: a.slug, title: a.title })}
+                      onClick={() => a.slug && onOpenArticle(a)}
                     >
                       <span className="tf-hist-title">{a.title}</span>
                       <span className="tf-hist-meta">
