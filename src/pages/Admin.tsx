@@ -3,7 +3,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useNavigate, useSearchParams } from 'react-router'
 import { adminApi } from '@/lib/api'
 import { createPortal } from 'react-dom'
-import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck, Zap, Radar, Waves } from 'lucide-react'
+import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck, Zap, Radar, Waves, Cpu } from 'lucide-react'
 import UsersTab from './admin/UsersTab'
 import ActivityFeed from './admin/ActivityFeed'
 import UserDetailModal from './admin/UserDetailModal'
@@ -27,6 +27,8 @@ import ProvidersTab from './admin/ProvidersTab'
 import ClubTab from './admin/ClubTab'
 // ТЗ-278: таба «TimeMachine» — live-диагностика WSS-фабрики данных
 import TimeMachineTab from './admin/TimeMachineTab'
+// ТЗ-292: таба «Система» — системные метрики (пулы, процесс, таймеры, sparklines)
+import SystemTab from './admin/SystemTab'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -647,8 +649,8 @@ export default function Admin() {
   const [cleanupCount, setCleanupCount] = useState(0)
 
   const [searchParams, setSearchParams] = useSearchParams()
-  type TabId = 'llm' | 'sources' | 'source_settings' | 'users' | 'tags' | 'radar' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking' | 'providers' | 'timemachine'
-  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'users', 'push', 'tags', 'radar', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking', 'providers', 'timemachine'] as const
+  type TabId = 'llm' | 'sources' | 'source_settings' | 'users' | 'tags' | 'radar' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking' | 'providers' | 'timemachine' | 'system'
+  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'users', 'push', 'tags', 'radar', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking', 'providers', 'timemachine', 'system'] as const
   const tabParam = searchParams.get('tab')
   const [activeTab, setActiveTabState] = useState<TabId>(() =>
     (TAB_ORDER as readonly string[]).includes(tabParam || '') ? (tabParam as TabId) : 'llm',
@@ -1234,6 +1236,18 @@ export default function Admin() {
             >
               new
             </span>
+          </button>
+          <button
+            onClick={() => setActiveTab('system')}
+            className="shrink-0 whitespace-nowrap md:flex-1 px-4 py-2 rounded-md text-sm font-medium transition-all"
+            style={{
+              backgroundColor: activeTab === 'system' ? '#111111' : 'transparent',
+              color: activeTab === 'system' ? '#FFFFFF' : '#6B7280',
+              border: activeTab === 'system' ? '1px solid #222222' : '1px solid transparent',
+            }}
+          >
+            <Cpu size={13} className="inline mr-1" />
+            Система
           </button>
         </div>
 
@@ -1905,6 +1919,9 @@ export default function Admin() {
 
         {/* ─── TimeMachine Tab (ТЗ-278: WSS-фабрика данных) ─────── */}
         {activeTab === 'timemachine' && <TimeMachineTab />}
+
+        {/* ─── System Tab (ТЗ-292: системные метрики) ─────────────── */}
+        {activeTab === 'system' && <SystemTab />}
 
       </div>
 
