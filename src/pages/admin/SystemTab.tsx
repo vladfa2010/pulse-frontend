@@ -179,23 +179,50 @@ function fmtLocal(iso: string | null | undefined): string {
 type TimerStatus = 'live' | 'dead' | 'pending'
 
 /**
- * Мёртвое расписание (ТЗ-292 v1.1):
+ * Оценка периода cron-выражения, мин (для порога «мёртвости»).
+ * Поддержаны формы кодовой базы: шаг по минутам 'star/N', 'M * * * *'
+ * (каждый час в :M), 'M star/H * * *' (каждые H часов), 'M H * * *'
+ * (сутки), 'M H * * D' (неделя при D 0..6). Иначе — null (неизвестно, не красим).
+ */
+function estimateCronPeriodMin(expr: string): number | null {
+  const f = expr.trim().split(/\s+/)
+  if (f.length !== 5) return null
+  const m = f[0].match(/^\*\/(\d+)$/)
+  if (m) return parseInt(m[1], 10)
+  if (!/^\d+$/.test(f[0])) return null
+  if (f[1].startsWith('*/')) {
+    const h = parseInt(f[1].slice(2), 10)
+    return Number.isFinite(h) && h > 0 ? h * 60 : null
+  }
+  if (f[1] === '*') return 60
+  if (f[2] === '*' && f[3] === '*') return f[4] === '*' ? 24 * 60 : 7 * 24 * 60
+  return null
+}
+
+/**
+ * Мёртвое расписание (ТЗ-292 v1.1, правка по ревизии 27.12 — порог по
+ * периоду выражения, чтобы недельные/суточные кроны не горели ложным
+ * красным первые сутки после boot):
  *  - once: dueAt в прошлом и ещё pending (диспетчер прошарил мимо);
  *  - recur (periodMs): fireCount=0 и с bootTs прошло >3×periodMs, либо
  *    lastFiredAt старше 3×period (тики не идут);
- *  - recur (cron-expr): fireCount=0 и с bootTs прошло >24ч.
+ *  - recur (cron-expr): fireCount=0 и с bootTs прошло >max(24ч, 2×период).
  */
 function timerStatus(e: DispatcherEntry, bootTsMs: number | null): TimerStatus {
   const now = Date.now()
   if (e.kind === 'once') {
-    if (e.pending && e.dueAt && Date.parse(e.dueAt) < now) return 'dead'
+    if (e.pending && e.dueAt && Date.parse(e.dueAt) < now - 60_000) return 'dead'
     return e.pending ? 'pending' : 'live'
   }
   if (e.periodMs) {
     if (e.fireCount === 0 && bootTsMs !== null && now - bootTsMs > 3 * e.periodMs) return 'dead'
     if (e.lastFiredAt && now - Date.parse(e.lastFiredAt) > 3 * e.periodMs) return 'dead'
   } else if (e.expr) {
-    if (e.fireCount === 0 && bootTsMs !== null && now - bootTsMs > 24 * 3600_000) return 'dead'
+    const periodMin = estimateCronPeriodMin(e.expr)
+    if (periodMin !== null && e.fireCount === 0 && bootTsMs !== null) {
+      const thresholdMs = Math.max(24 * 3600_000, 2 * periodMin * 60_000)
+      if (now - bootTsMs > thresholdMs) return 'dead'
+    }
   }
   return 'live'
 }
