@@ -478,6 +478,18 @@ export default function NewsFeed() {
       })
   }
 
+  // TZ-286 Задача 7: у join-действия — видимый обратный путь (паттерн с курсов).
+  // Бар виден в обоих состояниях: «Подписаться» / «Вы подписаны · Отписаться».
+  const handleUnsubscribe = () => {
+    if (!resolvedTag) return
+    api.delete(`/user/tags/${encodeURIComponent(resolvedTag.tag_id)}`)
+      .then(() => {
+        setResolvedTag(prev => prev ? { ...prev, subscribed: false } : prev)
+        refreshUserTags()
+      })
+      .catch(() => {})
+  }
+
   const isSearching = !!filter.trim()
   // TZ-283 Задача 6.1: новая структура страницы — тег выбран, поиск пуст, юзер авторизован
   const tagPageMode = !!activeTagId && !!activeTagName && !isSearching
@@ -616,20 +628,34 @@ export default function NewsFeed() {
         {activeTagName && <TagEnrichment tagName={activeTagName} />}
 
         {/* TZ-286 Задача 7: кнопка подписки на гость-тег (фабричный).
-            После подписки бар исчезает — тег появился в пилюлях портфеля */}
-        {resolvedTag && activeTagId === resolvedTag.tag_id && !resolvedTag.subscribed && (
+            Два состояния: не подписан — призыв + «Подписаться»; подписан —
+            «Вы подписаны на этот тег» + «Отписаться» (обратный путь обязателен). */}
+        {resolvedTag && activeTagId === resolvedTag.tag_id && (
           <div className="flex items-center gap-3 mt-3 mb-1">
             <span className="text-[12px]" style={{ color: '#6B7280' }}>
-              Платформенный тег — подпишитесь, чтобы он появился в вашем портфеле
+              {resolvedTag.subscribed
+                ? 'Вы подписаны на этот тег'
+                : 'Платформенный тег — подпишитесь, чтобы он появился в вашем портфеле'}
             </span>
-            <button
-              type="button"
-              onClick={handleSubscribe}
-              className="focusable px-4 py-1.5 rounded-full text-[12px] font-semibold transition-colors"
-              style={{ backgroundColor: 'rgba(0,212,255,.12)', border: '1px solid #00D4FF', color: '#00D4FF' }}
-            >
-              Подписаться
-            </button>
+            {resolvedTag.subscribed ? (
+              <button
+                type="button"
+                onClick={handleUnsubscribe}
+                className="focusable px-4 py-1.5 rounded-full text-[12px] font-semibold transition-colors"
+                style={{ backgroundColor: '#161616', border: '1px solid #222222', color: '#9CA3AF' }}
+              >
+                Отписаться
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSubscribe}
+                className="focusable px-4 py-1.5 rounded-full text-[12px] font-semibold transition-colors"
+                style={{ backgroundColor: 'rgba(0,212,255,.12)', border: '1px solid #00D4FF', color: '#00D4FF' }}
+              >
+                Подписаться
+              </button>
+            )}
           </div>
         )}
 
