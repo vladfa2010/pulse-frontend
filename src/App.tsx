@@ -205,16 +205,17 @@ export default function App() {
     }
   }, [])
 
-  // ТЗ-293: вход по ссылке из апселла «ИИ хедж-фонд»
-  // (/?auth=login&returnUrl=/ai-fund) — открываем AuthModal в режиме логина
-  // с returnUrl; после логина navigate(returnUrl) попадает на роут
+  // ТЗ-293: вход/регистрация по ссылке из апселла «ИИ хедж-фонд»
+  // (/?auth=login|register&returnUrl=/ai-fund) — открываем AuthModal в нужном
+  // режиме с returnUrl; после логина navigate(returnUrl) попадает на роут
   // /ai-fund → AiFundRedirect → полная загрузка панели с бэкенда.
   const { open: openAuthModal } = useAuthModal()
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    if (params.get('auth') !== 'login') return
+    const authMode = params.get('auth')
+    if (authMode !== 'login' && authMode !== 'register') return
     const returnUrl = params.get('returnUrl') || undefined
-    openAuthModal('login', { returnUrl })
+    openAuthModal(authMode, { returnUrl })
     // Чистим query: F5 не должен открывать модалку повторно.
     window.history.replaceState(null, '', window.location.pathname)
   }, [openAuthModal])

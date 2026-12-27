@@ -283,7 +283,7 @@ export default function Navbar() {
   // ТЗ-293: бейдж Premium/Клуб для «ИИ хедж-фонда» — по /api/ai-fund/access.
   // allowed:false у авторизованного → иконка замка (раздел виден, gate отдаст
   // апселл). Тихо при любой ошибке/401: гость видит пункт без бейджа.
-  const [aiFundBadge, setAiFundBadge] = useState<null | 'Premium' | 'Клуб' | 'locked'>(null)
+  const [aiFundBadge, setAiFundBadge] = useState<null | 'Premium' | 'Клуб' | 'Pro' | 'locked'>(null)
   useEffect(() => {
     if (!isLoggedIn) {
       setAiFundBadge(null)
@@ -296,7 +296,13 @@ export default function Navbar() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !data) return
-        setAiFundBadge(data.allowed ? (data.reason === 'club' ? 'Клуб' : 'Premium') : 'locked')
+        // Ярлык по реальному плану (pro-владелец видит «Pro», не «Premium»):
+        // клубное плечо (тариф или ручная выдача) → «Клуб», иначе plan.
+        const label =
+          data.reason === 'club' || data.plan === 'club' ? 'Клуб'
+            : data.plan === 'pro' ? 'Pro'
+              : 'Premium'
+        setAiFundBadge(data.allowed ? label : 'locked')
       })
       .catch(() => {})
     return () => {
