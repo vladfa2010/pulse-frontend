@@ -415,6 +415,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // ─── Выход ──────────────────────────────────────────────────────────
   const logout = useCallback(() => {
     safeStorage.remove('pulse_token')  // Удаляем токен
+    // ТЗ-293: гасим cookie-сессию (она же несёт /ai-fund навигацию) —
+    // иначе после «Выйти» полная перезагрузка /ai-fund осталась бы залогинена.
+    if (typeof document !== 'undefined') {
+      document.cookie = 'pulse_token=; Path=/; SameSite=Lax; Max-Age=0'
+    }
     clearNativeStorage().catch(() => {})
     setUser(null)
     setPortfolio([])
