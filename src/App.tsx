@@ -16,6 +16,7 @@ import { useSseNews } from './hooks/useSseNews'
 import { useSoundToggle } from './hooks/useSoundToggle'
 import { useUnreadBadge } from './hooks/useUnreadBadge'
 import { useUnreadCount } from './contexts/UnreadCountContext'
+import { useAuthModal } from './contexts/AuthModalContext'
 import { initPushDeepLinks, initWebPushNav } from './lib/push' // ТЗ-223
 import Home from './pages/Home'
 import NewsDetailModal from './components/NewsDetailModal'
@@ -66,6 +67,16 @@ function ScrollToTop() {
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [pathname])
+  return null
+}
+
+// ТЗ-293: клиентский переход на /ai-fund (returnUrl после логина) обязан
+// закончиться ПОЛНОЙ загрузкой: /ai-fund — внешний SPA бэкенда (gate +
+// rewrite + инжект), React Router показал бы catch-all вместо панели.
+function AiFundRedirect() {
+  useEffect(() => {
+    window.location.replace('/ai-fund')
+  }, [])
   return null
 }
 
@@ -137,6 +148,8 @@ function AppRoutes() {
         <Route path="/education/review" element={<ReviewPage />} />
         {/* ТЗ-102: страница курса — /education/:slug (ссылки из админки витрины) */}
         <Route path="/education/:slug" element={<CoursePage />} />
+        {/* ТЗ-293: клиентский returnUrl после логина на /ai-fund — см. AiFundRedirect */}
+        <Route path="/ai-fund" element={<AiFundRedirect />} />
         {/* ТЗ-103: витрина образования */}
         <Route path="/education" element={<Education />} />
         <Route path="/news/:slugOrId" element={null} />
@@ -191,6 +204,20 @@ export default function App() {
       window.location.replace(path)
     }
   }, [])
+
+  // ТЗ-293: вход по ссылке из апселла «ИИ хедж-фонд»
+  // (/?auth=login&returnUrl=/ai-fund) — открываем AuthModal в режиме логина
+  // с returnUrl; после логина navigate(returnUrl) попадает на роут
+  // /ai-fund → AiFundRedirect → полная загрузка панели с бэкенда.
+  const { open: openAuthModal } = useAuthModal()
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('auth') !== 'login') return
+    const returnUrl = params.get('returnUrl') || undefined
+    openAuthModal('login', { returnUrl })
+    // Чистим query: F5 не должен открывать модалку повторно.
+    window.history.replaceState(null, '', window.location.pathname)
+  }, [openAuthModal])
 
   if (initError === 'transport') {
     const isRetrying = autoAttempts > 0 && autoAttempts < 5

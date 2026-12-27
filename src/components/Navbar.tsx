@@ -2,10 +2,11 @@ import { Link, useLocation } from 'react-router'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
-import { LogOut, Menu, X, Volume2, VolumeX } from 'lucide-react'
+import { LogOut, Lock, Menu, X, Volume2, VolumeX } from 'lucide-react'
 import { useSoundToggle } from '@/hooks/useSoundToggle'
 import { audioCtx } from '@/lib/sound'
 import { pushModal, popModal } from '@/lib/modalStack'
+import { safeStorage } from '@/lib/safeStorage'
 
 const navLinks = [
   { href: '/', label: 'Главная' },
@@ -29,6 +30,13 @@ const navLinks = [
 ] as { href: string; label: string; auth?: boolean }[]
 
 const adminLink = { href: '/admin', label: 'Админ' }
+
+// ТЗ-293: «ИИ хедж-фонд» (TradingAgents) — выгруженный SPA за пределами
+// React Router: пункт обязан быть НЕ <Link> (роутер перехватил бы клик и
+// показал catch-all), а обычной <a href="/ai-fund"> с полной перезагрузкой.
+// Бейдж Premium/Клуб подтягиваем по /api/ai-fund/access (тихо, при 401 —
+// без бейджа). Гостю пункт виден без бейджа — gate отдаст апселл-страницу.
+const aiFundLink = { href: '/ai-fund', label: 'ИИ хедж-фонд' }
 
 // ТЗ-182 v15: клиентские портфели — пилот виден только админу (v10;
 // прецедент админ-видимости ниже, переключение на энтитлмент — backlog)
@@ -272,6 +280,30 @@ export default function Navbar() {
     return location.pathname === href || location.pathname.startsWith(`${href}/`)
   }
 
+  // ТЗ-293: бейдж Premium/Клуб для «ИИ хедж-фонда» — по /api/ai-fund/access.
+  // allowed:false у авторизованного → иконка замка (раздел виден, gate отдаст
+  // апселл). Тихо при любой ошибке/401: гость видит пункт без бейджа.
+  const [aiFundBadge, setAiFundBadge] = useState<null | 'Premium' | 'Клуб' | 'locked'>(null)
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setAiFundBadge(null)
+      return
+    }
+    let cancelled = false
+    fetch('/api/ai-fund/access', {
+      headers: { Authorization: `Bearer ${safeStorage.get('pulse_token') || ''}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return
+        setAiFundBadge(data.allowed ? (data.reason === 'club' ? 'Клуб' : 'Premium') : 'locked')
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isLoggedIn])
+
   const navHeight = 'calc(4rem + env(safe-area-inset-top))'
 
   return (
@@ -302,8 +334,10 @@ export default function Navbar() {
             </span>
           </Link>
 
-          {/* Center nav links — desktop; gap от gap-8 ещё ×0.75 (на 25% уже 1.4rem) */}
-          <div className="hidden xl:flex items-center gap-[0.735rem] z-10">
+          {/* Center nav links — desktop; gap ≈ ×0.67 (ТЗ-293: новый пункт
+              «ИИ хедж-фонд»+бейдж — без сжатия на 1280px обрезались бы
+              последние пункты, xl:hidden прячет меню целиком) */}
+          <div className="hidden xl:flex items-center gap-[0.66rem] z-10">
             {navLinks.map(link => {
               const active = isActive(link.href)
               // ТЗ-191: защищённый пункт для гостя — AuthModal вместо перехода
@@ -336,6 +370,28 @@ export default function Navbar() {
                 </Link>
               )
             })}
+            {/* ТЗ-293: «ИИ хедж-фонд» — внешний SPA (полная перезагрузка,
+                НЕ <Link>): React Router обслуживает только свои роуты. */}
+            <a
+              href={aiFundLink.href}
+              className="focusable relative text-sm transition-colors duration-200 text-text-secondary hover:text-text-primary"
+            >
+              {aiFundLink.label}
+              {aiFundBadge === 'locked' ? (
+                <Lock size={12} className="inline ml-1.5 align-middle" style={{ color: 'rgba(255,255,255,0.35)' }} aria-label="Доступ по подписке" />
+              ) : aiFundBadge ? (
+                <span
+                  className="ml-1.5 align-middle text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                  style={{
+                    color: '#00D4FF',
+                    border: '1px solid rgba(0,212,255,0.4)',
+                    background: 'rgba(0,212,255,0.08)',
+                  }}
+                >
+                  {aiFundBadge}
+                </span>
+              ) : null}
+            </a>
             {/* Admin link — only for admins */}
             {user?.isAdmin && (
               <Link
@@ -465,6 +521,28 @@ export default function Navbar() {
                 </Link>
               )
             })}
+            {/* ТЗ-293: «ИИ хедж-фонд» — внешний SPA (<a>, полная перезагрузка) */}
+            <a
+              href={aiFundLink.href}
+              onClick={() => setIsMenuOpen(false)}
+              className="focusable text-base rounded-xl px-4 py-[3px] transition-colors text-text-secondary hover:text-text-primary hover:bg-white/5"
+            >
+              {aiFundLink.label}
+              {aiFundBadge === 'locked' ? (
+                <Lock size={12} className="inline ml-1.5 align-middle" style={{ color: 'rgba(255,255,255,0.35)' }} aria-label="Доступ по подписке" />
+              ) : aiFundBadge ? (
+                <span
+                  className="ml-1.5 align-middle text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                  style={{
+                    color: '#00D4FF',
+                    border: '1px solid rgba(0,212,255,0.4)',
+                    background: 'rgba(0,212,255,0.08)',
+                  }}
+                >
+                  {aiFundBadge}
+                </span>
+              ) : null}
+            </a>
             {user?.isAdmin && (
               <Link
                 to={adminLink.href}
