@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { adminApi } from '@/lib/api'
-import { RefreshCw, Tag, TrendingUp, TrendingDown, Minus, Trash2, ScanSearch, BadgeCheck, Eye, EyeOff } from 'lucide-react'
+import { RefreshCw, Tag, TrendingUp, TrendingDown, Minus, Trash2, ScanSearch, BadgeCheck, Eye, EyeOff, HelpCircle } from 'lucide-react'
 import DeleteConfirmModal from '@/components/admin/DeleteConfirmModal'
 import { Hint } from '@/components/admin/Hint'
 
@@ -358,6 +358,13 @@ export default function TagsTab({ onSelectTag }: TagsTabProps) {
                         >
                           {t.hidden ? <EyeOff size={14} /> : <Eye size={14} />}
                         </button>
+                        <span
+                          className="p-1.5 inline-flex cursor-help"
+                          style={{ color: '#4B5563' }}
+                          title={'Скрытие автотега с публичной витрины (карта рынка на главной и на странице «Карта рынка»). Тег остаётся в реестре: новости по нему продолжают собираться и матчиться, подписанные пользователи видят его ленту как раньше. Удаление не требуется. Подходит для тестовых, дублирующих или нежелательных для витрины тегов.'}
+                        >
+                          <HelpCircle size={13} />
+                        </span>
                         <button
                           onClick={(e) => {
                             e.stopPropagation()
