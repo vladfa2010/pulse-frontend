@@ -1,0 +1,307 @@
+/**
+ * =============================================================================
+ * PULSE — ТЗ-295: страница «Эксперты» (эпик ТЗ-182 этап 2)
+ * =============================================================================
+ *
+ * Базовая лента TG-постов брокеров и экспертов — read-only клиент поверх
+ * /api/hub (hub.ts). Без классификации (ТЗ-185), без саммари дня (ТЗ-188),
+ * без бейджей прогнозов (ТЗ-187 — резерв data-slot="forecast" в карточке).
+ *
+ * Правовая рамка (ТЗ-182 §8): сервер отдаёт выжимку ≤ 200 символов + permalink;
+ * полный текста поста на клиенте нет и не будет.
+ *
+ * Мокап: Мокап-ТЗ-295-лента-экспертов.html (4 состояния: лента / пусто-посты /
+ * пусто-каналы / мобильный 375px).
+ */
+
+import { useEffect, useState } from 'react'
+import { useAuth } from '@/hooks/useAuth'
+import { useAuthModal } from '@/contexts/AuthModalContext'
+import { api } from '@/lib/api'
+
+// ─── Типы (контракт hub.ts) ─────────────────────────────────────────────────
+
+interface HubChannel {
+  id: string
+  title: string
+  username: string | null
+  author_type: string
+  post_count_30d: number
+}
+
+interface HubPost {
+  id: string
+  posted_at: string | null
+  excerpt: string
+  permalink: string | null
+  edited: boolean
+  channel: {
+    id: string
+    title: string
+    username: string | null
+    author_type: string
+  }
+}
+
+const AUTHOR_TYPES = ['broker', 'company', 'blogger', 'gov'] as const
+type AuthorType = (typeof AUTHOR_TYPES)[number]
+
+const AUTHOR_LABELS: Record<AuthorType, string> = {
+  broker: 'Брокеры',
+  company: 'Компании',
+  blogger: 'Блогеры',
+  gov: 'Госструктуры',
+}
+
+const AUTHOR_BADGE: Record<string, { label: string; cls: string }> = {
+  broker: { label: 'БРОКЕР', cls: 'bg-[rgba(6,182,212,.13)] text-[#06B6D4]' },
+  company: { label: 'КОМПАНИЯ', cls: 'bg-[rgba(156,163,175,.13)] text-[#9CA3AF]' },
+  blogger: { label: 'БЛОГЕР', cls: 'bg-[rgba(168,85,247,.14)] text-[#A855F7]' },
+  gov: { label: 'ГОССТРУКТУРА', cls: 'bg-[rgba(59,130,246,.14)] text-[#3B82F6]' },
+}
+
+const PAGE_SIZE = 20
+
+// ─── Относительное время (паттерн NewsFeed.tsx) ─────────────────────────────
+
+function plural(n: number, forms: [string, string, string]): string {
+  const mod100 = n % 100
+  if (mod100 >= 11 && mod100 <= 14) return forms[2]
+  const mod10 = n % 10
+  if (mod10 === 1) return forms[0]
+  if (mod10 >= 2 && mod10 <= 4) return forms[1]
+  return forms[2]
+}
+
+function relTime(iso: string): string {
+  const diffMin = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
+  if (diffMin < 60) return `${diffMin} ${plural(diffMin, ['минута', 'минуты', 'минут'])} назад`
+  const diffH = Math.round(diffMin / 60)
+  if (diffH < 24) return `${diffH} ${plural(diffH, ['час', 'часа', 'часов'])} назад`
+  const diffD = Math.round(diffH / 24)
+  if (diffD === 1) return 'вчера'
+  if (diffD < 7) return `${diffD} ${plural(diffD, ['день', 'дня', 'дней'])} назад`
+  return new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })
+}
+
+// ─── Страница ───────────────────────────────────────────────────────────────
+
+export default function Experts() {
+  const { isLoggedIn, isLoading: isAuthLoading } = useAuth()
+  const { open: openAuthModal } = useAuthModal()
+
+  const [channels, setChannels] = useState<HubChannel[]>([])
+  const [posts, setPosts] = useState<HubPost[]>([])
+  const [typeFilter, setTypeFilter] = useState<AuthorType | 'all'>('all')
+  const [channelFilter, setChannelFilter] = useState<string>('all')
+  const [loading, setLoading] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
+  const [error, setError] = useState(false)
+
+  // Гость: модалка входа с возвратом на страницу (паттерн ActivityMap.tsx).
+  useEffect(() => {
+    if (isAuthLoading) return
+    if (!isLoggedIn) {
+      openAuthModal('login', { returnUrl: '/experts' })
+    }
+  }, [isAuthLoading, isLoggedIn, openAuthModal])
+
+  // Список активных каналов для фильтра.
+  useEffect(() => {
+    if (!isLoggedIn) return
+    api.get('/hub/channels')
+      .then((d) => setChannels(Array.isArray(d?.channels) ? d.channels : []))
+      .catch(() => setChannels([]))
+  }, [isLoggedIn])
+
+  // Первая страница ленты + сброс при смене фильтров.
+  useEffect(() => {
+    if (!isLoggedIn) return
+    let cancelled = false
+    setLoading(true)
+    setError(false)
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: '0' })
+    if (typeFilter !== 'all') params.set('author_type', typeFilter)
+    if (channelFilter !== 'all') params.set('channel_id', channelFilter)
+    api.get(`/hub/feed?${params.toString()}`)
+      .then((d) => {
+        if (cancelled) return
+        const list = Array.isArray(d?.posts) ? d.posts : []
+        setPosts(list)
+        setHasMore(list.length === PAGE_SIZE)
+        setLoaded(true)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setPosts([])
+        setHasMore(false)
+        setLoaded(true)
+        setError(true)
+      })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [isLoggedIn, typeFilter, channelFilter])
+
+  const loadMore = () => {
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(posts.length) })
+    if (typeFilter !== 'all') params.set('author_type', typeFilter)
+    if (channelFilter !== 'all') params.set('channel_id', channelFilter)
+    setLoading(true)
+    api.get(`/hub/feed?${params.toString()}`)
+      .then((d) => {
+        const list = Array.isArray(d?.posts) ? d.posts : []
+        setPosts((prev) => {
+          const seen = new Set(prev.map((p) => p.id))
+          return [...prev, ...list.filter((p: HubPost) => !seen.has(p.id))]
+        })
+        setHasMore(list.length === PAGE_SIZE)
+      })
+      .catch(() => setHasMore(false))
+      .finally(() => setLoading(false))
+  }
+
+  const noChannels = loaded && channels.length === 0
+  const noPosts = loaded && channels.length > 0 && posts.length === 0 && !error
+
+  return (
+    <div className="mx-auto w-full max-w-[720px] px-4 sm:px-5 pt-24 pb-16">
+      <h1 className="text-[26px] font-bold tracking-[-0.01em]">Эксперты</h1>
+      <p className="text-[13.5px] text-[#6B7280] mt-1.5">
+        Мнения и аналитика из Telegram-каналов брокеров и экспертов
+      </p>
+
+      {/* Фильтры: чипы author_type + выбор канала */}
+      <div className="flex flex-wrap items-center gap-2 mt-[22px] mb-[18px]">
+        <button
+          type="button"
+          onClick={() => setTypeFilter('all')}
+          className={`text-[12.5px] px-3.5 py-1.5 rounded-full border transition-colors ${
+            typeFilter === 'all'
+              ? 'bg-[rgba(0,212,255,.12)] border-[rgba(0,212,255,.5)] text-[#00D4FF] font-semibold'
+              : 'border-[rgba(255,255,255,.07)] bg-[#0E0E0E] text-[#9CA3AF] hover:text-[#E5E7EB] hover:border-[rgba(255,255,255,.16)]'
+          }`}
+        >
+          Все
+        </button>
+        {AUTHOR_TYPES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTypeFilter(t)}
+            className={`text-[12.5px] px-3.5 py-1.5 rounded-full border transition-colors ${
+              typeFilter === t
+                ? 'bg-[rgba(0,212,255,.12)] border-[rgba(0,212,255,.5)] text-[#00D4FF] font-semibold'
+                : 'border-[rgba(255,255,255,.07)] bg-[#0E0E0E] text-[#9CA3AF] hover:text-[#E5E7EB] hover:border-[rgba(255,255,255,.16)]'
+            }`}
+          >
+            {AUTHOR_LABELS[t]}
+          </button>
+        ))}
+        <select
+          value={channelFilter}
+          onChange={(e) => setChannelFilter(e.target.value)}
+          className="ml-auto sm:ml-auto w-full sm:w-auto text-[12.5px] px-3 py-[7px] rounded-lg border border-[rgba(255,255,255,.07)] bg-[#0E0E0E] text-[#9CA3AF] cursor-pointer order-last sm:order-none"
+          aria-label="Канал"
+        >
+          <option value="all">Все каналы</option>
+          {channels.map((c) => (
+            <option key={c.id} value={c.id}>{c.title}</option>
+          ))}
+        </select>
+      </div>
+
+      {/* Пустые состояния (мокап, состояния 2 и 3) */}
+      {noChannels && (
+        <div className="text-center pt-[110px] pb-8 text-[#6B7280]">
+          <div className="w-[52px] h-[52px] mx-auto mb-4 rounded-[14px] bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] flex items-center justify-center text-[#9CA3AF]">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 16v-4M12 8h.01" />
+            </svg>
+          </div>
+          <div className="text-[#E5E7EB] text-[16px] font-semibold mb-1.5">Эксперты скоро подключатся</div>
+          <p className="text-[13.5px] max-w-[380px] mx-auto">
+            Каналы брокеров и аналитиков подключаются — скоро здесь появятся мнения и обзоры.
+          </p>
+        </div>
+      )}
+
+      {noPosts && (
+        <div className="text-center pt-[90px] pb-8 text-[#6B7280]">
+          <div className="w-[52px] h-[52px] mx-auto mb-4 rounded-[14px] bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] flex items-center justify-center text-[#9CA3AF]">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+            </svg>
+          </div>
+          <div className="text-[#E5E7EB] text-[16px] font-semibold mb-1.5">Пока тихо</div>
+          <p className="text-[13.5px] max-w-[380px] mx-auto">
+            Новые посты появятся после синхронизации каналов — инжест запускается каждые 5 минут.
+          </p>
+        </div>
+      )}
+
+      {error && (
+        <div className="text-center pt-[90px] pb-8 text-[#6B7280]">
+          <div className="text-[#E5E7EB] text-[16px] font-semibold mb-1.5">Не удалось загрузить ленту</div>
+          <p className="text-[13.5px]">Проверьте соединение и попробуйте обновить страницу.</p>
+        </div>
+      )}
+
+      {/* Лента */}
+      {posts.map((post) => {
+        const badge = AUTHOR_BADGE[post.channel.author_type] ?? AUTHOR_BADGE.company
+        return (
+          <article
+            key={post.id}
+            className="bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] rounded-lg px-[18px] py-4 mb-3"
+          >
+            <div className="flex items-center gap-2 mb-2 flex-wrap">
+              <span className="text-[13px] font-semibold text-[#E5E7EB]">{post.channel.title}</span>
+              {post.channel.username && (
+                <span className="text-[12px] text-[#6B7280]">@{post.channel.username}</span>
+              )}
+              <span className={`text-[10.5px] font-semibold tracking-[.03em] px-[9px] py-[2.5px] rounded-full ${badge.cls}`}>
+                {badge.label}
+              </span>
+              {post.posted_at && (
+                <span className="ml-auto text-[12px] text-[#6B7280] whitespace-nowrap">{relTime(post.posted_at)}</span>
+              )}
+            </div>
+            <p className="text-[14px] text-[#E5E7EB] whitespace-pre-wrap">{post.excerpt}</p>
+            {post.edited && (
+              <p className="text-[11.5px] text-[#F59E0B] mt-2">обновлено в TG · в ленте первая версия поста</p>
+            )}
+            {/* Резерв под бейдж прогноза ТЗ-187 — сейчас пусто, место зарезервировано */}
+            <div data-slot="forecast" />
+            <div className="flex items-center gap-3.5 mt-3">
+              {post.permalink && (
+                <a
+                  href={post.permalink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[12.5px] text-[#00D4FF] inline-flex items-center gap-1 hover:underline"
+                >
+                  оригинал ↗
+                </a>
+              )}
+            </div>
+          </article>
+        )
+      })}
+
+      {hasMore && !loading && (
+        <button
+          type="button"
+          onClick={loadMore}
+          className="block mx-auto mt-[22px] text-[13px] text-[#9CA3AF] bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] rounded-lg px-[22px] py-[9px] cursor-pointer hover:text-[#E5E7EB] hover:border-[rgba(255,255,255,.16)]"
+        >
+          Загрузить ещё
+        </button>
+      )}
+      {loading && posts.length > 0 && (
+        <p className="text-center text-[13px] text-[#6B7280] mt-[22px]">Загружаем…</p>
+      )}
+    </div>
+  )
+}

@@ -25,6 +25,7 @@ import NewsDetailModal from './components/NewsDetailModal'
 const Pricing = lazy(() => import('./pages/Pricing'))
 const Profile = lazy(() => import('./pages/Profile'))
 const NewsFeed = lazy(() => import('./pages/NewsFeed'))
+const Experts = lazy(() => import('./pages/Experts'))
 const Admin = lazy(() => import('./pages/Admin'))
 const Terms = lazy(() => import('./pages/Terms'))
 const Privacy = lazy(() => import('./pages/Privacy'))
@@ -114,6 +115,7 @@ function AppRoutes() {
         <Route path="/profile" element={<Profile />} />
         <Route path="/profile/:tab" element={<Profile />} />
         <Route path="/feed" element={<NewsFeed />} />
+        <Route path="/experts" element={<Experts />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/sentiment" element={<SentimentIndex />} />
         <Route path="/terms" element={<Terms />} />
