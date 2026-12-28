@@ -3,7 +3,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useNavigate, useSearchParams } from 'react-router'
 import { adminApi } from '@/lib/api'
 import { createPortal } from 'react-dom'
-import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck, Zap, Radar, Waves, Cpu } from 'lucide-react'
+import { RefreshCw, Download, Eye, RotateCcw, Ban, X, Users, Tag as TagLucide, Settings, Trash2, AlertTriangle, CheckCircle2, Bell, CreditCard, BarChart3, Activity, CalendarDays, GraduationCap, Radio, KeyRound, Star, ShieldCheck, Zap, Radar, Waves, Cpu, Rss, MessagesSquare } from 'lucide-react'
 import UsersTab from './admin/UsersTab'
 import ActivityFeed from './admin/ActivityFeed'
 import UserDetailModal from './admin/UserDetailModal'
@@ -29,6 +29,9 @@ import ClubTab from './admin/ClubTab'
 import TimeMachineTab from './admin/TimeMachineTab'
 // ТЗ-292: таба «Система» — системные метрики (пулы, процесс, таймеры, sparklines)
 import SystemTab from './admin/SystemTab'
+// ТЗ-184/ТЗ-294: вкладки TG-инжеста — общая основа ChannelIngestTab (apiBase + типы автора пропсами)
+import TgChannelsTab from './admin/TgChannelsTab'
+import OpinionChannelsTab from './admin/OpinionChannelsTab'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -649,8 +652,8 @@ export default function Admin() {
   const [cleanupCount, setCleanupCount] = useState(0)
 
   const [searchParams, setSearchParams] = useSearchParams()
-  type TabId = 'llm' | 'sources' | 'source_settings' | 'users' | 'tags' | 'radar' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking' | 'providers' | 'timemachine' | 'system'
-  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'users', 'push', 'tags', 'radar', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking', 'providers', 'timemachine', 'system'] as const
+  type TabId = 'llm' | 'sources' | 'source_settings' | 'tg_channels' | 'opinion_channels' | 'users' | 'tags' | 'radar' | 'tariffs' | 'club' | 'alerts' | 'analytics' | 'market_data' | 'calendar' | 'education' | 'radio' | 'push' | 'mcp' | 'factchecking' | 'providers' | 'timemachine' | 'system'
+  const TAB_ORDER = ['llm', 'sources', 'source_settings', 'tg_channels', 'opinion_channels', 'users', 'push', 'tags', 'radar', 'tariffs', 'club', 'alerts', 'analytics', 'market_data', 'calendar', 'education', 'radio', 'mcp', 'factchecking', 'providers', 'timemachine', 'system'] as const
   const tabParam = searchParams.get('tab')
   const [activeTab, setActiveTabState] = useState<TabId>(() =>
     (TAB_ORDER as readonly string[]).includes(tabParam || '') ? (tabParam as TabId) : 'llm',
@@ -1028,6 +1031,31 @@ export default function Admin() {
           >
             <Settings size={13} className="inline mr-1" />
             Settings
+          </button>
+          {/* ТЗ-184/ТЗ-294: вкладки TG-инжеста — сразу после «Settings» (порядок TAB_ORDER) */}
+          <button
+            onClick={() => setActiveTab('tg_channels')}
+            className="shrink-0 whitespace-nowrap md:flex-1 px-4 py-2 rounded-md text-sm font-medium transition-all"
+            style={{
+              backgroundColor: activeTab === 'tg_channels' ? '#111111' : 'transparent',
+              color: activeTab === 'tg_channels' ? '#FFFFFF' : '#6B7280',
+              border: activeTab === 'tg_channels' ? '1px solid #222222' : '1px solid transparent',
+            }}
+          >
+            <Rss size={13} className="inline mr-1" />
+            TG-каналы
+          </button>
+          <button
+            onClick={() => setActiveTab('opinion_channels')}
+            className="shrink-0 whitespace-nowrap md:flex-1 px-4 py-2 rounded-md text-sm font-medium transition-all"
+            style={{
+              backgroundColor: activeTab === 'opinion_channels' ? '#111111' : 'transparent',
+              color: activeTab === 'opinion_channels' ? '#FFFFFF' : '#6B7280',
+              border: activeTab === 'opinion_channels' ? '1px solid #222222' : '1px solid transparent',
+            }}
+          >
+            <MessagesSquare size={13} className="inline mr-1" />
+            TG-мнения
           </button>
           <button
             onClick={() => setActiveTab('users')}
@@ -1866,6 +1894,12 @@ export default function Admin() {
         {/* ─── Sources Tab ──────────────────────────────────────────── */}
         {activeTab === 'sources' && <SourcesTab hours={24} />}
         {activeTab === 'source_settings' && <SourcesSettingsTab />}
+
+        {/* ─── TG-каналы Tab (ТЗ-184: инжест TG-каналов через RSS) ─────── */}
+        {activeTab === 'tg_channels' && <TgChannelsTab />}
+
+        {/* ─── TG-мнения Tab (ТЗ-294: контур мнений, БД pulse_opinions) ── */}
+        {activeTab === 'opinion_channels' && <OpinionChannelsTab />}
 
         {/* ─── Users Tab ────────────────────────────────────────────── */}
         {activeTab === 'users' && (
