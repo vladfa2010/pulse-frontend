@@ -144,12 +144,17 @@ export default function Experts() {
   }, [isLoggedIn, typeFilter, channelFilter])
 
   const loadMore = () => {
+    // Снапшот фильтров: ответ не должен дописаться после смены фильтра —
+    // иначе посты старой выдачи попадут в новую (дедуп по id не спасает).
+    const snapType = typeFilter
+    const snapChannel = channelFilter
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(posts.length) })
-    if (typeFilter !== 'all') params.set('author_type', typeFilter)
-    if (channelFilter !== 'all') params.set('channel_id', channelFilter)
+    if (snapType !== 'all') params.set('author_type', snapType)
+    if (snapChannel !== 'all') params.set('channel_id', snapChannel)
     setLoading(true)
     api.get(`/hub/feed?${params.toString()}`)
       .then((d) => {
+        if (snapType !== typeFilter || snapChannel !== channelFilter) return
         const list = Array.isArray(d?.posts) ? d.posts : []
         setPosts((prev) => {
           const seen = new Set(prev.map((p) => p.id))
