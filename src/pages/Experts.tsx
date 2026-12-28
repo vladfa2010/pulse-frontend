@@ -98,6 +98,7 @@ export default function Experts() {
   const [loaded, setLoaded] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [error, setError] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   // Гость: модалка входа с возвратом на страницу (паттерн ActivityMap.tsx).
   useEffect(() => {
@@ -141,7 +142,7 @@ export default function Experts() {
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [isLoggedIn, typeFilter, channelFilter])
+  }, [isLoggedIn, typeFilter, channelFilter, reloadKey])
 
   const loadMore = () => {
     // Снапшот фильтров: ответ не должен дописаться после смены фильтра —
@@ -171,17 +172,18 @@ export default function Experts() {
 
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 sm:px-5 pt-24 pb-16">
-      <h1 className="text-[26px] font-bold tracking-[-0.01em]">Эксперты</h1>
+      <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.01em]">Эксперты</h1>
       <p className="text-[13.5px] text-[#6B7280] mt-1.5">
         Мнения и аналитика из Telegram-каналов брокеров и экспертов
       </p>
 
-      {/* Фильтры: чипы author_type + выбор канала */}
+      {/* Фильтры: чипы author_type + выбор канала (скрыты, пока каналов нет — мокап, состояние 3) */}
+      {!noChannels && (
       <div className="flex flex-wrap items-center gap-2 mt-[22px] mb-[18px]">
         <button
           type="button"
           onClick={() => setTypeFilter('all')}
-          className={`text-[12.5px] px-3.5 py-1.5 rounded-full border transition-colors ${
+          className={`text-[12.5px] px-3.5 py-1.5 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D4FF]/50 ${
             typeFilter === 'all'
               ? 'bg-[rgba(0,212,255,.12)] border-[rgba(0,212,255,.5)] text-[#00D4FF] font-semibold'
               : 'border-[rgba(255,255,255,.07)] bg-[#0E0E0E] text-[#9CA3AF] hover:text-[#E5E7EB] hover:border-[rgba(255,255,255,.16)]'
@@ -194,7 +196,7 @@ export default function Experts() {
             key={t}
             type="button"
             onClick={() => setTypeFilter(t)}
-            className={`text-[12.5px] px-3.5 py-1.5 rounded-full border transition-colors ${
+            className={`text-[12.5px] px-3.5 py-1.5 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D4FF]/50 ${
               typeFilter === t
                 ? 'bg-[rgba(0,212,255,.12)] border-[rgba(0,212,255,.5)] text-[#00D4FF] font-semibold'
                 : 'border-[rgba(255,255,255,.07)] bg-[#0E0E0E] text-[#9CA3AF] hover:text-[#E5E7EB] hover:border-[rgba(255,255,255,.16)]'
@@ -206,7 +208,7 @@ export default function Experts() {
         <select
           value={channelFilter}
           onChange={(e) => setChannelFilter(e.target.value)}
-          className="ml-auto sm:ml-auto w-full sm:w-auto text-[12.5px] px-3 py-[7px] rounded-lg border border-[rgba(255,255,255,.07)] bg-[#0E0E0E] text-[#9CA3AF] cursor-pointer order-last sm:order-none"
+          className="ml-auto sm:ml-auto w-full sm:w-auto text-[12.5px] px-3 py-[7px] rounded-lg border border-[rgba(255,255,255,.07)] bg-[#0E0E0E] text-[#9CA3AF] cursor-pointer order-last sm:order-none focus-visible:outline-none focus-visible:border-[#00D4FF]/50"
           aria-label="Канал"
         >
           <option value="all">Все каналы</option>
@@ -215,12 +217,20 @@ export default function Experts() {
           ))}
         </select>
       </div>
+      )}
+
+      {/* Первая загрузка — спиннер по паттерну NewsFeed */}
+      {loading && posts.length === 0 && !noChannels && (
+        <div className="flex items-center justify-center py-12">
+          <div className="w-6 h-6 border-2 border-[#00D4FF] border-t-transparent rounded-full animate-spin" />
+        </div>
+      )}
 
       {/* Пустые состояния (мокап, состояния 2 и 3) */}
       {noChannels && (
         <div className="text-center pt-[110px] pb-8 text-[#6B7280]">
           <div className="w-[52px] h-[52px] mx-auto mb-4 rounded-[14px] bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] flex items-center justify-center text-[#9CA3AF]">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
               <circle cx="12" cy="12" r="10" />
               <path d="M12 16v-4M12 8h.01" />
             </svg>
@@ -235,7 +245,7 @@ export default function Experts() {
       {noPosts && (
         <div className="text-center pt-[90px] pb-8 text-[#6B7280]">
           <div className="w-[52px] h-[52px] mx-auto mb-4 rounded-[14px] bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] flex items-center justify-center text-[#9CA3AF]">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
               <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
             </svg>
           </div>
@@ -248,8 +258,21 @@ export default function Experts() {
 
       {error && (
         <div className="text-center pt-[90px] pb-8 text-[#6B7280]">
+          <div className="w-[52px] h-[52px] mx-auto mb-4 rounded-[14px] bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] flex items-center justify-center text-[#9CA3AF]">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 8v4M12 16h.01" />
+            </svg>
+          </div>
           <div className="text-[#E5E7EB] text-[16px] font-semibold mb-1.5">Не удалось загрузить ленту</div>
-          <p className="text-[13.5px]">Проверьте соединение и попробуйте обновить страницу.</p>
+          <p className="text-[13.5px]">Проверьте соединение и попробуйте снова.</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="mt-4 text-[13px] text-[#9CA3AF] bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] rounded-lg px-[22px] py-[9px] cursor-pointer hover:text-[#E5E7EB] hover:border-[rgba(255,255,255,.16)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D4FF]/50"
+          >
+            Повторить
+          </button>
         </div>
       )}
 
@@ -299,7 +322,7 @@ export default function Experts() {
         <button
           type="button"
           onClick={loadMore}
-          className="block mx-auto mt-[22px] text-[13px] text-[#9CA3AF] bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] rounded-lg px-[22px] py-[9px] cursor-pointer hover:text-[#E5E7EB] hover:border-[rgba(255,255,255,.16)]"
+          className="block mx-auto mt-[22px] text-[13px] text-[#9CA3AF] bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] rounded-lg px-[22px] py-[9px] cursor-pointer hover:text-[#E5E7EB] hover:border-[rgba(255,255,255,.16)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D4FF]/50"
         >
           Загрузить ещё
         </button>
