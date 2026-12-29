@@ -44,6 +44,44 @@ interface HubPost {
   }
 }
 
+// ТЗ-188: саммари дня «что в фокусе» (GET /api/hub/summary-daily)
+interface SummaryTopic {
+  name: string
+  posts: number
+  sentiment: 'positive' | 'negative' | 'neutral'
+}
+
+interface DailySummary {
+  date: string
+  payload: {
+    topics: SummaryTopic[]
+    sentiment_split: { positive: number; neutral: number; negative: number }
+    focus_today: string
+    forecasts_mentioned: { asset: string; summary: string; channel: string; permalink: string }[]
+    truncated_count: number
+  }
+  posts_count: number
+  model: string
+  created_at: string
+}
+
+// ТЗ-188: клиентский фильтр типа поста (forecast_conditional/idea/news/noise
+// в фильтр не выносим — ленточные типы по ТЗ)
+const POST_TYPE_FILTERS = [
+  { value: 'all', label: 'Все типы' },
+  { value: 'forecast', label: 'Прогнозы' },
+  { value: 'opinion', label: 'Мнения' },
+  { value: 'review', label: 'Обзоры' },
+  { value: 'trade', label: 'Сделки' },
+] as const
+type PostTypeFilter = (typeof POST_TYPE_FILTERS)[number]['value']
+
+const TOPIC_SENTIMENT_COLOR: Record<string, string> = {
+  positive: '#34D399',
+  neutral: '#9CA3AF',
+  negative: '#F87171',
+}
+
 const AUTHOR_TYPES = ['broker', 'influencer', 'company', 'blogger', 'gov'] as const
 type AuthorType = (typeof AUTHOR_TYPES)[number]
 
@@ -99,7 +137,115 @@ const HUB_TABS: { id: HubTabId; label: string; soon?: boolean }[] = [
 
 type HubTabId = 'feed' | 'forecasts' | 'rating'
 
-// ─── Лента (тело v1, ТЗ-295) ────────────────────────────────────────────────
+// ─── Блок саммари дня (ТЗ-188) ──────────────────────────────────────────────
+// Саммари нет (404 / ещё не собрано) → блок не рендерится: лента без пустой
+// карточки. posts_count < 10 → доп. дисклеймер «мало данных».
+
+function DailySummaryBlock() {
+  const [summary, setSummary] = useState<DailySummary | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/hub/summary-daily')
+      .then((d) => { if (!cancelled && d?.payload) setSummary(d) })
+      .catch(() => { if (!cancelled) setSummary(null) }) // 404 — норма, блок скрыт
+    return () => { cancelled = true }
+  }, [])
+
+  if (!summary) return null
+
+  const { payload, posts_count, date } = summary
+  const split = payload.sentiment_split || { positive: 0, neutral: 0, negative: 0 }
+  const splitTotal = Math.max(1e-9, split.positive + split.neutral + split.negative)
+  const dateLabel = new Date(`${date}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+
+  return (
+    <section
+      aria-label="Саммари дня"
+      className="bg-[#0E0E0E] border border-[rgba(255,255,255,.07)] rounded-lg px-[18px] py-4 mb-4"
+    >
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <h2 className="text-[15px] font-semibold text-[#E5E7EB]">Что в фокусе</h2>
+        <span className="text-[12px] text-[#6B7280]">· {dateLabel}</span>
+        {payload.truncated_count > 0 && (
+          <span className="text-[11px] text-[#6B7280]">анализ последних 100 из {posts_count + payload.truncated_count} постов</span>
+        )}
+      </div>
+
+      {/* О чём говорят: топ-темы чипами */}
+      {payload.topics?.length > 0 && (
+        <div className="mb-3">
+          <div className="text-[12px] text-[#6B7280] mb-1.5">О чём говорят</div>
+          <div className="flex flex-wrap gap-1.5">
+            {payload.topics.map((t) => (
+              <span
+                key={t.name}
+                className="text-[12px] px-2.5 py-1 rounded-full border border-[rgba(255,255,255,.07)] bg-[#111111] text-[#9CA3AF]"
+              >
+                {t.name} <span style={{ color: TOPIC_SENTIMENT_COLOR[t.sentiment] || '#9CA3AF' }}>· {t.posts}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Баланс тональности: полоса пропорций */}
+      <div className="mb-3">
+        <div className="text-[12px] text-[#6B7280] mb-1.5">Баланс тональности</div>
+        <div className="flex h-2 rounded-full overflow-hidden bg-[#111111]">
+          <div style={{ width: `${(split.positive / splitTotal) * 100}%`, backgroundColor: '#34D399' }} />
+          <div style={{ width: `${(split.neutral / splitTotal) * 100}%`, backgroundColor: '#4B5563' }} />
+          <div style={{ width: `${(split.negative / splitTotal) * 100}%`, backgroundColor: '#F87171' }} />
+        </div>
+        <div className="flex gap-3 mt-1.5 text-[11.5px] text-[#9CA3AF]">
+          <span><span className="text-[#34D399]">{(split.positive * 100).toFixed(0)}%</span> позитив</span>
+          <span><span className="text-[#9CA3AF]">{(split.neutral * 100).toFixed(0)}%</span> нейтрально</span>
+          <span><span className="text-[#F87171]">{(split.negative * 100).toFixed(0)}%</span> негатив</span>
+        </div>
+      </div>
+
+      {/* В фокусе сегодня */}
+      {payload.focus_today && (
+        <div className="mb-3">
+          <div className="text-[12px] text-[#6B7280] mb-1">В фокусе сегодня</div>
+          <p className="text-[13.5px] text-[#E5E7EB] whitespace-pre-wrap">{payload.focus_today}</p>
+        </div>
+      )}
+
+      {/* Прогнозы дня: тикер — суть — канал — ссылка ↗ */}
+      {payload.forecasts_mentioned?.length > 0 && (
+        <div className="mb-3">
+          <div className="text-[12px] text-[#6B7280] mb-1.5">Прогнозы дня</div>
+          <ul className="space-y-1.5">
+            {payload.forecasts_mentioned.map((f, i) => (
+              <li key={`${f.asset}-${i}`} className="text-[13px] text-[#E5E7EB] flex items-baseline gap-2 flex-wrap">
+                <span className="font-semibold text-[#00D4FF]">{f.asset}</span>
+                <span className="text-[#E5E7EB]">{f.summary}</span>
+                <span className="text-[12px] text-[#6B7280]">{f.channel}</span>
+                <a
+                  href={f.permalink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[12.5px] text-[#00D4FF] hover:underline whitespace-nowrap"
+                >
+                  ↗
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Дисклеймеры */}
+      <p className="text-[11.5px] text-[#6B7280]">
+        Автоматическая выжимка мнений, не инвестиционная рекомендация
+        {posts_count < 10 && <span className="text-[#F59E0B]"> · мало данных, саммари предварительное</span>}
+      </p>
+    </section>
+  )
+}
+
+// ─── Лента (тело v1, ТЗ-295; ТЗ-188: саммари + фильтр типа) ─────────────────
 
 function FeedTab() {
   const { isLoggedIn } = useAuth()
@@ -108,6 +254,8 @@ function FeedTab() {
   const [posts, setPosts] = useState<HubPost[]>([])
   const [typeFilter, setTypeFilter] = useState<AuthorType | 'all'>('all')
   const [channelFilter, setChannelFilter] = useState<string>('all')
+  // ТЗ-188: фильтр типа поста (маппинг на параметр type API)
+  const [postTypeFilter, setPostTypeFilter] = useState<PostTypeFilter>('all')
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [hasMore, setHasMore] = useState(false)
@@ -133,6 +281,7 @@ function FeedTab() {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: '0' })
     if (typeFilter !== 'all') params.set('author_type', typeFilter)
     if (channelFilter !== 'all') params.set('channel_id', channelFilter)
+    if (postTypeFilter !== 'all') params.set('type', postTypeFilter)
     api.get(`/hub/feed?${params.toString()}`)
       .then((d) => {
         if (cancelled) return
@@ -150,20 +299,22 @@ function FeedTab() {
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [isLoggedIn, typeFilter, channelFilter, reloadKey])
+  }, [isLoggedIn, typeFilter, channelFilter, postTypeFilter, reloadKey])
 
   const loadMore = () => {
     // Снапшот фильтров: ответ не должен дописаться после смены фильтра —
     // иначе посты старой выдачи попадут в новую (дедуп по id не спасает).
     const snapType = typeFilter
     const snapChannel = channelFilter
+    const snapPostType = postTypeFilter
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(posts.length) })
     if (snapType !== 'all') params.set('author_type', snapType)
     if (snapChannel !== 'all') params.set('channel_id', snapChannel)
+    if (snapPostType !== 'all') params.set('type', snapPostType)
     setLoading(true)
     api.get(`/hub/feed?${params.toString()}`)
       .then((d) => {
-        if (snapType !== typeFilter || snapChannel !== channelFilter) return
+        if (snapType !== typeFilter || snapChannel !== channelFilter || snapPostType !== postTypeFilter) return
         const list = Array.isArray(d?.posts) ? d.posts : []
         setPosts((prev) => {
           const seen = new Set(prev.map((p) => p.id))
@@ -181,7 +332,10 @@ function FeedTab() {
   return (
     <>
 
-      {/* Фильтры: чипы author_type + выбор канала (скрыты, пока каналов нет — мокап, состояние 3) */}
+      {/* ТЗ-188: блок саммари дня наверху ленты (саммари нет — не рендерится) */}
+      <DailySummaryBlock />
+
+      {/* Фильтры: чипы author_type + тип поста + выбор канала (скрыты, пока каналов нет — мокап, состояние 3) */}
       {!noChannels && (
       <div className="flex flex-wrap items-center gap-2 mt-[22px] mb-[18px]">
         <button
@@ -209,6 +363,16 @@ function FeedTab() {
             {AUTHOR_LABELS[t]}
           </button>
         ))}
+        <select
+          value={postTypeFilter}
+          onChange={(e) => setPostTypeFilter(e.target.value as PostTypeFilter)}
+          className="text-[12.5px] px-3 py-[7px] rounded-lg border border-[rgba(255,255,255,.07)] bg-[#0E0E0E] text-[#9CA3AF] cursor-pointer focus-visible:outline-none focus-visible:border-[#00D4FF]/50"
+          aria-label="Тип поста"
+        >
+          {POST_TYPE_FILTERS.map((t) => (
+            <option key={t.value} value={t.value}>{t.label}</option>
+          ))}
+        </select>
         <select
           value={channelFilter}
           onChange={(e) => setChannelFilter(e.target.value)}

@@ -70,6 +70,24 @@ export default function TgAnalysisSubTab() {
   const [starting, setStarting] = useState(false)
   const [startMessage, setStartMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
+  // ТЗ-188: админ-пересборка саммари дня ленты экспертов
+  const [rebuilding, setRebuilding] = useState(false)
+  const [rebuildMessage, setRebuildMessage] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const rebuildSummary = async () => {
+    if (rebuilding) return
+    setRebuilding(true)
+    setRebuildMessage(null)
+    try {
+      await adminApi.post('/api/admin/hub/summary-daily/rebuild', {})
+      setRebuildMessage({ ok: true, text: 'Саммари за сегодня пересобирается в фоне — обновите страницу через минуту' })
+    } catch (err: any) {
+      setRebuildMessage({ ok: false, text: err?.message || 'Не удалось запустить пересборку' })
+    } finally {
+      setRebuilding(false)
+    }
+  }
+
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
@@ -256,6 +274,28 @@ export default function TgAnalysisSubTab() {
                   </button>
                 ))}
               </div>
+            )}
+          </div>
+
+          {/* ТЗ-188: пересборка саммари дня ленты экспертов */}
+          <div className="p-4 lg:col-span-2" style={CARD_STYLE}>
+            <h4 className="text-xs font-medium mb-1" style={{ color: '#9CA3AF' }}>Саммари дня ленты экспертов</h4>
+            <p className="text-xs mb-3" style={{ color: '#6B7280' }}>
+              Пересборка LLM-саммари «что в фокусе» за сегодня (Europe/Moscow). Один вызов модели
+              по постам дня; результат виден в GET /api/hub/summary-daily и в блоке саммари ленты.
+            </p>
+            <button
+              onClick={rebuildSummary}
+              disabled={rebuilding}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors disabled:opacity-50"
+              style={{ backgroundColor: '#161616', border: '1px solid #222222', color: '#9CA3AF' }}
+            >
+              <RefreshCw size={11} /> {rebuilding ? 'Пересобираю...' : 'Пересобрать саммари за сегодня'}
+            </button>
+            {rebuildMessage && (
+              <p className="text-xs mt-2" style={{ color: rebuildMessage.ok ? '#34D399' : '#EF4444' }}>
+                {rebuildMessage.text}
+              </p>
             )}
           </div>
         </div>
