@@ -44,11 +44,12 @@ interface HubPost {
   }
 }
 
-const AUTHOR_TYPES = ['broker', 'company', 'blogger', 'gov'] as const
+const AUTHOR_TYPES = ['broker', 'influencer', 'company', 'blogger', 'gov'] as const
 type AuthorType = (typeof AUTHOR_TYPES)[number]
 
 const AUTHOR_LABELS: Record<AuthorType, string> = {
   broker: 'Брокеры',
+  influencer: 'Инфлюенсеры',
   company: 'Компании',
   blogger: 'Блогеры',
   gov: 'Госструктуры',
@@ -56,6 +57,7 @@ const AUTHOR_LABELS: Record<AuthorType, string> = {
 
 const AUTHOR_BADGE: Record<string, { label: string; cls: string }> = {
   broker: { label: 'БРОКЕР', cls: 'bg-[rgba(6,182,212,.13)] text-[#06B6D4]' },
+  influencer: { label: 'ИНФЛЮЕНСЕР', cls: 'bg-[rgba(245,158,11,.14)] text-[#F59E0B]' },
   company: { label: 'КОМПАНИЯ', cls: 'bg-[rgba(156,163,175,.13)] text-[#9CA3AF]' },
   blogger: { label: 'БЛОГЕР', cls: 'bg-[rgba(168,85,247,.14)] text-[#A855F7]' },
   gov: { label: 'ГОССТРУКТУРА', cls: 'bg-[rgba(59,130,246,.14)] text-[#3B82F6]' },
