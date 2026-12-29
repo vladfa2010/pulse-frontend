@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
 import { api } from '@/lib/api'
@@ -84,11 +85,22 @@ function relTime(iso: string): string {
   return new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })
 }
 
-// ─── Страница ───────────────────────────────────────────────────────────────
+// ─── Подтабы раздела (ТЗ-295 v2) ────────────────────────────────────────────
 
-export default function Experts() {
-  const { isLoggedIn, isLoading: isAuthLoading } = useAuth()
-  const { open: openAuthModal } = useAuthModal()
+// Задел под ТЗ-187: контент подтабы — отдельный компонент, массив — здесь.
+// Прогнозы/Рейтинг наполнятся без перестройки страницы и навигации.
+const HUB_TABS: { id: HubTabId; label: string; soon?: boolean }[] = [
+  { id: 'feed', label: 'Лента' },
+  { id: 'forecasts', label: 'Прогнозы', soon: true },
+  { id: 'rating', label: 'Рейтинг', soon: true },
+]
+
+type HubTabId = 'feed' | 'forecasts' | 'rating'
+
+// ─── Лента (тело v1, ТЗ-295) ────────────────────────────────────────────────
+
+function FeedTab() {
+  const { isLoggedIn } = useAuth()
 
   const [channels, setChannels] = useState<HubChannel[]>([])
   const [posts, setPosts] = useState<HubPost[]>([])
@@ -100,13 +112,7 @@ export default function Experts() {
   const [error, setError] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
 
-  // Гость: модалка входа с возвратом на страницу (паттерн ActivityMap.tsx).
-  useEffect(() => {
-    if (isAuthLoading) return
-    if (!isLoggedIn) {
-      openAuthModal('login', { returnUrl: '/experts' })
-    }
-  }, [isAuthLoading, isLoggedIn, openAuthModal])
+  // Гостевой гейт — на уровне страницы (Experts); здесь только данные.
 
   // Список активных каналов для фильтра.
   useEffect(() => {
@@ -171,11 +177,7 @@ export default function Experts() {
   const noPosts = loaded && channels.length > 0 && posts.length === 0 && !error
 
   return (
-    <div className="mx-auto w-full max-w-[720px] px-4 sm:px-5 pt-24 pb-16">
-      <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.01em]">Эксперты</h1>
-      <p className="text-[13.5px] text-[#6B7280] mt-1.5">
-        Мнения и аналитика из Telegram-каналов брокеров и экспертов
-      </p>
+    <>
 
       {/* Фильтры: чипы author_type + выбор канала (скрыты, пока каналов нет — мокап, состояние 3) */}
       {!noChannels && (
@@ -330,6 +332,87 @@ export default function Experts() {
       {loading && posts.length > 0 && (
         <p className="text-center text-[13px] text-[#6B7280] mt-[22px]">Загружаем…</p>
       )}
+    </>
+  )
+}
+
+// ─── Страница «Эксперты» (раздел с подтабами, ТЗ-295 v2) ───────────────────
+
+export default function Experts() {
+  const { isLoggedIn, isLoading: isAuthLoading } = useAuth()
+  const { open: openAuthModal } = useAuthModal()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  // Гость: модалка входа с возвратом на страницу (паттерн ActivityMap.tsx).
+  useEffect(() => {
+    if (isAuthLoading) return
+    if (!isLoggedIn) {
+      openAuthModal('login', { returnUrl: '/experts' })
+    }
+  }, [isAuthLoading, isLoggedIn, openAuthModal])
+
+  // Активная подтаба из ?tab= (паттерн админки); неизвестные/disabled → feed.
+  const rawTab = searchParams.get('tab')
+  const activeTab: HubTabId = HUB_TABS.some((t) => t.id === rawTab && !t.soon) ? (rawTab as HubTabId) : 'feed'
+
+  const selectTab = (tab: HubTabId) => {
+    const meta = HUB_TABS.find((t) => t.id === tab)
+    if (!meta || meta.soon) return // disabled-подтабы URL не меняют
+    if (tab === activeTab) return
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set('tab', tab)
+      return next
+    })
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[720px] px-4 sm:px-5 pt-24 pb-16">
+      <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.01em]">Эксперты</h1>
+      <p className="text-[13.5px] text-[#6B7280] mt-1.5">
+        Мнения и аналитика из Telegram-каналов брокеров и экспертов
+      </p>
+
+      {/* Подтаб-бар раздела: Лента / Прогнозы (скоро) / Рейтинг (скоро) */}
+      <div className="flex items-center gap-1 mt-5 mb-6 border-b border-[rgba(255,255,255,.07)]" role="tablist">
+        {HUB_TABS.map((tab) => {
+          const active = tab.id === activeTab
+          const base = 'text-[13.5px] px-3.5 py-2.5 -mb-px border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D4FF]/50'
+          if (tab.soon) {
+            return (
+              <span
+                key={tab.id}
+                role="tab"
+                aria-disabled="true"
+                aria-selected="false"
+                className={`${base} border-transparent text-[#6B7280] cursor-default`}
+              >
+                {tab.label}
+                <span className="hidden min-[380px]:inline text-[10.5px] text-[#4B5563] ml-1.5">· скоро</span>
+              </span>
+            )
+          }
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => selectTab(tab.id)}
+              className={`${base} cursor-pointer ${
+                active
+                  ? 'border-[#00D4FF] text-[#00D4FF] font-semibold'
+                  : 'border-transparent text-[#9CA3AF] hover:text-[#E5E7EB]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Контент активной подтабы; ТЗ-187 добавит ForecastsTab/RatingTab сюда */}
+      {activeTab === 'feed' && <FeedTab />}
     </div>
   )
 }
