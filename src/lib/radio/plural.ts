@@ -5,18 +5,11 @@
  * pluralMinutes в scripts.ts и viralAdapter.ts. Обратная совместимость:
  * scripts.ts реэкспортирует pluralSources.
  */
-// ТЗ-267 задача 6: intToWords живёт в ttsSanitizer (цикл безопасен — оба
-// модуля используют друг друга только на вызове функций, не на эвалюации).
-import { intToWords } from './ttsSanitizer'
-
-export function pluralRu(n: number, one: string, few: string, many: string): string {
-  const abs = Math.abs(Math.trunc(n))
-  const mod10 = abs % 10
-  const mod100 = abs % 100
-  if (mod10 === 1 && mod100 !== 11) return one
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few
-  return many
-}
+// ТЗ-267 ревью: однонаправленная зависимость plural → ttsSanitizer.
+// pluralRu определён в ttsSanitizer (там intToWords) и реэкспортируется здесь —
+// раньше был цикл plural ↔ ttsSanitizer, державшийся на hoisting'е.
+import { intToWords, pluralRu } from './ttsSanitizer'
+export { pluralRu }
 
 export const pluralSources = (n: number): string => pluralRu(n, 'источник', 'источника', 'источников')
 export const pluralCascades = (n: number): string => pluralRu(n, 'новый каскад', 'новых каскада', 'новых каскадов')

@@ -19,7 +19,17 @@
  *   - markdown-ссылки [текст](url) → текст, голые URL удаляем, висячие
  *     предлоги/союзы/тире в конце сегмента срезаем.
  */
-import { pluralRu } from './plural'
+// pluralRu живёт здесь (и реэкспортируется из './plural' для совместимости):
+// plural.ts берёт отсюда intToWords — импорт pluralRu из plural.ts создавал
+// цикл plural ↔ ttsSanitizer, державшийся только на hoisting'е (ревью ТЗ-267).
+export function pluralRu(n: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(Math.trunc(n))
+  const mod10 = abs % 10
+  const mod100 = abs % 100
+  if (mod10 === 1 && mod100 !== 11) return one
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few
+  return many
+}
 
 const ONES_M = ['ноль', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять']
 const ONES_F = ['ноль', 'одна', 'две', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять']
