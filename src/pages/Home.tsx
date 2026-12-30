@@ -614,10 +614,12 @@ export default function Home() {
         setActiveIndex(prev => (prev - 1 + filteredSuggestions.length) % filteredSuggestions.length)
       }
     } else if (e.key === 'Enter') {
+      // ТЗ-297: Enter без явного выбора создаёт тег из введённого текста.
+      // Раньше брался filteredSuggestions[0] — на тач-устройствах (нет hover,
+      // activeIndex=-1) Enter подписывал на ПЕРВЫЙ пункт дроплиста вместо
+      // текста, и повторный ввод жрал слоты лимита следующими пунктами.
       if (activeIndex >= 0 && filteredSuggestions[activeIndex]) {
         handleSelectSuggestion(filteredSuggestions[activeIndex])
-      } else if (filteredSuggestions.length > 0) {
-        handleSelectSuggestion(filteredSuggestions[0])
       } else if (searchValue.trim().length >= 2) {
         handleCreateCustomTag()
       }
