@@ -4,6 +4,7 @@ import { RefreshCw, Activity, Search, FlaskConical } from 'lucide-react'
 import CandleChart from '@/components/CandleChart'
 import InstrumentSearchInput from '@/components/admin/InstrumentSearchInput'
 import FinamStatusBadge from '@/components/admin/FinamStatusBadge'
+import FinamMonitorBadge from '@/components/FinamMonitorBadge' // ТЗ-296: строка монитора ключа
 
 interface Provider {
   id: string
@@ -20,6 +21,7 @@ interface ProvidersResponse {
 interface StatusResponse {
   checkedAt: string
   finam: { ok: boolean; ms: number; error?: string }
+  monitor?: import('@/components/FinamMonitorBadge').FinamMonitor | null // ТЗ-296: фоновый монитор ключа
 }
 interface ExchangeItem {
   mic: string
@@ -175,8 +177,12 @@ export default function MarketDataTab() {
                   : <span className="text-red-400">КЛЮЧ НЕ ЗАДАН</span>}
               </div>
               {p.id === 'finam' && status?.finam && (
-                <div className="flex items-center gap-2 text-sm">
-                  <FinamStatusBadge finam={status.finam} />
+                <div className="flex flex-col gap-1 text-sm">
+                  <div className="flex items-center gap-2">
+                    <FinamStatusBadge finam={status.finam} />
+                  </div>
+                  {/* ТЗ-296: фоновый мониторинг ключа (раз в 5 мин) — самодиагностирует мёртвую джобу */}
+                  <FinamMonitorBadge monitor={status.monitor ?? null} />
                 </div>
               )}
             </div>
