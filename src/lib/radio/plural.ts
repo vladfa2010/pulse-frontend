@@ -5,6 +5,9 @@
  * pluralMinutes в scripts.ts и viralAdapter.ts. Обратная совместимость:
  * scripts.ts реэкспортирует pluralSources.
  */
+// ТЗ-267 задача 6: intToWords живёт в ttsSanitizer (цикл безопасен — оба
+// модуля используют друг друга только на вызове функций, не на эвалюации).
+import { intToWords } from './ttsSanitizer'
 
 export function pluralRu(n: number, one: string, few: string, many: string): string {
   const abs = Math.abs(Math.trunc(n))
@@ -39,4 +42,19 @@ export function percentWordForIndex(changePct: number): string {
   if (Number.isInteger(abs)) return pluralRu(abs, 'процент', 'процента', 'процентов')
   const tenths = Math.round((abs - Math.floor(abs)) * 10)
   return tenths >= 1 && tenths <= 4 ? 'процента' : 'процентов'
+}
+
+/** ТЗ-267 задача 6: проценты по-радио. Целое прописью, дробь — 1 знак цифрами
+ *  через «и» («один и два», не «один целых двадцать сотых»); округление до
+ *  1 знака перед конвертацией (2-знаковые котировки сознательно теряют
+ *  точность — эфир не биржевой терминал). Знак: «минус …» для отрицательных. */
+export function percentToWords(pct: number): string {
+  const sign = pct < 0 ? 'минус ' : ''
+  const abs = Math.abs(pct)
+  const rounded = Math.round(abs * 10) / 10
+  const intPart = Math.floor(rounded)
+  const tenth = Math.round((rounded - intPart) * 10)
+  if (tenth === 0) return `${sign}${intToWords(intPart)}`
+  // дробная часть — 1 знак ПРОПИСЬЮ через «и» («один и два», не «один и 2»)
+  return `${sign}${intToWords(intPart)} и ${intToWords(tenth)}`
 }

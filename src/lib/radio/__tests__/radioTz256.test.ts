@@ -145,13 +145,14 @@ describe('ТЗ-256 задачи 13/15: санитайзер чисел, годо
 })
 
 describe('ТЗ-256 задача 1: IMOEX-адаптер', () => {
-  it('buildIndexSegments: округление значения, знак, 1 знак и «процента»', () => {
+  it('buildIndexSegments: округление значения, знак, «процента» словами (ТЗ-267 задача 6)', () => {
     const segs = buildIndexSegments({ value: 3152.4, changePct: -0.4 })
-    expect(segs[0].text).toBe('Ситуация на рынках. Индекс Мосбиржи — 3152, минус 0.4 процента.')
+    // ТЗ-267 задача 6: «минус ноль и четыре процента» — без «целых/десятых»
+    expect(segs[0].text).toBe('Ситуация на рынках. Индекс Мосбиржи — 3152, минус ноль и четыре процента.')
     expect(sanitizeForTts(segs[0].text)).toBe(
-      'Ситуация на рынках. Индекс Мосбиржи — три тысячи сто пятьдесят два, минус ноль целых четыре десятых процента.'
+      'Ситуация на рынках. Индекс Мосбиржи — три тысячи сто пятьдесят два, минус ноль и четыре процента.'
     )
-    expect(buildIndexSegments({ value: 2212.6, changePct: 1.5 })[0].text).toContain('2213, плюс 1.5 процентов.')
+    expect(buildIndexSegments({ value: 2212.6, changePct: 1.5 })[0].text).toContain('2213, плюс один и пять процентов.')
   })
 
   it('fetchIndexQuote: кэш 60 с; ошибка → null без throw', async () => {
@@ -236,7 +237,8 @@ describe('ТЗ-256 задачи 6/7/8/9/10/11/12: саммари, скрипты
     const allText = segments.map((s) => s.text).join(' ')
     expect(allText).not.toContain('Во-первых')
     expect(allText).not.toContain('Во-вторых')
-    expect(segments[1].text).toContain('ваша тема')
+    // ТЗ-267 задача 2: «Первая:» вместо «Сначала ваша тема:»
+    expect(segments[1].text).toContain('Первая:')
     expect(segments[2].text).toContain('Остальное в ленте')
     expect(allText).toContain('к закрытию вчерашнего дня')
     expect(allText).not.toContain('процента за сутки')
@@ -246,8 +248,9 @@ describe('ТЗ-256 задачи 6/7/8/9/10/11/12: саммари, скрипты
   })
 
   it('задача 10: прогноз следующего саммари по темпу (минимум 1 час; fallback без темпа)', () => {
+    // ТЗ-267 задача 9: клозер — «следующая сводка», без металога «саммари»
     const m = buildMarketSummary([item()], [], 10, 20, 2 * 3600_000)
-    expect(m.text).toContain('Следующее саммари — примерно через 4 часа при текущем темпе ленты.')
+    expect(m.text).toContain('Следующая сводка — примерно через 4 часа при текущем темпе ленты.')
     const fast = buildMarketSummary([item()], [], 100, 20, 3600_000)
     expect(fast.text).toContain('примерно через 1 час при текущем темпе ленты.')
     const noTempo = buildMarketSummary([item()], [], 10, 20)
@@ -260,7 +263,9 @@ describe('ТЗ-256 задачи 6/7/8/9/10/11/12: саммари, скрипты
       const segs = buildSegments(shortItem, mode, 'Размышление. Анализ')
       const newsSeg = segs.find((s) => s.text.includes('Короткая новость'))!
       expect(newsSeg.text.match(/Короткая новость/g)?.length).toBe(1)
-      expect(newsSeg.text).toContain('Сюжет развивается прямо сейчас: Сюжет подали ещё 3 источника.')
+      // ТЗ-267 задача 1: «Сюжет» один раз («…— его подали…», не «…: Сюжет подали…»)
+      expect(newsSeg.text).toContain('Сюжет развивается прямо сейчас — его подали ещё 3 источника.')
+      expect(newsSeg.text).not.toContain('Сюжет развивается прямо сейчас: Сюжет')
     }
     const emptyText = buildSegments(item({ title: 'Только заголовок', text: '', score: 0 }), 'text', '')
     expect(emptyText[0].text).toBe('Только заголовок')
@@ -269,7 +274,8 @@ describe('ТЗ-256 задачи 6/7/8/9/10/11/12: саммари, скрипты
   it('задача 12: пустой календарь озвучивается, nextEventLine работает', () => {
     expect(buildCalendarSegments([])[0].text).toBe('Сегодня событий в вашем календаре нет.')
     const line = nextEventLine([{ time: '17:00', title: 'Сбер (SBER)', kind: 'СД' }], new Date('2026-12-11T10:00:00'))
-    expect(line).toBe('Ближайшее в календаре — в 17:00: Сбер (SBER).')
+    // ТЗ-267 задача 8: ровные часы для голоса — «в 17 часов», не «в 17:00»
+    expect(line).toBe('Ближайшее в календаре — в 17 часов: Сбер (SBER).')
   })
 })
 
@@ -290,7 +296,8 @@ describe('ТЗ-256 задача 16 + ТЗ-257: шаг «Пока вас не б�
     // ТЗ-263: вводная рамка шага + пометка периода отсутствия в каждом слоте
     expect(step.segments[0].text).toBe('Пока вас не было — пройдусь по времени, что накопилось.')
     expect(step.segments[1].text).toBe('Ночью, пока вас не было, — 1 новость, главное: Главная ночная.')
-    expect(step.segments[2].text).toBe('Утром, пока вас не было, — 3 новости, тона негативный. Утренняя сводка. Виральных сюжетов: 2.')
+    // ТЗ-267 задача 10: «настрой негативный», не телеграфное «тона негативный»
+    expect(step.segments[2].text).toBe('Утром, пока вас не было, — 3 новости, настрой негативный. Утренняя сводка. Виральных сюжетов: 2.')
     expect(step.segments[4].text).toBe('И ещё 1 слот — полная сводка на главной.')
   })
 
@@ -311,7 +318,7 @@ describe('ТЗ-256 задача 16 + ТЗ-257: шаг «Пока вас не б�
       bucket({ key: 'evening', range_start: '2026-12-11T18:00:00.000Z', count: 2, summary: null, sentiment: { pos: 1, neg: 0 }, top_news: [] }),
     ])!
     expect(step.segments[0].text).toBe('Пока вас не было — пройдусь по времени, что накопилось.')
-    expect(step.segments[1].text).toBe('Днём, пока вас не было, — 5 новостей, тона позитивный, главное: Дневное главное.')
+    expect(step.segments[1].text).toBe('Днём, пока вас не было, — 5 новостей, настрой позитивный, главное: Дневное главное.')
     expect(step.segments[2].text).toBe('Вечером, пока вас не было, — 2 новости.')
     expect(buildBucketStep([])).toBeNull()
     expect(buildBucketStep([bucket({ count: 0 })])).toBeNull()

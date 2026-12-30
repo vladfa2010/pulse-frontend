@@ -211,8 +211,9 @@ async function buildViralSegmentsInner(top: ViralTopItem[]): Promise<RadioSegmen
             if (!pubAt) continue
             const move = priceMovement(inst, pubAt)
             if (move) {
-              // ТЗ-253: symbol может быть null — называем тег, не «null»
-              const name = inst.symbol ?? inst.tag_name
+              // ТЗ-267 задача 7: голосом русское имя тега; symbol (тикер) —
+              // только если тега нет (TTS читает «SBER» буквами)
+              const name = inst.tag_name || inst.symbol
               parts.push(`С момента публикации ${name} ${move.direction} на ${move.pct.toFixed(1)}%.`)
               break
             }

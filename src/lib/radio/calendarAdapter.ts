@@ -33,7 +33,9 @@ export function adaptCalendarToday(response: CalendarResponse): RadioCalendarEve
     for (const company of group.companies ?? []) {
       events.push({
         time,
+        // UI: с тикером; голос: voiceName = только company.name (ТЗ-267 задача 7)
         title: `${company.name} (${company.ticker})`,
+        voiceName: company.name,
         kind: group.kind,
       })
     }
@@ -49,6 +51,14 @@ export function adaptCalendarToday(response: CalendarResponse): RadioCalendarEve
 
 /* ---------- голосовые строки календаря (ТЗ-44; в прототипе — lib/calendar.ts) ---------- */
 
+/** ТЗ-267 задача 8: ровные часы для голоса — минуты «00» → «в 10 часов»,
+ *  иначе как есть («в 14:30»). ТЗ-267 задача 7: голосом voiceName (без тикера). */
+function voiceTime(time: string): string {
+  const [hh, mm] = time.split(':')
+  if (mm === '00') return `в ${Number(hh)} часов`
+  return `в ${time}`
+}
+
 /** «Что сегодня»: зачитать повестку дня */
 export function buildCalendarSegments(events: RadioCalendarEvent[]): RadioSegment[] {
   if (events.length === 0) {
@@ -59,8 +69,8 @@ export function buildCalendarSegments(events: RadioCalendarEvent[]): RadioSegmen
     { role: 'single', text: `Повестка дня. Событий на сегодня: ${events.length}.` },
   ]
   for (const e of events.slice(0, 8)) {
-    const when = e.time ? `в ${e.time}` : 'в течение дня'
-    segs.push({ role: 'single', text: `${when}: ${e.title}, ${e.kind}.` })
+    const when = e.time ? voiceTime(e.time) : 'в течение дня'
+    segs.push({ role: 'single', text: `${when}: ${e.voiceName ?? e.title}, ${e.kind}.` })
   }
   if (events.length > 8) {
     segs.push({ role: 'single', text: `И ещё ${events.length - 8} событий — полный список в календаре.` })
@@ -74,5 +84,5 @@ export function nextEventLine(events: RadioCalendarEvent[], d = new Date()): str
   const upcoming = events.filter((e) => e.time !== null && e.time >= nowHHMM)
   if (upcoming.length === 0) return ''
   const next = upcoming[0]
-  return `Ближайшее в календаре — в ${next.time}: ${next.title}.`
+  return `Ближайшее в календаре — ${voiceTime(next.time!)}: ${next.voiceName ?? next.title}.`
 }

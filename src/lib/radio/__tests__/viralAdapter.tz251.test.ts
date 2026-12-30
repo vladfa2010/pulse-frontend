@@ -140,6 +140,22 @@ describe('buildViralSegments — билдер сегментов (ТЗ-251/ТЗ-
     const segs = await buildViralSegments([
       { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Сбер отчёт', source: 'РБК', tags: [], storyId: null },
     ])
+    // ТЗ-267 задача 7: голосом русское имя тега, не тикер
+    expect(segs.some((s) => s.text.includes('Сбербанк вырос на 1.5%'))).toBe(true)
+    expect(segs.some((s) => s.text.includes('SBER вырос'))).toBe(false)
+  })
+
+  it('ТЗ-267 задача 7: нет тега — голосом symbol (fallback)', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('cascade-chart')) {
+        return Promise.resolve(makeChartFixture({ symbol: 'SBER', tagName: '', startPrice: 100, endPrice: 101.5 }))
+      }
+      return Promise.resolve({})
+    })
+
+    const segs = await buildViralSegments([
+      { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Сбер отчёт', source: 'РБК', tags: [], storyId: null },
+    ])
     expect(segs.some((s) => s.text.includes('SBER вырос на 1.5%'))).toBe(true)
   })
 
@@ -232,7 +248,9 @@ describe('buildViralSegments — билдер сегментов (ТЗ-251/ТЗ-
     const segs = await buildViralSegments([
       { clusterId: 'c1', size: 5, lifeMin: 90, title: 'Сбер отчёт', source: 'РБК', tags: [], storyId: null },
     ])
-    expect(segs.some((s) => s.text.includes('SBER вырос на 1.5%'))).toBe(true)
+    // ТЗ-267 задача 7: голосом русское имя тега, не тикер
+    expect(segs.some((s) => s.text.includes('Сбербанк вырос на 1.5%'))).toBe(true)
+    expect(segs.some((s) => s.text.includes('SBER вырос'))).toBe(false)
   })
 
   it('buildViralSegments не бросает при ошибке cascade-chart (ТЗ-253)', async () => {

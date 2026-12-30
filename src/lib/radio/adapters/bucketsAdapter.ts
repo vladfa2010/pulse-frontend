@@ -36,8 +36,9 @@ export interface BucketStep {
 function tonePhrase(sentiment: BucketPayload['sentiment']): string {
   const pos = Number(sentiment?.pos ?? 0)
   const neg = Number(sentiment?.neg ?? 0)
-  if (pos - neg >= TONE_DELTA_MIN) return ', тона позитивный'
-  if (neg - pos >= TONE_DELTA_MIN) return ', тона негативный'
+  // ТЗ-267 задача 10: «настрой позитивный», не телеграфное «тона позитивный»
+  if (pos - neg >= TONE_DELTA_MIN) return ', настрой позитивный'
+  if (neg - pos >= TONE_DELTA_MIN) return ', настрой негативный'
   return ''
 }
 

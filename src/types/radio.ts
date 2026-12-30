@@ -92,7 +92,11 @@ export interface RadioNewsItem {
 export interface RadioCalendarEvent {
   /** HH:MM извлечённое regex-ом из title группы; null — показывать без времени */
   time: string | null
+  /** UI-заголовок (может содержать тикер: «Отчёт, Сбер (SBER)») */
   title: string
+  /** ТЗ-267 задача 7: имя для голоса — без тикера («Отчёт, Сбер»); TTS читает
+   *  «(SBER)» буквами. Не задано — озвучивать title. */
+  voiceName?: string
   kind: string
 }
 

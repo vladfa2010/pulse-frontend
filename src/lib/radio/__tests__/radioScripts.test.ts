@@ -182,8 +182,8 @@ describe('buildPersonalSummary — фолбэк (ТЗ-44)', () => {
     const { segments: segs } = buildPersonalSummary([other, mine], new Set(), [], 4, ['нефть'])
     expect(segs[0].text).toContain('По вашим темам')
     expect(segs[0].text).toContain('нефть')
-    // первый сюжет в списке — «ваша тема», несмотря на меньший score
-    expect(segs[1].text).toContain('ваша тема')
+    // первый сюжет в списке — «Первая:», несмотря на меньший score (ТЗ-267 задача 2)
+    expect(segs[1].text).toContain('Первая:')
     expect(segs[1].text).toContain('Заголовок')
   })
 
@@ -211,7 +211,8 @@ describe('buildPersonalSummary — фолбэк (ТЗ-44)', () => {
 
   it('котировки наблюдения озвучиваются', () => {
     const { segments: segs } = buildPersonalSummary([item({ id: 'a' })], new Set(), QUOTES, 4, ['нефть'])
-    expect(segs.some((s) => s.text.includes('В вашем наблюдении'))).toBe(true)
+    // ТЗ-267 задача 4: «В вашем списке» («наблюдение» — один раз за эфир, в шаге котировок)
+    expect(segs.some((s) => s.text.includes('В вашем списке'))).toBe(true)
   })
 
   // ТЗ-54: pickedIds должен содержать id новостей из подборки — startBroadcast
@@ -248,7 +249,9 @@ describe('buildMarketSummary — фолбэк (ТЗ-44)', () => {
       10,
       50
     )
-    expect(m.text).toContain('1 перепечаток отфильтровано')
+    // ТЗ-267 задача 9: «повторы убрал» вместо лога пайплайна «перепечаток отфильтровано»
+    expect(m.text).toContain('Сводка рынка. За период — 10 свежих новостей, повторы убрал.')
+    expect(m.text).not.toContain('перепечаток отфильтровано')
   })
 
   it('котировки попадают в текст', () => {
@@ -311,7 +314,9 @@ describe('календарь: голосовые строки', () => {
   it('nextEventLine: ближайшее событие, прошедшие пропускаются', () => {
     const d = new Date('2026-09-21T10:00:00')
     const line = nextEventLine(events, d)
-    expect(line).toContain('17:00')
+    // ТЗ-267 задача 8: ровные часы — «в 17 часов», не «в 17:00»
+    expect(line).toContain('в 17 часов')
+    expect(line).not.toContain('17:00')
     expect(line).not.toContain('09:30')
   })
 

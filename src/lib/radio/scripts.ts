@@ -99,9 +99,20 @@ export function buildSegments(
         ? `Сюжет первым подал ${firstSource}, перепечатал ещё один источник. `
         : `Сюжет первым подал ${firstSource}, перепечатали ещё ${extra} ${pluralSources(extra)}. `
     }
-    // ТЗ-256 задача 11: живой каскад (last_seen < 2 ч)
+    // ТЗ-256 задача 11: живой каскад (last_seen < 2 ч).
+    // ТЗ-267 задача 1: growing-ветки строим заново — без двойного «Сюжет»
+    // («Сюжет развивается прямо сейчас: Сюжет подали…» → «…— его подали…»).
     if (item.clusterGrowing === true) {
-      reprintNote = `Сюжет развивается прямо сейчас: ${reprintNote}`
+      if (item.clusterPosition === 1) {
+        reprintNote = extra === 1
+          ? 'Сюжет развивается прямо сейчас — его подал ещё один источник. '
+          : `Сюжет развивается прямо сейчас — его подали ещё ${extra} ${pluralSources(extra)}. `
+      } else {
+        const firstSource = item.sources[0] ?? item.source
+        reprintNote = extra === 1
+          ? `Сюжет развивается прямо сейчас — первым подал ${firstSource}, перепечатал ещё один источник. `
+          : `Сюжет развивается прямо сейчас — первым подал ${firstSource}, перепечатали ещё ${extra} ${pluralSources(extra)}. `
+      }
     }
   } else if (item.reprint) {
     reprintNote = 'Это перепечатка сюжета, который уже звучал в эфире, от источника ' + item.source + '. '

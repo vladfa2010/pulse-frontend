@@ -6,7 +6,7 @@
  */
 import { api } from '@/lib/api'
 import type { RadioSegment } from '@/types/radio'
-import { percentWordForIndex } from '../plural'
+import { percentWordForIndex, percentToWords } from '../plural'
 
 export interface IndexQuoteData {
   value: number
@@ -38,13 +38,13 @@ export async function fetchIndexQuote(force = false): Promise<IndexQuoteData | n
 
 export function buildIndexSegments(quote: IndexQuoteData): RadioSegment[] {
   const value = Math.round(quote.value)
-  const sign = quote.changePct >= 0 ? 'плюс' : 'минус'
-  const pct = Math.abs(quote.changePct).toFixed(1)
+  // ТЗ-267 задача 6: «плюс ноль и четыре процента» — словами через percentToWords,
+  // без «целых/десятых»; percentWordForIndex — для слова «процент/процента»
   const word = percentWordForIndex(quote.changePct)
   return [
     {
       role: 'single',
-      text: `Ситуация на рынках. Индекс Мосбиржи — ${value}, ${sign} ${pct} ${word}.`,
+      text: `Ситуация на рынках. Индекс Мосбиржи — ${value}, ${quote.changePct >= 0 ? 'плюс ' : ''}${percentToWords(quote.changePct)} ${word}.`,
     },
   ]
 }

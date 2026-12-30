@@ -144,13 +144,15 @@ describe('ТЗ-264 задача 2: каскад «источник подал / 
     expect(two).toContain('Сюжет первым подал РБК, перепечатали ещё 2 источника. ')
   })
 
-  it('живой каскад (clusterGrowing) сохраняет вводную фразу ТЗ-256', () => {
+  it('живой каскад (clusterGrowing) — без двойного «Сюжет» (ТЗ-267)', () => {
     const segs = buildSegments(
       makeItem({ clusterId: 'c1', clusterSize: 2, clusterPosition: 1, clusterGrowing: true }),
       'text',
       '',
     )
-    expect(segs[0].text).toContain('Сюжет развивается прямо сейчас: Сюжет подал ещё один источник. ')
+    // ТЗ-267 задача 1: «Сюжет» один раз в предложении
+    expect(segs[0].text).toContain('Сюжет развивается прямо сейчас — его подал ещё один источник. ')
+    expect(segs[0].text).not.toContain('Сюжет развивается прямо сейчас: Сюжет')
   })
 })
 

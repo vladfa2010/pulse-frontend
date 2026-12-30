@@ -606,6 +606,10 @@ export default function RadioPage() {
 
     // 4. Топ непрочитанных по score; новости из персонального саммари
     //    исключаем, чтобы не озвучивать дважды (onEntryEnd → POST /read)
+    // ТЗ-267 задача 3: связка между саммари и топом — без резкого стыка
+    speech.speakCustom('Переход к топу', [
+      { role: 'single', text: 'Теперь подробнее — главное непрочитанное.' },
+    ])
     unreadForNews
       .filter((n) => !pickedIds.has(n.id))
       .forEach((n, i, arr) => {
