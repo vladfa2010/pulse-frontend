@@ -17,6 +17,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import Home from '@/pages/Home'
+import { ToastProvider } from '@/components/Toast'
 
 const postMock = vi.fn()
 
@@ -131,7 +132,9 @@ function renderHome() {
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <Home />
+        <ToastProvider>
+          <Home />
+        </ToastProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   )

@@ -44,6 +44,7 @@ import { api } from '@/lib/api'
 import { BASE, HOME_DESCRIPTION, HOME_TITLE, OG_DEFAULT_IMAGE } from '@/lib/seo'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthModal } from '@/contexts/AuthModalContext'
+import { useToast } from '@/hooks/useToast'
 import { logAnalyticsEvent } from '@/lib/analytics'
 import { getEffectiveTagLimit, type PlanRef } from '@/lib/subscription'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -225,6 +226,7 @@ function RegisterCta() {
 
 export default function Home() {
   const { isLoggedIn, user, portfolio, tagVersion, addTag, removeTag, hasToken } = useAuth()
+  const { toast, toastError } = useToast()
   const { open: openAuthModal } = useAuthModal()
   const { reset } = useUnreadCount()
   const queryClient = useQueryClient()
@@ -494,6 +496,8 @@ export default function Home() {
     if (selectedTags.some(t => t.id === s.id)) {
       setLastAddedTagId(s.id)
       setTimeout(() => setLastAddedTagId(null), 500)
+      // ТЗ-298: явное подтверждение дедупа — иначе действие выглядит «ничего не произошло»
+      toast(`Тег «${s.label}» уже в вашем списке`, 'info')
       return
     }
     setAddTagError(null)
@@ -508,6 +512,12 @@ export default function Home() {
         const addedTagId = result.tag.tag_id
         logAnalyticsEvent('search', { search_term: s.label })
         logAnalyticsEvent('subscribe_tag', { tag_id: addedTagId, tag_name: result.tag.tag_name, tag_type: result.tag.tag_type, source: 'search' })
+        // ТЗ-298: alreadySubscribed от бэкенда — info, свежая подписка — success
+        if (result.alreadySubscribed === true) {
+          toast(`Тег «${result.tag.tag_name}» уже в вашем списке`, 'info')
+        } else {
+          toast(`Тег «${result.tag.tag_name}» добавлен`, 'success')
+        }
         setSearchValue('')
         setIsSearching(true)
         setSearchComplete(false)
@@ -519,11 +529,13 @@ export default function Home() {
         }, 600)
       } else {
         setAddTagError(result.error || 'Failed to add tag')
+        // ТЗ-298: инлайн-баннер сохранён + системный error-тост
+        toastError('Не удалось добавить тег. Попробуйте ещё раз')
       }
     } finally {
       setIsAddingTag(false)
     }
-  }, [isLoggedIn, canAddTag, selectedTags, addTag])
+  }, [isLoggedIn, canAddTag, selectedTags, addTag, toast, toastError])
 
   const handleRemoveTag = useCallback((id: string) => {
     removeTag(id)
@@ -567,6 +579,8 @@ export default function Home() {
     if (selectedTags.some(t => t.id === tagId)) {
       setLastAddedTagId(tagId)
       setTimeout(() => setLastAddedTagId(null), 500)
+      // ТЗ-298: дедуп по slug — явный info-тост
+      toast(`Тег «${tagName}» уже в вашем списке`, 'info')
       return
     }
 
@@ -583,16 +597,24 @@ export default function Home() {
         const addedTagId = result.tag.tag_id
         logAnalyticsEvent('search', { search_term: tagName })
         logAnalyticsEvent('subscribe_tag', { tag_id: addedTagId, tag_name: result.tag.tag_name, tag_type: result.tag.tag_type, source: 'custom' })
+        // ТЗ-298: exact-match путь сюда не доходит (делегирует в handleSelectSuggestion) — дубля тоста нет
+        if (result.alreadySubscribed === true) {
+          toast(`Тег «${result.tag.tag_name}» уже в вашем списке`, 'info')
+        } else {
+          toast(`Тег «${result.tag.tag_name}» добавлен`, 'success')
+        }
         setSearchValue('')
         setLastAddedTagId(addedTagId)
         setTimeout(() => setLastAddedTagId(null), 1500)
       } else {
         setAddTagError(result.error || 'Failed to create tag')
+        // ТЗ-298: инлайн-баннер сохранён + системный error-тост
+        toastError('Не удалось добавить тег. Попробуйте ещё раз')
       }
     } finally {
       setIsAddingTag(false)
     }
-  }, [isLoggedIn, canAddTag, searchValue, searchResults, selectedTags, addTag, openAuthModal])
+  }, [isLoggedIn, canAddTag, searchValue, searchResults, selectedTags, addTag, openAuthModal, toast, toastError])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // ТЗ-270: на Android TV (body.is-tv) стрелки перехватываются только когда
